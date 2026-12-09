@@ -61,14 +61,16 @@ public final class CatalystTags {
                     }
 
                     String machineCategory = path.substring(0, separator) + ":" + path.substring(separator + 1);
-                    Map<String, Set<String>> destination = isAddition ? nextAdded : nextRemoved;
-                    for (String itemId : itemIds) {
-                        if (itemId == null || itemId.isBlank()) {
-                            continue;
-                        }
-                        destination.computeIfAbsent(machineCategory, ignored -> new LinkedHashSet<>()).add(itemId);
-                        if (isAddition) {
-                            nextByMachine.computeIfAbsent(itemId, ignored -> new LinkedHashSet<>()).add(machineCategory);
+                    for (String category : categoriesForTag(machineCategory)) {
+                        Map<String, Set<String>> destination = isAddition ? nextAdded : nextRemoved;
+                        for (String itemId : itemIds) {
+                            if (itemId == null || itemId.isBlank()) {
+                                continue;
+                            }
+                            destination.computeIfAbsent(category, ignored -> new LinkedHashSet<>()).add(itemId);
+                            if (isAddition) {
+                                nextByMachine.computeIfAbsent(itemId, ignored -> new LinkedHashSet<>()).add(category);
+                            }
                         }
                     }
                 });
@@ -108,6 +110,20 @@ public final class CatalystTags {
             map.get(category).stream().sorted().forEach(item -> output.append(item).append(','));
             output.append(';');
         });
+    }
+
+    /**
+     * The preserved 1.6.5 tag path uses campfire_pot_recipe, while Cobblemon
+     * 1.8.4 registers campfire_pot, cooking_pot and cooking_pot_shapeless.
+     * Expand only that legacy category; all other tags keep their original
+     * machine:category key.
+     */
+    private static Set<String> categoriesForTag(String machineCategory) {
+        if ("cobblemon:campfire_pot_recipe".equals(machineCategory)) {
+            return Set.of("cobblemon:campfire_pot", "cobblemon:cooking_pot",
+                    "cobblemon:cooking_pot_shapeless");
+        }
+        return Set.of(machineCategory);
     }
 
     private static void notifyChanged() {

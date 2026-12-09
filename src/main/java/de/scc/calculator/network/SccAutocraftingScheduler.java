@@ -6,8 +6,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.resources.ResourceLocation;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -32,9 +30,12 @@ public final class SccAutocraftingScheduler {
     public static void tick(ServerLevel level, BlockPos terminalPos,
                             SccTerminalBlockEntity terminal) {
         if (level == null || terminalPos == null || terminal == null
-                || !level.getServer().isSameThread()
-                || level.getGameTime() % TICK_INTERVAL != 0L
-                || terminal.isRemoved() || !level.hasChunkAt(terminalPos)) return;
+                || !level.getServer().isSameThread()) return;
+        if (terminal.isRemoved()) {
+            SccAutocraftingPlanner.clear(terminal);
+            return;
+        }
+        if (level.getGameTime() % TICK_INTERVAL != 0L || !level.hasChunkAt(terminalPos)) return;
 
         SccNetworkView network = SccNetworkCache.view(level, terminalPos);
         if (network == null || network.truncated() || !network.online()
@@ -47,7 +48,10 @@ public final class SccAutocraftingScheduler {
         if (recoverUndispatchedIntents(level, terminalPos, terminal, stores, worldJournal)) return;
 
         List<SccCraftJobQueue.Job> jobs = terminal.craftJobs().jobs();
-        if (jobs.isEmpty()) return;
+        if (jobs.isEmpty()) {
+            SccAutocraftingPlanner.clear(terminal);
+            return;
+        }
         long cursor = lastJobId(level, terminalPos);
         int start = 0;
         for (int i = 0; i < jobs.size(); i++) {
@@ -57,7 +61,10 @@ public final class SccAutocraftingScheduler {
             SccCraftJobQueue.Job job = jobs.get((start + offset) % jobs.size());
             if (job == null) continue;
             rememberJobId(level, terminalPos, job.id());
-            if (job.terminal()) continue;
+            if (job.terminal()) {
+                SccAutocraftingPlanner.clear(terminal);
+                continue;
+            }
             SccCraftJobQueue.Escrow escrow = job.escrow();
             if (escrow != null && (SccCraftJobQueue.EscrowPhase.DISPATCHING.key().equals(escrow.phase())
                     || SccCraftJobQueue.EscrowPhase.DISPATCHED.key().equals(escrow.phase())
@@ -83,7 +90,10 @@ public final class SccAutocraftingScheduler {
         SccCraftJobQueue queue = terminal.craftJobs();
         SccCraftJobQueue.Job job = queue.byId(original.id());
         if (job == null || job.terminal() || !job.hasCompleteIngredientPlan()
-                || job.completedSteps() >= job.stepCount()) return;
+                || job.completedSteps() >= job.stepCount()) {
+            SccAutocraftingPlanner.clear(terminal);
+            return;
+        }
         // A journal entry outside a terminal phase blocks new operation IDs
         // for this job. This prevents retrying around an unresolved escrow ledger.
         for (SccOperationJournal.Entry pending : terminal.operationJournal().entries()) {
@@ -100,32 +110,32 @@ public final class SccAutocraftingScheduler {
         }
 
         int stepIndex = job.completedSteps();
-        String operationId = operationId(level, terminalPos, job.id(), stepIndex);
-        SccMachineProcessor.Operation preflight =
-                SccMachineOperationFactory.forPlannedStep(job, stepIndex, operationId);
-        if (preflight == null) {
+        SccAutocraftingPlanner.Step plan =
+                SccAutocraftingPlanner.step(level, terminal, job, network);
+        if (plan == null) {
             queue.markWaitingForMachine(job.id(), level.getGameTime(),
                     "The saved recipe step cannot be converted into a safe machine operation");
             terminal.setChanged();
             return;
         }
-
-        MachineChoice choice = chooseMachine(level, network, preflight);
+        MachineChoice choice = plan.choice();
         if (choice == null) {
-            queue.markWaitingForMachine(job.id(), level.getGameTime(),
-                    "No connected machine has a registered processor that accepts this recipe");
-            terminal.setChanged();
-            return;
+            choice = chooseMachine(level, plan, plan.preflight);
+            if (choice == null) {
+                // The scan is budgeted: keep the session and resume on the next tick.
+                if (!plan.exhausted()) return;
+                SccAutocraftingPlanner.clear(terminal);
+                queue.markWaitingForMachine(job.id(), level.getGameTime(),
+                        "No connected machine has a registered processor that accepts this recipe");
+                terminal.setChanged();
+                return;
+            }
+            plan.choose(choice);
         }
-
-        List<SccOperationJournal.ReservationLot> journalInputs = new ArrayList<>();
-        for (SccMachineProcessor.Ingredient ingredient : preflight.ingredients()) {
-            journalInputs.add(new SccOperationJournal.ReservationLot(
-                    ingredient.itemKey(), ingredient.amount(), ingredient.consumed()));
-        }
-        List<SccOperationJournal.OutputLot> expectedOutputs = preflight.products().stream()
-                .map(product -> new SccOperationJournal.OutputLot(product.itemKey(), product.amount()))
-                .toList();
+        String operationId = plan.operationId;
+        SccMachineProcessor.Operation preflight = plan.preflight;
+        List<SccOperationJournal.ReservationLot> journalInputs = plan.journalInputs;
+        List<SccOperationJournal.OutputLot> expectedOutputs = plan.expectedOutputs;
         SccOperationJournal.Entry intent;
         try {
             intent = new SccOperationJournal.Entry(job.id(), stepIndex, operationId,
@@ -139,6 +149,10 @@ public final class SccAutocraftingScheduler {
             return;
         }
 
+        // The intent becomes durable state from here on. Never resume this
+        // session afterwards: a retry needs a fresh operation ID, not a journal
+        // entry that recovery may have aborted in the meantime.
+        SccAutocraftingPlanner.clear(terminal);
         SccOperationJournal localJournal = terminal.operationJournal();
         if (!localJournal.begin(intent)) return;
         if (!worldJournal.begin(intent)) {
@@ -505,9 +519,12 @@ public final class SccAutocraftingScheduler {
         return operationId != null && operationId.startsWith(prefix);
     }
 
-    private static MachineChoice chooseMachine(ServerLevel level, SccNetworkView network,
+    private static MachineChoice chooseMachine(ServerLevel level,
+                                               SccAutocraftingPlanner.Step plan,
                                                SccMachineProcessor.Operation operation) {
-        for (SccNetworkView.MachineEndpoint endpoint : network.machines()) {
+        for (int checked = 0; checked < SccAutocraftingPlanner.MACHINE_CHECKS_PER_TICK; checked++) {
+            SccNetworkView.MachineEndpoint endpoint = plan.nextEndpoint();
+            if (endpoint == null) return null;
             BlockPos pos = endpoint.position();
             if (!level.hasChunkAt(pos)) continue;
             ResourceLocation currentAlias = SccMachineAdapters.machineAlias(level, pos);
@@ -516,7 +533,9 @@ public final class SccAutocraftingScheduler {
             if (processor == null) continue;
             try {
                 SccMachineProcessor.Validation validation = processor.validate(level, pos, operation);
-                if (validation != null && validation.accepted()) return new MachineChoice(endpoint, processor);
+                if (validation != null && validation.accepted()) {
+                    return new MachineChoice(endpoint, processor);
+                }
             } catch (Throwable ignored) {
                 // An optional adapter failure only excludes this endpoint.
             }
@@ -560,8 +579,8 @@ public final class SccAutocraftingScheduler {
                 .put(terminalPos.asLong(), jobId);
     }
 
-    private static String operationId(ServerLevel level, BlockPos terminal, long jobId,
-                                      int stepIndex) {
+    static String operationId(ServerLevel level, BlockPos terminal, long jobId,
+                              int stepIndex) {
         String dimension = level.dimension().location().toString();
         int dimensionHash = dimension.hashCode();
         return "scc-" + Integer.toUnsignedString(dimensionHash, 36) + "-"
@@ -569,6 +588,6 @@ public final class SccAutocraftingScheduler {
                 + "-" + jobId + "-" + stepIndex + "-" + UUID.randomUUID().toString().replace("-", "");
     }
 
-    private record MachineChoice(SccNetworkView.MachineEndpoint endpoint,
-                                 SccMachineProcessor processor) { }
+    record MachineChoice(SccNetworkView.MachineEndpoint endpoint,
+                         SccMachineProcessor processor) { }
 }

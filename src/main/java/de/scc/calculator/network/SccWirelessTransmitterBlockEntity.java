@@ -1,6 +1,7 @@
 package de.scc.calculator.network;
 
 import de.scc.calculator.registry.SccBlockEntities;
+import de.scc.calculator.registry.SccItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
@@ -9,9 +10,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -24,7 +28,8 @@ import java.util.UUID;
  * Fabric transmitter endpoint: heartbeat, upgrades, hosted parts and directory booking.
  * Remote chunks are only inspected when already loaded; this device never force-loads them.
  */
-public final class SccWirelessTransmitterBlockEntity extends SccNetworkBlockEntity {
+public final class SccWirelessTransmitterBlockEntity extends SccNetworkBlockEntity
+        implements ModuleSlots.Host {
     public static final int BASE_RANGE = 32;
     public static final int RANGE_PER_UPGRADE = 32;
     public static final int MAX_RANGE_UPGRADES = 8;
@@ -106,6 +111,85 @@ public final class SccWirelessTransmitterBlockEntity extends SccNetworkBlockEnti
         infinite = false;
         changedAndInvalidate();
         return true;
+    }
+
+    /** How many upgrades of a slot are installed (range stacks, the others once). */
+    public int upgradeCount(int slot) {
+        return switch (slot) {
+            case 0 -> rangeUpgrades;
+            case 1 -> infinite ? 1 : 0;
+            case 2 -> dimensional ? 1 : 0;
+            default -> 0;
+        };
+    }
+
+    public int upgradeRoom(int slot) {
+        return switch (slot) {
+            case 0 -> Math.max(0, MAX_RANGE_UPGRADES - rangeUpgrades);
+            case 1 -> infinite ? 0 : 1;
+            case 2 -> dimensional ? 0 : 1;
+            default -> 0;
+        };
+    }
+
+    public boolean insertUpgrade(int slot) {
+        return switch (slot) {
+            case 0 -> addRangeUpgrade();
+            case 1 -> addInfiniteUpgrade();
+            case 2 -> addDimensionalUpgrade();
+            default -> false;
+        };
+    }
+
+    public boolean extractUpgrade(int slot) {
+        return switch (slot) {
+            case 0 -> {
+                if (rangeUpgrades <= 0) yield false;
+                rangeUpgrades--;
+                changedAndInvalidate();
+                yield true;
+            }
+            case 1 -> takeInfiniteUpgrade();
+            case 2 -> takeDimensionalUpgrade();
+            default -> false;
+        };
+    }
+
+    // ---- ModuleSlots.Host: the three reach upgrades are virtual slots ----
+
+    @Override public SccNetworkView network() {
+        return level == null ? null : SccNetworkCache.view(level, worldPosition);
+    }
+
+    @Override public List<Item> moduleCandidates(int slot) {
+        Item item = SccRangeUpgradeItem.itemFor(slot);
+        return item == null ? List.of() : List.of(item);
+    }
+
+    @Override public boolean moduleEmpty(int slot) {
+        return upgradeRoom(slot) > 0;
+    }
+
+    @Override public boolean moduleInsert(int slot, ItemStack stack, boolean simulate) {
+        Item expected = SccRangeUpgradeItem.itemFor(slot);
+        if (expected == null || stack == null || !stack.is(expected) || upgradeRoom(slot) <= 0) return false;
+        return simulate || insertUpgrade(slot);
+    }
+
+    @Override public int moduleRoom(int slot, Item item) {
+        Item expected = SccRangeUpgradeItem.itemFor(slot);
+        return expected != null && expected == item ? upgradeRoom(slot) : 0;
+    }
+
+    @Override public ItemStack moduleRemove(int slot) {
+        Item item = SccRangeUpgradeItem.itemFor(slot);
+        if (item == null || !extractUpgrade(slot)) return ItemStack.EMPTY;
+        return new ItemStack(item);
+    }
+
+    @Override public ItemStack moduleCopy(int slot) {
+        Item item = SccRangeUpgradeItem.itemFor(slot);
+        return item == null || upgradeCount(slot) <= 0 ? ItemStack.EMPTY : new ItemStack(item, upgradeCount(slot));
     }
 
     public boolean reaches(ResourceKey<Level> targetDimension, BlockPos targetPos) {
@@ -200,7 +284,19 @@ public final class SccWirelessTransmitterBlockEntity extends SccNetworkBlockEnti
 
     private void changedAndInvalidate() {
         setChanged();
+        sync();
         if (level != null) SccNetworkCache.invalidate(level);
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveWithoutMetadata(registries);
+    }
+
+    @Nullable
+    @Override
+    public net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
     }
 
     @Override

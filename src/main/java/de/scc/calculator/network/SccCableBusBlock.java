@@ -12,7 +12,6 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.MenuProvider;
 import net.minecraft.world.SimpleMenuProvider;
 import de.scc.calculator.platform.registry.PlatformMenuHelper;
 import net.minecraft.world.InteractionHand;
@@ -153,12 +152,6 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
             }
             return InteractionResult.CONSUME;
         }
-        if (hostedState != null && bus.part(side) instanceof MenuProvider menuProvider
-                && player instanceof ServerPlayer serverPlayer
-                && hostedState.getBlock() instanceof SccTerminalBlock) {
-            PlatformMenuHelper.openBlockMenu(serverPlayer, menuProvider, pos);
-            return InteractionResult.CONSUME;
-        }
         if (hostedState != null && bus.part(side) instanceof SccStorageConnectorBlockEntity
                 && player instanceof ServerPlayer serverPlayer) {
             bus.setLastMenuSide(side);
@@ -202,7 +195,20 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         }
         BlockState hostedState = bus.partState(hit.getDirection());
         if (hostedState != null) {
-            return hostedState.useItemOn(stack, level, player, hand, hit);
+            ItemInteractionResult used = hostedState.useItemOn(stack, level, player, hand, hit);
+            if (used == ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
+                    && !player.isShiftKeyDown()
+                    && hostedState.getBlock() instanceof SccTerminalBlock) {
+                // A hosted terminal has no world BlockEntity of its own. Mirror
+                // the vanilla empty-hand fallback here so the menu still opens
+                // when the player is holding an item.
+                InteractionResult opened = hostedState.useWithoutItem(level, player, hit);
+                if (opened.consumesAction()) {
+                    return opened == InteractionResult.SUCCESS
+                            ? ItemInteractionResult.SUCCESS : ItemInteractionResult.CONSUME;
+                }
+            }
+            return used;
         }
         if (stack.getItem() instanceof BlockItem blockItem
                 && blockItem.getBlock() instanceof EntityBlock entityBlock
@@ -210,12 +216,17 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
             BlockPlaceContext placement = new BlockPlaceContext(player, hand, stack, hit);
             BlockState partState = blockItem.getBlock().getStateForPlacement(placement);
             if (partState == null) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+            // A hosted part occupies one bus face and must face outward from
+            // that face. BlockPlaceContext would otherwise orient it toward the
+            // bus (clicked face inverted), pointing its storage side inward.
+            Direction hostSide = hit.getDirection();
+            partState = orientedForHost(partState, hostSide);
             BlockEntity part = entityBlock.newBlockEntity(pos, partState);
             if (part instanceof SccHostedNetworkPart) {
                 CustomData blockEntityData = stack.get(DataComponents.BLOCK_ENTITY_DATA);
                 if (blockEntityData != null) part.loadWithComponents(blockEntityData.copyTag(), level.registryAccess());
             }
-            if (part instanceof SccHostedNetworkPart && bus.addPart(hit.getDirection(), partState, part)) {
+            if (part instanceof SccHostedNetworkPart && bus.addPart(hostSide, partState, part)) {
                 if (part instanceof SccStorageConnectorBlockEntity connector) {
                     connector.setPlacedBy(player.getUUID());
                 }
@@ -239,6 +250,7 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         ResourceLocation typeId = BlockEntityType.getKey(original.getType());
         if (typeId == null) return false;
         payload.putString("id", typeId.toString());
+        Direction hostSide = partHostSide(originalState, face);
         BlockState busState = de.scc.calculator.registry.SccNetworkBlocks.CABLE_BUS.get().defaultBlockState();
         for (Direction direction : DIRECTIONS) {
             boolean linked = hasNetworkPort(level, pos.relative(direction), direction.getOpposite());
@@ -256,13 +268,35 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         }
         boolean inheritedOnCable = original instanceof SccNetworkBlockEntity networkPart && networkPart.onCable();
         BlockEntity restored = BlockEntity.loadStatic(pos, originalState, payload, level.registryAccess());
-        if (!(restored instanceof SccHostedNetworkPart) || !bus.addPart(face, originalState, restored)) {
+        if (!(restored instanceof SccHostedNetworkPart) || !bus.addPart(hostSide, originalState, restored)) {
             level.setBlock(pos, originalState, 3);
             return false;
         }
         bus.setOnCable(inheritedOnCable);
         SccNetworkCache.invalidate(level);
         return true;
+    }
+
+    /** The side of the bus a converted part belongs to: its own outward facing. */
+    private static Direction partHostSide(BlockState state, Direction fallback) {
+        if (state.hasProperty(BlockStateProperties.FACING)) {
+            return state.getValue(BlockStateProperties.FACING);
+        }
+        if (state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            return state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+        }
+        return fallback;
+    }
+
+    /** Reorients a part's facing property so it points out of the given host face. */
+    private static BlockState orientedForHost(BlockState state, Direction hostSide) {
+        if (state.hasProperty(BlockStateProperties.FACING)) {
+            return state.setValue(BlockStateProperties.FACING, hostSide);
+        }
+        if (state.hasProperty(BlockStateProperties.HORIZONTAL_FACING) && hostSide.getAxis().isHorizontal()) {
+            return state.setValue(BlockStateProperties.HORIZONTAL_FACING, hostSide);
+        }
+        return state;
     }
 
     private static void collapseEmptyBus(Level level, BlockPos pos, BlockState busState, SccCableBusBlockEntity bus) {
@@ -374,10 +408,15 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
     public static boolean hasNetworkPort(LevelAccessor level, BlockPos pos, Direction faceTowardCable) {
         if (!level.hasChunkAt(pos)) return false;
         BlockState neighborState = level.getBlockState(pos);
-        if (neighborState.getBlock() instanceof SccWirelessTransmitterBlock
-                || neighborState.getBlock() instanceof SccWirelessReceiverBlock) return true;
+        if (SccCableBlock.isConduit(neighborState)) return true;
         BlockEntity entity = level.getBlockEntity(pos);
+        // Match SccCableBlock: directional endpoints decide their own ports.
         if (entity instanceof NetworkNode node) return node.canConnect(faceTowardCable);
+        if (entity == null && (neighborState.getBlock() instanceof SccWirelessTransmitterBlock
+                || neighborState.getBlock() instanceof SccWirelessReceiverBlock
+                || neighborState.getBlock() instanceof StarQuarryBlock)) {
+            return true;
+        }
         return level instanceof Level world && entity != null
                 && SccMachineAdapters.machineAlias(world, pos) != null;
     }

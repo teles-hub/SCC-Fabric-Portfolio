@@ -35,7 +35,10 @@ public record NetworkActionResultPayload(BlockPos pos, String status, long amoun
                 || "job_calculation_failed".equals(status) || "job_calculation_limited".equals(status)
                 || "job_no_plan".equals(status) || "job_queue_full".equals(status)
                 || "job_not_found".equals(status) || "job_not_owner".equals(status)
-                || "job_ready".equals(status);
+                || "job_ready".equals(status)
+                || "craft_applied".equals(status) || "craft_leftover".equals(status)
+                || "craft_incomplete".equals(status) || "craft_invalid".equals(status)
+                || "craft_no_recipe".equals(status) || "craft_network_unavailable".equals(status);
     }
 
     private static void encode(RegistryFriendlyByteBuf buffer, NetworkActionResultPayload payload) {

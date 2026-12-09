@@ -7,6 +7,12 @@
   "mixins": [
     "PlayerBreakSpeedMixin"
   ],
+  "client": [
+    "client.ItemRendererGuiModelMixin",
+    "client.TextureAtlasAccessor",
+    "client.TextureAtlasMixin",
+    "client.SpriteContentsAccessor"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

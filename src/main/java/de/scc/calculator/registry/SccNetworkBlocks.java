@@ -2,8 +2,10 @@ package de.scc.calculator.registry;
 
 import de.scc.calculator.network.SccCableBlock;
 import de.scc.calculator.network.SccCableBusBlock;
+import de.scc.calculator.network.SccCalculationCrafterBlock;
 import de.scc.calculator.network.SccStorageConnectorBlock;
 import de.scc.calculator.network.SccRedstoneEmitterBlock;
+import de.scc.calculator.network.SccRequesterBlock;
 import de.scc.calculator.network.SccWallRedstoneEmitterBlock;
 import de.scc.calculator.network.SccTerminalBlock;
 import de.scc.calculator.network.SccCraftingTerminalBlock;
@@ -12,9 +14,29 @@ import de.scc.calculator.network.SccWallCraftingTerminalBlock;
 import de.scc.calculator.network.SccWirelessReceiverBlock;
 import de.scc.calculator.network.SccWirelessTransmitterBlock;
 import de.scc.calculator.network.SccNetworkAntennaBlock;
+import de.scc.calculator.network.SccTier;
+import de.scc.calculator.network.QuarryMarkerBlock;
+import de.scc.calculator.network.StarQuarryBlock;
+import de.scc.calculator.network.InterfaceBlock;
+import de.scc.calculator.network.MatterLinkBlock;
+import de.scc.calculator.network.ToggleBusBlock;
+import de.scc.calculator.network.CreativeStorageBlock;
+import de.scc.calculator.network.SecurityTerminalBlock;
+import de.scc.calculator.network.ConstructorBlock;
+import de.scc.calculator.network.DestructorBlock;
+import de.scc.calculator.network.ItemCollectorBlock;
+import de.scc.calculator.network.EnergizingSocketBlock;
+import de.scc.calculator.network.GravityLiftBlock;
+import de.scc.calculator.network.JobAcceleratorBlock;
+import de.scc.calculator.network.FocusPylonBlock;
+import de.scc.calculator.network.ConfinementCoilBlock;
+import de.scc.calculator.network.HarvesterMastBlock;
 import de.scc.calculator.platform.registry.PlatformRegistry;
 import de.scc.calculator.platform.registry.SccHolder;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+
+import java.util.List;
 
 /** Registry for the non-combat network conduit block. */
 public final class SccNetworkBlocks {
@@ -26,6 +48,50 @@ public final class SccNetworkBlocks {
             "redstone_emitter", () -> new SccRedstoneEmitterBlock(SccRedstoneEmitterBlock.deviceProperties()), new Item.Properties());
     public static final SccHolder<SccWallRedstoneEmitterBlock> WALL_REDSTONE_EMITTER = PlatformRegistry.registerBlockWithItem(
             "wall_redstone_emitter", () -> new SccWallRedstoneEmitterBlock(SccRedstoneEmitterBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<SccRequesterBlock> REQUESTER = PlatformRegistry.registerBlockWithItem(
+            "requester", () -> new SccRequesterBlock(SccRequesterBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<SccCalculationCrafterBlock> CALCULATION_CRAFTER =
+            crafter("calculation_crafter", SccTier.BASIC);
+    public static final SccHolder<SccCalculationCrafterBlock> CALCULATION_CRAFTER_RED_DWARF =
+            crafter("calculation_crafter_red_dwarf", SccTier.RED_DWARF);
+    public static final SccHolder<SccCalculationCrafterBlock> CALCULATION_CRAFTER_YELLOW_STAR =
+            crafter("calculation_crafter_yellow_star", SccTier.YELLOW_STAR);
+    public static final SccHolder<SccCalculationCrafterBlock> CALCULATION_CRAFTER_BLUE_GIANT =
+            crafter("calculation_crafter_blue_giant", SccTier.BLUE_GIANT);
+    public static final SccHolder<SccCalculationCrafterBlock> CALCULATION_CRAFTER_NEUTRON_STAR =
+            crafter("calculation_crafter_neutron_star", SccTier.NEUTRON_STAR);
+    public static final SccHolder<SccCalculationCrafterBlock> CALCULATION_CRAFTER_SINGULARITY =
+            crafter("calculation_crafter_singularity", SccTier.SINGULARITY);
+
+    public static final SccHolder<InterfaceBlock> INTERFACE = PlatformRegistry.registerBlockWithItem(
+            "interface", () -> new InterfaceBlock(InterfaceBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<MatterLinkBlock> MATTER_LINK = PlatformRegistry.registerBlockWithItem(
+            "matter_link", () -> new MatterLinkBlock(MatterLinkBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<ToggleBusBlock> TOGGLE_BUS = PlatformRegistry.registerBlockWithItem(
+            "toggle_bus", () -> new ToggleBusBlock(ToggleBusBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<CreativeStorageBlock> CREATIVE_STORAGE = PlatformRegistry.registerBlockWithItem(
+            "creative_storage", () -> new CreativeStorageBlock(CreativeStorageBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<SecurityTerminalBlock> SECURITY_TERMINAL = PlatformRegistry.registerBlockWithItem(
+            "security_terminal", () -> new SecurityTerminalBlock(SecurityTerminalBlock.deviceProperties()), new Item.Properties());
+
+    public static final SccHolder<ConstructorBlock> CONSTRUCTOR = PlatformRegistry.registerBlockWithItem(
+            "constructor", () -> new ConstructorBlock(ConstructorBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<DestructorBlock> DESTRUCTOR = PlatformRegistry.registerBlockWithItem(
+            "destructor", () -> new DestructorBlock(DestructorBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<ItemCollectorBlock> ITEM_COLLECTOR = PlatformRegistry.registerBlockWithItem(
+            "item_collector", () -> new ItemCollectorBlock(ItemCollectorBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<EnergizingSocketBlock> ENERGIZING_SOCKET = PlatformRegistry.registerBlockWithItem(
+            "energizing_socket", () -> new EnergizingSocketBlock(EnergizingSocketBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<GravityLiftBlock> GRAVITY_LIFT = PlatformRegistry.registerBlockWithItem(
+            "gravity_lift", () -> new GravityLiftBlock(GravityLiftBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<JobAcceleratorBlock> JOB_ACCELERATOR = PlatformRegistry.registerBlockWithItem(
+            "job_accelerator", () -> new JobAcceleratorBlock(JobAcceleratorBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<FocusPylonBlock> FOCUS_PYLON = PlatformRegistry.registerBlockWithItem(
+            "focus_pylon", () -> new FocusPylonBlock(FocusPylonBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<ConfinementCoilBlock> CONFINEMENT_COIL = PlatformRegistry.registerBlockWithItem(
+            "confinement_coil", () -> new ConfinementCoilBlock(ConfinementCoilBlock.deviceProperties()), new Item.Properties());
+    public static final SccHolder<HarvesterMastBlock> HARVESTER_MAST = PlatformRegistry.registerBlockWithItem(
+            "harvester_mast", () -> new HarvesterMastBlock(HarvesterMastBlock.deviceProperties()), new Item.Properties());
 
     public static final SccHolder<SccCableBlock> CABLE = PlatformRegistry.registerBlockWithItem(
             "network_cable", () -> new SccCableBlock(SccCableBlock.deviceProperties()), new Item.Properties());
@@ -45,6 +111,44 @@ public final class SccNetworkBlocks {
 
     public static final SccHolder<SccNetworkAntennaBlock> NETWORK_ANTENNA = PlatformRegistry.registerBlockWithItem(
             "network_antenna", () -> new SccNetworkAntennaBlock(SccNetworkAntennaBlock.deviceProperties()), new Item.Properties());
+
+    public static final SccHolder<StarQuarryBlock> STAR_QUARRY = quarry("star_quarry", SccTier.BASIC);
+    public static final SccHolder<StarQuarryBlock> STAR_QUARRY_RED_DWARF = quarry("star_quarry_red_dwarf", SccTier.RED_DWARF);
+    public static final SccHolder<StarQuarryBlock> STAR_QUARRY_YELLOW_STAR = quarry("star_quarry_yellow_star", SccTier.YELLOW_STAR);
+    public static final SccHolder<StarQuarryBlock> STAR_QUARRY_BLUE_GIANT = quarry("star_quarry_blue_giant", SccTier.BLUE_GIANT);
+    public static final SccHolder<StarQuarryBlock> STAR_QUARRY_NEUTRON_STAR = quarry("star_quarry_neutron_star", SccTier.NEUTRON_STAR);
+    public static final SccHolder<StarQuarryBlock> STAR_QUARRY_SINGULARITY = quarry("star_quarry_singularity", SccTier.SINGULARITY);
+    public static final SccHolder<QuarryMarkerBlock> QUARRY_MARKER = PlatformRegistry.registerBlockWithItem(
+            "quarry_marker", () -> new QuarryMarkerBlock(QuarryMarkerBlock.markerProperties()), new Item.Properties());
+
+    private static SccHolder<SccCalculationCrafterBlock> crafter(String name, SccTier tier) {
+        return PlatformRegistry.registerBlockWithItem(name,
+                () -> new SccCalculationCrafterBlock(SccCalculationCrafterBlock.deviceProperties(), tier),
+                new Item.Properties());
+    }
+
+    public static List<SccHolder<SccCalculationCrafterBlock>> crafterBlocks() {
+        return List.of(CALCULATION_CRAFTER, CALCULATION_CRAFTER_RED_DWARF,
+                CALCULATION_CRAFTER_YELLOW_STAR, CALCULATION_CRAFTER_BLUE_GIANT,
+                CALCULATION_CRAFTER_NEUTRON_STAR, CALCULATION_CRAFTER_SINGULARITY);
+    }
+
+    private static SccHolder<StarQuarryBlock> quarry(String name, SccTier tier) {
+        return PlatformRegistry.registerBlockWithItem(name,
+                () -> new StarQuarryBlock(StarQuarryBlock.deviceProperties(), tier), new Item.Properties());
+    }
+
+    public static List<SccHolder<StarQuarryBlock>> quarryBlocks() {
+        return List.of(STAR_QUARRY, STAR_QUARRY_RED_DWARF, STAR_QUARRY_YELLOW_STAR,
+                STAR_QUARRY_BLUE_GIANT, STAR_QUARRY_NEUTRON_STAR, STAR_QUARRY_SINGULARITY);
+    }
+
+    public static SccTier tierOf(Block block) {
+        for (SccHolder<StarQuarryBlock> holder : quarryBlocks()) {
+            if (holder.isBound() && holder.get() == block) return holder.get().tier();
+        }
+        return SccTier.BASIC;
+    }
 
     private SccNetworkBlocks() { }
 

@@ -1,0 +1,24 @@
+{
+  "type": "scc:storage_upgrade",
+  "category": "misc",
+  "pattern": [
+    "IRI",
+    "RER",
+    "IRI"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "E": {
+      "item": "scc:red_dwarf_ember"
+    }
+  },
+  "result": {
+    "id": "scc:upgrade_basic_to_red_dwarf",
+    "count": 1
+  }
+}

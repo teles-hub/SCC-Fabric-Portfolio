@@ -4,6 +4,7 @@ import de.scc.calculator.registry.SccBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -13,6 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
@@ -30,9 +32,16 @@ import java.util.List;
  * or model API is used.
  */
 public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
+    /** Full part payload written to disk (and read back on load). */
+    private static final String SAVED_PARTS = "Parts";
+    /** Minimal part payload sent to clients: side + BlockState only. */
+    private static final String CLIENT_PARTS = "ClientParts";
+
     private final BlockEntity[] parts = new BlockEntity[6];
     private final BlockState[] partStates = new BlockState[6];
     private Direction lastMenuSide = Direction.NORTH;
+    /** Last tag actually pushed to clients, used to coalesce redundant updates. */
+    private CompoundTag sentClientTag = emptyClientTag();
     @SuppressWarnings("unchecked")
     private final BlockEntityTicker<BlockEntity>[] tickers = (BlockEntityTicker<BlockEntity>[]) new BlockEntityTicker<?>[6];
 
@@ -71,17 +80,27 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
 
     public void setLastMenuSide(Direction side) {
         if (side == null || lastMenuSide == side) return;
+        // Menu side is session-only server state: it is not persisted and it has
+        // never been part of the client update tag, so it must not dirty the
+        // chunk or force a block update.
         lastMenuSide = side;
-        changedParts();
     }
 
     @Override public boolean canConnect(Direction face) {
         if (face == null || level == null || !level.hasChunkAt(worldPosition) || !hasCable()) return false;
         BlockState state = getBlockState();
+        if (SccCableBlock.isConduit(level.getBlockState(worldPosition.relative(face)))) return true;
         return state.getValue(SccCableBusBlock.propertyFor(face));
     }
 
-    public boolean conducts() { return hasCable(); }
+    public boolean conducts() {
+        if (!hasCable()) return false;
+        // A hosted toggle bus gates the whole bus while powered, like a closed switch.
+        for (BlockEntity part : parts) {
+            if (part instanceof ToggleBusBlockEntity bus && !bus.conducts()) return false;
+        }
+        return true;
+    }
 
     public synchronized boolean addPart(Direction side, BlockState state, BlockEntity part) {
         if (side == null || state == null || part == null || level == null || level.isClientSide) return false;
@@ -92,9 +111,10 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         // otherwise one mutable part could be ticked and serialized twice.
         if (parts[slot] != null || hosted.sccHost() != null
                 || !part.getBlockPos().equals(worldPosition)) return false;
-        part.setBlockState(state);
+        BlockState hostedState = SccPanelProps.inHost(state, hasCable());
+        part.setBlockState(hostedState);
         parts[slot] = part;
-        partStates[slot] = state;
+        partStates[slot] = hostedState;
         tickers[slot] = null;
         hosted.sccAttachTo(this, side);
         part.setLevel(level);
@@ -112,6 +132,12 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         parts[slot] = null;
         partStates[slot] = null;
         tickers[slot] = null;
+        // A hosted crafting terminal has no block removal of its own, so the
+        // standalone onRemove() drop never runs for it. Drop the workspace
+        // before detaching: the grid items go back to the world and the saved
+        // part payload keeps only the pattern, which travels with the dropped
+        // terminal item. Dropping after setRemoved() would lose the grid.
+        if (part instanceof SccCraftingTerminalBlockEntity terminal) terminal.dropGrid();
         if (part instanceof SccHostedNetworkPart hosted) hosted.sccAttachTo(null, null);
         part.setRemoved();
         refreshPort(side);
@@ -120,10 +146,20 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
     }
 
     public void cableChanged() {
+        boolean cable = hasCable();
         for (int i = 0; i < 6; i++) {
             BlockEntity part = parts[i];
             if (part instanceof SccHostedNetworkPart hosted) {
                 hosted.sccAttachTo(this, Direction.from3DDataValue(i));
+            }
+            if (part != null && partStates[i] != null) {
+                // The neck is part of the part model and follows the central
+                // cable: it must disappear when the cable is removed.
+                BlockState updated = SccPanelProps.inHost(partStates[i], cable);
+                if (updated != partStates[i]) {
+                    partStates[i] = updated;
+                    part.setBlockState(updated);
+                }
             }
             tickers[i] = null;
             refreshPort(Direction.from3DDataValue(i));
@@ -148,6 +184,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         int slot = side.get3DDataValue();
         BlockEntity part = parts[slot];
         if (part == null || state.getBlock() != partStates[slot].getBlock()) return;
+        state = SccPanelProps.inHost(state, hasCable());
         if (partStates[slot] == state) return;
         partStates[slot] = state;
         part.setBlockState(state);
@@ -155,14 +192,33 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         changedParts();
     }
 
+    /**
+     * Persists the host and pushes a client update only when something the
+     * client can observe actually changed. Hosted-part inventory or config
+     * changes still dirty the chunk (their data is saved through the host) but
+     * no longer re-send the part payload on every machine tick.
+     */
     private void changedParts() {
         setChanged();
-        if (level != null) {
-            SccNetworkCache.invalidate(level);
-            BlockState state = getBlockState();
-            level.sendBlockUpdated(worldPosition, state, state, 3);
-            level.updateNeighbourForOutputSignal(worldPosition, state.getBlock());
-        }
+        if (level == null || level.isClientSide) return;
+        SccNetworkCache.invalidate(level);
+        CompoundTag tag = getUpdateTag(level.registryAccess());
+        if (tag.equals(sentClientTag)) return;
+        sentClientTag = tag;
+        BlockState state = getBlockState();
+        level.sendBlockUpdated(worldPosition, state, state, 3);
+        level.updateNeighbourForOutputSignal(worldPosition, state.getBlock());
+    }
+
+    @Override protected void sync() {
+        // Facade/onCable changes use the same dedupe as part changes.
+        changedParts();
+    }
+
+    private static CompoundTag emptyClientTag() {
+        CompoundTag tag = new CompoundTag();
+        tag.put(CLIENT_PARTS, new ListTag());
+        return tag;
     }
 
     /** Public lifecycle bridge for hosted parts whose data changes outside a tick. */
@@ -241,51 +297,122 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             entry.put("Data", data);
             list.add(entry);
         }
-        tag.put("Parts", list);
+        tag.put(SAVED_PARTS, list);
     }
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        boolean[] loaded = new boolean[6];
-        if (tag.contains("Parts", 9)) {
-            ListTag list = tag.getList("Parts", 10);
-            var blocks = registries.lookupOrThrow(Registries.BLOCK);
-            for (int i = 0; i < list.size(); i++) {
-                CompoundTag entry = list.getCompound(i);
-                int side = entry.getInt("Side");
-                if (side < 0 || side >= 6) continue;
-                BlockState state = NbtUtils.readBlockState(blocks, entry.getCompound("State"));
-                if (!(state.getBlock() instanceof EntityBlock)) continue;
-                BlockEntity restored = BlockEntity.loadStatic(worldPosition, state, entry.getCompound("Data"), registries);
-                if (!(restored instanceof SccHostedNetworkPart hosted)) continue;
-                BlockEntity old = parts[side];
-                if (old != null && old != restored) {
-                    // Repeated/corrupt side entries must not leave the replaced
-                    // instance attached to this host while it is being removed.
-                    if (old instanceof SccHostedNetworkPart oldHosted) oldHosted.sccAttachTo(null, null);
-                    old.setRemoved();
-                }
-                parts[side] = restored;
-                partStates[side] = state;
-                tickers[side] = null;
-                hosted.sccAttachTo(this, Direction.from3DDataValue(side));
-                if (level != null) restored.setLevel(level);
-                loaded[side] = true;
-            }
-        }
-        for (int i = 0; i < 6; i++) {
-            if (!loaded[i] && parts[i] != null) {
-                if (parts[i] instanceof SccHostedNetworkPart hosted) hosted.sccAttachTo(null, null);
-                parts[i].setRemoved();
-                parts[i] = null;
-                partStates[i] = null;
-                tickers[i] = null;
-            }
+        if (tag.contains(SAVED_PARTS, 9)) {
+            loadSavedParts(tag, registries);
+        } else if (tag.contains(CLIENT_PARTS, 9)) {
+            loadClientParts(tag, registries);
         }
     }
 
+    /** Disk/block-item path: restore every part with its full BlockEntity data. */
+    private void loadSavedParts(CompoundTag tag, HolderLookup.Provider registries) {
+        boolean[] loaded = new boolean[6];
+        ListTag list = tag.getList(SAVED_PARTS, 10);
+        var blocks = registries.lookupOrThrow(Registries.BLOCK);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag entry = list.getCompound(i);
+            int side = entry.getInt("Side");
+            if (side < 0 || side >= 6) continue;
+            BlockState state = NbtUtils.readBlockState(blocks, entry.getCompound("State"));
+            if (!(state.getBlock() instanceof EntityBlock)) continue;
+            BlockEntity restored = BlockEntity.loadStatic(worldPosition, state, entry.getCompound("Data"), registries);
+            if (!(restored instanceof SccHostedNetworkPart hosted)) continue;
+            replacePart(side, restored, state, hosted);
+            if (level != null) restored.setLevel(level);
+            loaded[side] = true;
+        }
+        clearUnloadedParts(loaded);
+    }
+
+    /**
+     * Client path: the update tag carries only side + BlockState (plus the
+     * shared non-inventory metadata of the part base). The BlockEntity is
+     * rebuilt from its block so type-based lookups (menus, pick block) keep
+     * working without shipping inventories over the wire.
+     */
+    private void loadClientParts(CompoundTag tag, HolderLookup.Provider registries) {
+        boolean[] loaded = new boolean[6];
+        ListTag list = tag.getList(CLIENT_PARTS, 10);
+        var blocks = registries.lookupOrThrow(Registries.BLOCK);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag entry = list.getCompound(i);
+            int side = entry.getInt("Side");
+            if (side < 0 || side >= 6) continue;
+            BlockState state = NbtUtils.readBlockState(blocks, entry.getCompound("State"));
+            if (!(state.getBlock() instanceof EntityBlock entityBlock)) continue;
+            BlockEntity part = entityBlock.newBlockEntity(worldPosition, state);
+            if (!(part instanceof SccHostedNetworkPart hosted)) continue;
+            if (part instanceof SccNetworkBlockEntity network) {
+                if (entry.contains("Facade")) {
+                    ResourceLocation facadeId = ResourceLocation.tryParse(entry.getString("Facade"));
+                    Block facade = facadeId == null ? null : BuiltInRegistries.BLOCK.get(facadeId);
+                    network.setFacade(facade == Blocks.AIR ? null : facade);
+                }
+                network.setOnCable(entry.getBoolean("OnCable"));
+            }
+            replacePart(side, part, state, hosted);
+            loaded[side] = true;
+        }
+        clearUnloadedParts(loaded);
+    }
+
+    private void replacePart(int side, BlockEntity part, BlockState state, SccHostedNetworkPart hosted) {
+        BlockEntity old = parts[side];
+        if (old != null && old != part) {
+            // Repeated/corrupt side entries must not leave the replaced
+            // instance attached to this host while it is being removed.
+            if (old instanceof SccHostedNetworkPart oldHosted) oldHosted.sccAttachTo(null, null);
+            old.setRemoved();
+        }
+        parts[side] = part;
+        partStates[side] = state;
+        tickers[side] = null;
+        hosted.sccAttachTo(this, Direction.from3DDataValue(side));
+    }
+
+    private void clearUnloadedParts(boolean[] loaded) {
+        for (int i = 0; i < 6; i++) {
+            if (loaded[i] || parts[i] == null) continue;
+            if (parts[i] instanceof SccHostedNetworkPart hosted) hosted.sccAttachTo(null, null);
+            parts[i].setRemoved();
+            parts[i] = null;
+            partStates[i] = null;
+            tickers[i] = null;
+        }
+    }
+
+    /**
+     * Minimal client tag: the host's own non-inventory metadata plus each
+     * part's BlockState. Only rendering/shape data is mirrored; inventories,
+     * filters and GUI configuration stay server-side.
+     */
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveWithoutMetadata(registries);
+        CompoundTag tag = new CompoundTag();
+        super.saveAdditional(tag, registries);
+        ListTag list = new ListTag();
+        for (int i = 0; i < 6; i++) {
+            BlockState state = partStates[i];
+            if (state == null) continue;
+            CompoundTag entry = new CompoundTag();
+            entry.putInt("Side", i);
+            entry.put("State", NbtUtils.writeBlockState(state));
+            if (parts[i] instanceof SccNetworkBlockEntity network) {
+                if (network.onCable()) entry.putBoolean("OnCable", true);
+                Block facade = network.facade();
+                if (facade != null) {
+                    ResourceLocation facadeId = BuiltInRegistries.BLOCK.getKey(facade);
+                    if (facadeId != null) entry.putString("Facade", facadeId.toString());
+                }
+            }
+            list.add(entry);
+        }
+        tag.put(CLIENT_PARTS, list);
+        return tag;
     }
 
     @Nullable @Override public ClientboundBlockEntityDataPacket getUpdatePacket() {

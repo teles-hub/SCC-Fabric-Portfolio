@@ -49,8 +49,12 @@ public final class SccStorageConnectorBlock extends Block implements EntityBlock
     public static final DirectionProperty FACING = BlockStateProperties.FACING;
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
     public static final BooleanProperty COVERED = SccFacadeShell.COVERED;
-    /** Original connector model state retained for byte-for-byte blockstate compatibility. */
-    public static final BooleanProperty NECK = BooleanProperty.create("neck");
+    /**
+     * Original connector model state retained for byte-for-byte blockstate
+     * compatibility. Share the panel property instance so the Cable Bus host
+     * can drive the neck through {@link SccPanelProps#inHost(BlockState, boolean)}.
+     */
+    public static final BooleanProperty NECK = SccPanelProps.NECK;
     public static final BooleanProperty NORTH = SccCableBlock.NORTH;
     public static final BooleanProperty EAST = SccCableBlock.EAST;
     public static final BooleanProperty SOUTH = SccCableBlock.SOUTH;
@@ -58,7 +62,19 @@ public final class SccStorageConnectorBlock extends Block implements EntityBlock
     public static final BooleanProperty UP = SccCableBlock.UP;
     public static final BooleanProperty DOWN = SccCableBlock.DOWN;
     private static final Direction[] DIRECTIONS = Direction.values();
-    private static final VoxelShape BODY = Block.box(3, 3, 3, 13, 13, 13);
+    /**
+     * Faithful port of the original connector geometry: a plate flush with the
+     * storage-facing side plus the plug body reaching toward the block centre.
+     * Indexed by {@link Direction#get3DDataValue()}.
+     */
+    private static final VoxelShape[] BASES = {
+            Shapes.or(Block.box(1, 0, 1, 15, 3, 15), Block.box(5, 3, 5, 11, 11, 11)),   // DOWN
+            Shapes.or(Block.box(1, 13, 1, 15, 16, 15), Block.box(5, 5, 5, 11, 13, 11)), // UP
+            Shapes.or(Block.box(1, 1, 0, 15, 15, 3), Block.box(5, 5, 3, 11, 11, 11)),   // NORTH
+            Shapes.or(Block.box(1, 1, 13, 15, 15, 16), Block.box(5, 5, 5, 11, 11, 13)), // SOUTH
+            Shapes.or(Block.box(0, 1, 1, 3, 15, 15), Block.box(3, 5, 5, 11, 11, 11)),   // WEST
+            Shapes.or(Block.box(13, 1, 1, 16, 15, 15), Block.box(5, 5, 5, 13, 11, 11))  // EAST
+    };
     private static final VoxelShape[] ARMS = {
             Block.box(6, 0, 6, 10, 3, 10), Block.box(6, 13, 6, 10, 16, 10),
             Block.box(6, 6, 0, 10, 10, 3), Block.box(6, 6, 13, 10, 10, 16),
@@ -67,10 +83,10 @@ public final class SccStorageConnectorBlock extends Block implements EntityBlock
 
     public SccStorageConnectorBlock(BlockBehaviour.Properties properties) {
         super(properties);
-        registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(WATERLOGGED, false)
+        registerDefaultState(SccPanelProps.defaults(defaultBlockState()
+                .setValue(FACING, Direction.NORTH).setValue(WATERLOGGED, false)
                 .setValue(NORTH, false).setValue(EAST, false).setValue(SOUTH, false)
-                .setValue(WEST, false).setValue(UP, false).setValue(DOWN, false).setValue(COVERED, false)
-                .setValue(NECK, true));
+                .setValue(WEST, false).setValue(UP, false).setValue(DOWN, false).setValue(COVERED, false)));
     }
 
     public static BlockBehaviour.Properties deviceProperties() {
@@ -84,7 +100,16 @@ public final class SccStorageConnectorBlock extends Block implements EntityBlock
     }
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
-        Direction facing = context.getClickedFace().getOpposite();
+        Direction clicked = context.getClickedFace();
+        Direction facing = clicked.getOpposite();
+        // Placing the connector onto a cable must keep the cable on its back:
+        // point the storage side away from the conduit instead of into it.
+        // Otherwise the conduit sits on the excluded facing face and the two
+        // blocks can never see each other.
+        if (SccCableBlock.isConduit(context.getLevel().getBlockState(
+                context.getClickedPos().relative(clicked.getOpposite())))) {
+            facing = clicked;
+        }
         BlockState state = defaultBlockState().setValue(FACING, facing).setValue(WATERLOGGED,
                 context.getLevel().getFluidState(context.getClickedPos()).getType() == Fluids.WATER);
         for (Direction direction : DIRECTIONS) {
@@ -200,13 +225,13 @@ public final class SccStorageConnectorBlock extends Block implements EntityBlock
 
     @Override public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos,
                                           net.minecraft.world.phys.shapes.CollisionContext context) {
-        VoxelShape shape = BODY;
+        VoxelShape shape = BASES[state.getValue(FACING).get3DDataValue()];
         for (Direction direction : DIRECTIONS) {
             if (direction != state.getValue(FACING) && state.getValue(propertyFor(direction))) {
                 shape = Shapes.or(shape, ARMS[direction.get3DDataValue()]);
             }
         }
-        return SccFacadeShell.shape(state, shape);
+        return SccFacadeShell.shape(state, shape.optimize());
     }
 
     @Override protected int getLightBlock(BlockState state, BlockGetter world, BlockPos pos) {

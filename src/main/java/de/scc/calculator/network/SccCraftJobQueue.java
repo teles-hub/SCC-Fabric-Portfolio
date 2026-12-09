@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 /**
  * Persistent, bounded queue of server-authoritative SCC craft plans.
@@ -38,6 +39,13 @@ public final class SccCraftJobQueue {
 
     private final List<Job> jobs = new ArrayList<>();
     private long nextId = 1L;
+    /**
+     * Immutable ingredient plans are shared across every state transition of a
+     * job, so the structural validation only has to run once per plan instead
+     * of once per scheduler tick. Keys are identity-based and weakly reachable:
+     * a discarded plan is collected with its jobs.
+     */
+    private static final Map<PlanIdentity, Boolean> INGREDIENT_PLAN_CACHE = new WeakHashMap<>();
 
     public synchronized List<Job> jobs() {
         return List.copyOf(jobs);
@@ -483,6 +491,19 @@ public final class SccCraftJobQueue {
 
     private record EscrowKey(String itemKey, boolean consumed) { }
 
+    /** Identity key so structurally equal but distinct plans never share a cached verdict. */
+    private record PlanIdentity(List<PlannedStep> steps) {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof PlanIdentity identity && identity.steps == steps;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(steps);
+        }
+    }
+
     private static List<Requirement> normalizeRequirements(Collection<Requirement> missing) {
         if (missing == null || missing.isEmpty()) return List.of();
         Map<String, Long> merged = new LinkedHashMap<>();
@@ -812,9 +833,26 @@ public final class SccCraftJobQueue {
 
         /** A complete count-only plan is retained for compatibility but cannot run machines. */
         public boolean hasCompleteIngredientPlan() {
-            if (!hasCompletePlan() || !validExecutionOrder(plannedSteps)) return false;
-            return plannedSteps.stream().allMatch(step -> step != null
-                    && !step.inputs().isEmpty() && step.inputs().stream().allMatch(PlannedInput::valid));
+            if (!hasCompletePlan()) return false;
+            PlanIdentity identity = new PlanIdentity(plannedSteps);
+            synchronized (INGREDIENT_PLAN_CACHE) {
+                Boolean cached = INGREDIENT_PLAN_CACHE.get(identity);
+                if (cached != null) return cached;
+            }
+            boolean complete = validExecutionOrder(plannedSteps);
+            if (complete) {
+                for (PlannedStep step : plannedSteps) {
+                    if (step == null || step.inputs().isEmpty()
+                            || step.inputs().stream().anyMatch(input -> !input.valid())) {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+            synchronized (INGREDIENT_PLAN_CACHE) {
+                INGREDIENT_PLAN_CACHE.put(identity, complete);
+            }
+            return complete;
         }
 
         public boolean hasActiveEscrow() {

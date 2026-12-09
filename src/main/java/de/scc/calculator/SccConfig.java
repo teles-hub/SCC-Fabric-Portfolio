@@ -87,6 +87,36 @@ public final class SccConfig {
     public volatile int analysisMillisWhenMenu = 15;
     public volatile int analysisMillisWhenOpen = 12;
     public volatile int analysisMillisPerFrame = 12;
+    /** Percent multiplier applied to every SCC energy cost (100 = normal). */
+    public volatile int powerFactor = 100;
+    /** How many tier-upgrade particles the client draws. */
+    public volatile UpgradeParticles upgradeParticles = UpgradeParticles.ON;
+
+    // Breaking Calculator, indexed by SccTier ordinal (BASIC..SINGULARITY).
+    public volatile int[] breakingBlocks = {1, 1, 1, 4, 8, 16};
+    public volatile int[] breakingTicks = {40, 20, 10, 10, 10, 10};
+    public volatile boolean breakingOverdrive = true;
+    public volatile double breakingOverdriveMax = 40.0D;
+    public volatile int[] breakingOverdriveCost = {0, 1, 4, 16, 64};
+    public volatile int breakingOverdriveRampSeconds = 10;
+
+    // Design Brush.
+    public volatile String design = "dark";
+    public volatile List<String> blockDesigns = new ArrayList<>();
+    public volatile long designAtlasBase = -1L;
+
+    /** Particle level for the tier-upgrade animation, read by the client. */
+    public enum UpgradeParticles {
+        ON, REDUCED, OFF
+    }
+
+    // Terminal search state retained from the original SearchBox.
+    public volatile boolean rememberSearch = true;
+    public volatile String lastSearch = "";
+    public volatile List<String> searchHistory = new ArrayList<>();
+    public volatile String terminalSort = "count";
+    public volatile String terminalCategory = "all";
+    public volatile boolean focusSearchOnOpen = false;
 
     private volatile List<String> variantComponents;
     private volatile List<String> ignoredComponents;
@@ -186,6 +216,17 @@ public final class SccConfig {
         next.analysisMillisWhenMenu = analysisMillisWhenMenu;
         next.analysisMillisWhenOpen = analysisMillisWhenOpen;
         next.analysisMillisPerFrame = analysisMillisPerFrame;
+        next.powerFactor = powerFactor;
+        next.upgradeParticles = upgradeParticles;
+        next.design = design;
+        next.blockDesigns = copyList(blockDesigns);
+        next.designAtlasBase = designAtlasBase;
+        next.rememberSearch = rememberSearch;
+        next.lastSearch = lastSearch;
+        next.searchHistory = copyList(searchHistory);
+        next.terminalSort = terminalSort;
+        next.terminalCategory = terminalCategory;
+        next.focusSearchOnOpen = focusSearchOnOpen;
         return next;
     }
 
@@ -207,10 +248,21 @@ public final class SccConfig {
         config.preferredRecipeNamespaces = listOrEmpty(data.preferredRecipeNamespaces);
         config.autoAnalyse = data.autoAnalyse;
         config.saveAnalysis = data.saveAnalysis;
+        config.rememberSearch = data.rememberSearch;
+        config.lastSearch = data.lastSearch == null ? "" : data.lastSearch;
+        config.searchHistory = listOrEmpty(data.searchHistory);
+        config.terminalSort = data.terminalSort == null ? "count" : data.terminalSort;
+        config.terminalCategory = data.terminalCategory == null ? "all" : data.terminalCategory;
+        config.focusSearchOnOpen = data.focusSearchOnOpen;
         config.analysisMillisPerTick = clamp(data.analysisMillisPerTick, 1, 50, 4);
         config.analysisMillisWhenMenu = clamp(data.analysisMillisWhenMenu, 1, 100, 15);
         config.analysisMillisWhenOpen = clamp(data.analysisMillisWhenOpen, 1, 100, 12);
         config.analysisMillisPerFrame = clamp(data.analysisMillisPerFrame, 1, 100, 12);
+        config.powerFactor = data.powerFactor == null ? 100 : clamp(data.powerFactor, 0, 10_000, 100);
+        config.upgradeParticles = data.upgradeParticles == null ? UpgradeParticles.ON : data.upgradeParticles;
+        config.design = data.design == null ? "dark" : data.design;
+        config.blockDesigns = listOrEmpty(data.blockDesigns);
+        config.designAtlasBase = data.designAtlasBase;
         return config;
     }
 
@@ -249,6 +301,17 @@ public final class SccConfig {
         int analysisMillisWhenMenu = 15;
         int analysisMillisWhenOpen = 12;
         int analysisMillisPerFrame = 12;
+        Integer powerFactor = 100;
+        UpgradeParticles upgradeParticles = UpgradeParticles.ON;
+        String design = "dark";
+        List<String> blockDesigns = new ArrayList<>();
+        long designAtlasBase = -1L;
+        boolean rememberSearch = true;
+        String lastSearch = "";
+        List<String> searchHistory = new ArrayList<>();
+        String terminalSort = "count";
+        String terminalCategory = "all";
+        boolean focusSearchOnOpen = false;
         List<String> variantComponents = new ArrayList<>(DEFAULT_VARIANTS);
         List<String> ignoredComponents = new ArrayList<>(DEFAULT_IGNORED);
 
@@ -271,6 +334,17 @@ public final class SccConfig {
             data.analysisMillisWhenMenu = config.analysisMillisWhenMenu;
             data.analysisMillisWhenOpen = config.analysisMillisWhenOpen;
             data.analysisMillisPerFrame = config.analysisMillisPerFrame;
+            data.powerFactor = config.powerFactor;
+            data.upgradeParticles = config.upgradeParticles;
+            data.design = config.design;
+            data.blockDesigns = copyList(config.blockDesigns);
+            data.designAtlasBase = config.designAtlasBase;
+            data.rememberSearch = config.rememberSearch;
+            data.lastSearch = config.lastSearch;
+            data.searchHistory = copyList(config.searchHistory);
+            data.terminalSort = config.terminalSort;
+            data.terminalCategory = config.terminalCategory;
+            data.focusSearchOnOpen = config.focusSearchOnOpen;
             data.variantComponents = copyList(config.variantComponents);
             data.ignoredComponents = copyList(config.ignoredComponents);
             return data;

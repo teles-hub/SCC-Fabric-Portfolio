@@ -658,6 +658,53 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         return total;
     }
 
+    /**
+     * Amount of {@code key} committed to ACTIVE durable escrow operations.
+     * Reserved lots are physically held outside the visible content, so this is
+     * the ledger figure that explains why {@link #stored()} can exceed
+     * {@link #count(StackKey)}.
+     */
+    public synchronized long reserved(StackKey key) {
+        if (key == null) return 0L;
+        ItemStack sample = key.stack(1);
+        if (sample == null || sample.isEmpty()) return 0L;
+        long total = 0L;
+        for (EscrowOperation operation : escrowOperations.values()) {
+            if (operation.state() != ReservationState.ACTIVE) continue;
+            for (ReservationLot lot : operation.lots()) {
+                StackKey lotKey = StackKey.decode(lot.itemKey());
+                if (lotKey != null && lotKey.matches(sample)) total = saturatedAdd(total, lot.amount());
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Amount of {@code key} that an unreserved consumer may extract without
+     * breaking an active escrow reservation. Physical stock is the visible
+     * content plus the active lots; only the non-reserved part is free.
+     */
+    public synchronized long free(StackKey key) {
+        if (key == null) return 0L;
+        long held = reserved(key);
+        long physical = saturatedAdd(count(key), held);
+        return physical > held ? physical - held : 0L;
+    }
+
+    /**
+     * Extracts at most {@link #free(StackKey)} of {@code key}. Availability and
+     * extraction share this store's monitor, so a concurrent escrow operation
+     * cannot reserve the same items in between.
+     */
+    public synchronized ItemStack extractFree(StackKey key, ItemStack exemplar,
+                                              int amount, boolean simulate) {
+        if (key == null || exemplar == null || exemplar.isEmpty() || amount <= 0
+                || !key.matches(exemplar)) return ItemStack.EMPTY;
+        long free = free(key);
+        int allowed = (int) Math.min((long) amount, Math.min(free, (long) Integer.MAX_VALUE));
+        return allowed <= 0 ? ItemStack.EMPTY : take(key, exemplar, allowed, simulate);
+    }
+
     @Override
     public boolean has(StackKey key) {
         if (key == null) return false;

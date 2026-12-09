@@ -57,17 +57,23 @@ public final class OrderBook {
         if (name.isEmpty()) {
             name = existing >= 0 ? lists.get(existing).name() : "Lista " + (lists.size() + 1);
         }
-        OrderList stored = new OrderList(id, name, parsed.topUp(), parsed.lines());
+        OrderList stored = new OrderList(id, name, parsed.topUp(), parsed.owner(), parsed.lines());
         if (existing >= 0) lists.set(existing, stored);
         else lists.add(stored);
         return id;
     }
 
     public synchronized String put(String id, String name, boolean topUp, List<Line> lines) {
+        return put(id, name, topUp, lines, "");
+    }
+
+    /** Stores the creating player so automatic reserve jobs remain cancellable by that player. */
+    public synchronized String put(String id, String name, boolean topUp, List<Line> lines, String owner) {
         CompoundTag input = new CompoundTag();
         if (id != null) input.putString("id", id);
         input.putString("name", name == null ? "" : name);
         input.putBoolean("topup", topUp);
+        input.putString("owner", owner == null ? "" : owner);
         ListTag encoded = new ListTag();
         if (lines != null) {
             for (Line line : lines.stream().filter(Objects::nonNull).limit(MAX_LINES).toList()) {
@@ -142,10 +148,15 @@ public final class OrderBook {
         }
     }
 
-    public record OrderList(String id, String name, boolean topUp, List<Line> lines) {
+    public record OrderList(String id, String name, boolean topUp, String owner, List<Line> lines) {
+        public OrderList(String id, String name, boolean topUp, List<Line> lines) {
+            this(id, name, topUp, "", lines);
+        }
+
         public OrderList {
             id = id == null ? "" : id;
             name = cleanName(name);
+            owner = cleanOwner(owner);
             lines = lines == null ? List.of() : List.copyOf(lines.stream()
                     .filter(Objects::nonNull).limit(MAX_LINES).toList());
         }
@@ -155,6 +166,7 @@ public final class OrderBook {
             result.putString("id", id);
             result.putString("name", name);
             result.putBoolean("topup", topUp);
+            result.putString("owner", owner);
             ListTag encoded = new ListTag();
             for (Line line : lines) {
                 CompoundTag entry = new CompoundTag();
@@ -181,13 +193,19 @@ public final class OrderBook {
                 merged.merge(key, amount, (a, b) -> Math.min(MAX_AMOUNT, a + b));
             }
             merged.forEach((key, amount) -> lines.add(new Line(key, amount)));
-            return new OrderList(id, name, input.getBoolean("topup"), lines);
+            return new OrderList(id, name, input.getBoolean("topup"), input.getString("owner"), lines);
         }
 
         private static String cleanName(String value) {
             if (value == null) return "";
             String normalized = value.strip().replaceAll("[\\p{Cntrl}]", "");
             return normalized.length() <= MAX_NAME ? normalized : normalized.substring(0, MAX_NAME);
+        }
+
+        private static String cleanOwner(String value) {
+            if (value == null) return "";
+            String normalized = value.strip().replaceAll("[^0-9a-fA-F-]", "");
+            return normalized.length() <= 36 ? normalized : normalized.substring(0, 36);
         }
     }
 }

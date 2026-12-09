@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "scc:item/stellar_bow_blue_giant_pulling_1"
+  }
+}

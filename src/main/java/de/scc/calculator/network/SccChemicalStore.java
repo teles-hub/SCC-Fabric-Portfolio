@@ -175,16 +175,17 @@ public final class SccChemicalStore implements SccChemicalAccess {
         amounts.clear();
         if (tag == null) return;
         ListTag savedTanks = tag.getList("tanks", Tag.TAG_COMPOUND);
-        for (int i = 0; i < savedTanks.size(); i++) {
+        for (int i = 0; i < savedTanks.size() && ids.size() < maxTanks(); i++) {
             CompoundTag entry = savedTanks.getCompound(i);
             String id = entry.getString("id");
             long amount = entry.getLong("n");
             if (id.isEmpty() || amount <= 0L) continue;
+            long safe = Math.min(capacity(), amount);
             int existing = indexOf(id);
-            if (existing >= 0) amounts.set(existing, saturatedAdd(amounts.get(existing), amount));
+            if (existing >= 0) amounts.set(existing, Math.min(capacity(), saturatedAdd(amounts.get(existing), safe)));
             else {
                 ids.add(id);
-                amounts.add(amount);
+                amounts.add(safe);
             }
         }
     }

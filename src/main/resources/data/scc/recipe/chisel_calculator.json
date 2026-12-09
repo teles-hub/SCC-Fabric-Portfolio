@@ -1,0 +1,37 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:any_mods_loaded",
+      "values": [
+        "rechiseled",
+        "chisel",
+        "chipped"
+      ]
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ICI",
+    "BPB",
+    "III"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "C": {
+      "tag": "scc:chisels"
+    },
+    "B": {
+      "item": "minecraft:stone_bricks"
+    },
+    "P": {
+      "item": "scc:processing_calculator"
+    }
+  },
+  "result": {
+    "id": "scc:chisel_calculator",
+    "count": 1
+  }
+}

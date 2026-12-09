@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "scc:wall_transfer_calculator_singularity"
+    }
+  ],
+  "result": {
+    "id": "scc:transfer_calculator_singularity",
+    "count": 1
+  }
+}

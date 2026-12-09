@@ -3,6 +3,8 @@ package de.scc.calculator.client;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import de.scc.calculator.network.DesignBrushItem;
+import net.fabricmc.fabric.api.client.rendering.v1.AtlasSourceTypeRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,14 +21,23 @@ public class SuperCoolCalculatorClient implements ClientModInitializer {
         PlatformNetworkClient.registerClientReceivers();
 
         SccClientRegistry.registerScreens();
+        de.scc.calculator.client.screen.ProcessingCalculatorScreens.register();
         SccClientRegistry.registerRenderers();
+        SccClientRegistry.registerRenderLayers();
         SccClientRegistry.registerKeybinds();
         SccClientRegistry.registerColorProviders();
         SccClientRegistry.registerPickBlockCallbacks();
-        // TODO (secao 5 do guia): renderizadores de entidade, shaders, ModelLoadingPlugin, camadas de jogador,
+        SccGuiModels.register();
+        // TODO (secao 5 do guia): renderizadores de entidade, shaders, camadas de jogador,
         // HUD, reload listeners, ceu, IClientItemExtensions, ArmorRenderer.
 
+        GravityLiftClient.install();
+
         PlatformClientEvents.registerClientEvents();
+        SccThemeBridge.install();
+        BlockDesignClient.init();
+        DesignBrushItem.setScreenOpener(DesignBrushScreen::open);
+        AtlasSourceTypeRegistry.register(DesignSpriteSource.ID, DesignSpriteSource.TYPE);
 
         LOGGER.info("Cliente do SCC inicializado.");
     }

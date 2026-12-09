@@ -8,10 +8,12 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.ShapedRecipePattern;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -20,8 +22,11 @@ import java.lang.reflect.Array;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -198,6 +203,78 @@ public final class CobblemonPot {
                 && (className.contains("CookingPot") || className.contains("CampfirePot"));
     }
 
+    private static final Map<Level, PotIndex> POT_INDEX = new WeakHashMap<>();
+
+    /**
+     * Pot recipes grouped by output item. The index is built once per recipe
+     * manager instead of walking every registered recipe on each slot query
+     * (insertItem/isItemValid call {@link View#wanted()} repeatedly).
+     */
+    private static List<RecipeHolder<?>> potRecipes(Level level, Item item) {
+        synchronized (POT_INDEX) {
+            RecipeManager manager = level.getRecipeManager();
+            PotIndex index = POT_INDEX.get(level);
+            if (index == null || !index.matches(manager)) {
+                index = PotIndex.build(level, manager);
+                POT_INDEX.put(level, index);
+            }
+            List<RecipeHolder<?>> cached = index.recipes(item);
+            // Datapack reloads reuse the manager instance, so validate the
+            // cached holders by id before trusting them.
+            if (cached.isEmpty() || index.valid(manager, cached)) return cached;
+            index = PotIndex.build(level, manager);
+            POT_INDEX.put(level, index);
+            return index.recipes(item);
+        }
+    }
+
+    private static final class PotIndex {
+        private final RecipeManager manager;
+        private final int recipeCount;
+        private final RecipeHolder<?> sample;
+        private final Map<Item, List<RecipeHolder<?>>> byOutput;
+
+        private PotIndex(RecipeManager manager, int recipeCount, RecipeHolder<?> sample,
+                         Map<Item, List<RecipeHolder<?>>> byOutput) {
+            this.manager = manager;
+            this.recipeCount = recipeCount;
+            this.sample = sample;
+            this.byOutput = byOutput;
+        }
+
+        private boolean matches(RecipeManager current) {
+            if (current != manager || current.getRecipes().size() != recipeCount) return false;
+            return sample == null || current.byKey(sample.id()).orElse(null) == sample;
+        }
+
+        private List<RecipeHolder<?>> recipes(Item item) {
+            return byOutput.getOrDefault(item, List.of());
+        }
+
+        private boolean valid(RecipeManager current, List<RecipeHolder<?>> holders) {
+            for (RecipeHolder<?> holder : holders) {
+                if (current.byKey(holder.id()).orElse(null) != holder) return false;
+            }
+            return true;
+        }
+
+        private static PotIndex build(Level level, RecipeManager manager) {
+            Map<Item, List<RecipeHolder<?>>> byOutput = new HashMap<>();
+            RecipeHolder<?> sample = null;
+            int count = 0;
+            for (RecipeHolder<?> holder : manager.getRecipes()) {
+                count++;
+                if (sample == null) sample = holder;
+                Recipe<?> recipe = holder.value();
+                if (!isPotRecipe(recipe)) continue;
+                ItemStack result = recipe.getResultItem(level.registryAccess());
+                if (result.isEmpty()) continue;
+                byOutput.computeIfAbsent(result.getItem(), ignored -> new ArrayList<>()).add(holder);
+            }
+            return new PotIndex(manager, count, sample, byOutput);
+        }
+    }
+
     /** Resolves the 3x3 input layout for the current SCC recipe selection. */
     static ItemStack[] layout(Level level, String recipeId, Set<StackKey> availableInputs, StackKey output) {
         if (level == null) return null;
@@ -217,9 +294,8 @@ public final class CobblemonPot {
 
         Set<StackKey> chosenInputs = availableInputs == null ? Set.of() : availableInputs;
         if (selected == null && output != null) {
-            for (RecipeHolder<?> holder : level.getRecipeManager().getRecipes()) {
+            for (RecipeHolder<?> holder : potRecipes(level, output.stack(1).getItem())) {
                 Recipe<?> candidate = holder.value();
-                if (!isPotRecipe(candidate)) continue;
                 ItemStack result = candidate.getResultItem(level.registryAccess());
                 if (!output.matches(result)) continue;
                 selected = candidate;

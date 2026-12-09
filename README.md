@@ -45,7 +45,7 @@ Target environment:
 - Java **21** bytecode target
 - Fabric Loader **0.19.5+** and Fabric API **0.116.18+**
 - Cobblemon **1.8.4** / Cobbleverse **1.8.0** used as the compatibility profile
-- Optional integrations suggested in metadata: JEI, EMI, Jade and Accessories
+- Optional integrations suggested in metadata: JEI, EMI, REI, Jade and Accessories
 
 ## 4. Storage Systems
 
@@ -79,7 +79,7 @@ No in-game cooking or Campfire Pot interaction was performed. Known save-path li
 
 ## 9. Interfaces and Terminals
 
-Terminal, menu and screen classes and their recipe coverage are present in the source. GUI opening, synchronization and player interaction were not tested with a connected client.
+Terminal, menu and screen classes and their recipe coverage are present in the source. The source also contains the Calculator Controller, the Calculator/Crafting/Storage Monitors, the Chisel Calculator and the Design Brush with their menus, screens and previews. GUI opening, synchronization and player interaction were not tested with a connected client.
 
 ## 10. Technology Stack
 
@@ -90,7 +90,7 @@ Terminal, menu and screen classes and their recipe coverage are present in the s
 | Fabric Loom / Gradle | Build and dependency tooling |
 | Minecraft 1.21.1 mappings | Development mappings |
 | Cobblemon 1.8.4 | Optional Campfire Pot integration |
-| JEI / EMI / Jade / Accessories | Optional compatibility points |
+| JEI / EMI / REI / Jade / Accessories | Optional compatibility points |
 | Python and PowerShell | Static validation harnesses used during development |
 
 ## 11. Development and Validation
@@ -98,7 +98,7 @@ Terminal, menu and screen classes and their recipe coverage are present in the s
 Development used isolated worktrees, automated static harnesses and headless server startup checks. Recorded results include:
 
 - A successful Gradle build from the clean public checkout: `./gradlew build`, with Java 21 bytecode targeting.
-- 71 automated harnesses and 6 static audits, all reporting zero failures in the private development workspace.
+- 82 automated harnesses and 6 static audits, all reporting zero failures in the private development workspace.
 - Headless Fabric startup reaching `Done`, with no broken SCC tags or invalid cable references.
 - Partial modded headless startup with a reduced mod set; the remaining messages were attributed to upstream Cobblemon data fixers.
 

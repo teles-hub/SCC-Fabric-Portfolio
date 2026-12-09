@@ -133,16 +133,34 @@ public final class SccWirelessTransmitterBlock extends Block implements EntityBl
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.wireless.permission"), true);
                 return ItemInteractionResult.SUCCESS;
             }
+            // one upgrade per press - see SccUpgradeGuard.beginUse. In creative the
+            // stack is never consumed, so the vanilla hold-to-repeat used to install
+            // the whole upgrade track in a single press.
             if (stack.is(SccItems.RANGE_UPGRADE.get())) {
-                if (transmitter.addRangeUpgrade()) consume(stack, player);
+                if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
+                if (!transmitter.addRangeUpgrade()) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"), true);
+                } else {
+                    consume(stack, player);
+                }
                 return ItemInteractionResult.SUCCESS;
             }
             if (stack.is(SccItems.INFINITE_RANGE_UPGRADE.get())) {
-                if (transmitter.addInfiniteUpgrade()) consume(stack, player);
+                if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
+                if (!transmitter.addInfiniteUpgrade()) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"), true);
+                } else {
+                    consume(stack, player);
+                }
                 return ItemInteractionResult.SUCCESS;
             }
             if (stack.is(SccItems.DIMENSIONAL_UPGRADE.get())) {
-                if (transmitter.addDimensionalUpgrade()) consume(stack, player);
+                if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
+                if (!transmitter.addDimensionalUpgrade()) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"), true);
+                } else {
+                    consume(stack, player);
+                }
                 return ItemInteractionResult.SUCCESS;
             }
             if (stack.getItem() instanceof BlockItem item && item.getBlock() == SccNetworkBlocks.WIRELESS_RECEIVER.get()) {
@@ -179,18 +197,25 @@ public final class SccWirelessTransmitterBlock extends Block implements EntityBl
         if (!(level.getBlockEntity(pos) instanceof SccWirelessTransmitterBlockEntity transmitter)) {
             return InteractionResult.PASS;
         }
-        if (player.isShiftKeyDown()) {
-            if (!WirelessAccess.canConfigure(player, transmitter)) {
-                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.wireless.permission"), true);
-                return InteractionResult.CONSUME;
+        if (!player.isShiftKeyDown()) {
+            if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+                net.minecraft.world.SimpleMenuProvider provider = new net.minecraft.world.SimpleMenuProvider(
+                        (id, inventory, user) -> new SccTransmitterMenu(id, inventory, pos),
+                        net.minecraft.network.chat.Component.translatable("block.scc.wireless_transmitter"));
+                de.scc.calculator.platform.registry.PlatformMenuHelper.openBlockMenu(serverPlayer, provider, pos);
             }
-            int range = transmitter.takeRangeUpgrades();
-            boolean dimensional = transmitter.takeDimensionalUpgrade();
-            boolean infinite = transmitter.takeInfiniteUpgrade();
-            for (int i = 0; i < range; i++) give(player, SccItems.RANGE_UPGRADE.get());
-            if (dimensional) give(player, SccItems.DIMENSIONAL_UPGRADE.get());
-            if (infinite) give(player, SccItems.INFINITE_RANGE_UPGRADE.get());
+            return InteractionResult.CONSUME;
         }
+        if (!WirelessAccess.canConfigure(player, transmitter)) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.wireless.permission"), true);
+            return InteractionResult.CONSUME;
+        }
+        int range = transmitter.takeRangeUpgrades();
+        boolean dimensional = transmitter.takeDimensionalUpgrade();
+        boolean infinite = transmitter.takeInfiniteUpgrade();
+        for (int i = 0; i < range; i++) give(player, SccItems.RANGE_UPGRADE.get());
+        if (dimensional) give(player, SccItems.DIMENSIONAL_UPGRADE.get());
+        if (infinite) give(player, SccItems.INFINITE_RANGE_UPGRADE.get());
         return InteractionResult.CONSUME;
     }
 
@@ -235,6 +260,7 @@ public final class SccWirelessTransmitterBlock extends Block implements EntityBl
         if (level.isClientSide || type != SccBlockEntities.SCC_WIRELESS_TRANSMITTER.get()) return null;
         return (world, blockPos, blockState, blockEntity) -> {
             if (blockEntity instanceof SccWirelessTransmitterBlockEntity endpoint) {
+                ModuleSlots.tickHost(world, blockPos);
                 SccWirelessTransmitterBlockEntity.serverTick(world, blockPos, blockState, endpoint);
             }
         };

@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IPI",
+    "KCK",
+    "IPI"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "P": {
+      "item": "minecraft:piston"
+    },
+    "K": {
+      "item": "minecraft:iron_pickaxe"
+    },
+    "C": {
+      "item": "scc:storage_connector"
+    }
+  },
+  "result": {
+    "id": "scc:destructor",
+    "count": 1
+  }
+}

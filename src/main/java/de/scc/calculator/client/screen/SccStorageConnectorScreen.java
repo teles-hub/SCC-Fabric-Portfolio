@@ -1,64 +1,76 @@
 package de.scc.calculator.client.screen;
 
-import de.scc.calculator.network.SccStorageConnectorBlockEntity;
 import de.scc.calculator.network.SccStorageConnectorMenu;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
-/** Compact connector configuration screen; all mutations are server menu actions. */
+import java.util.Locale;
+
+/**
+ * Storage connector configuration screen, restored to the original 176x270 geometry.
+ *
+ * <p>The filter grid sits at the original {@code y=126} and the player inventory
+ * at {@code y=188/246}. The 1.6.5 screen used a collapsing side rail; the port
+ * keeps the same controls in a compact two-row block inside the panel so no
+ * widget or text can overlap the filter grid.</p>
+ */
 public final class SccStorageConnectorScreen extends AbstractContainerScreen<SccStorageConnectorMenu> {
-    private Button flow;
-    private Button voidMode;
-    private Button filterReads;
-    private Button blacklist;
-    private Button carried;
-    private Button drain;
+    private static final int FILTER_Y = 126;
+    private static final int INV_Y = 188;
+
+    private SccStyledButton flow;
+    private SccStyledButton voidMode;
+    private SccStyledButton listMode;
+    private SccStyledButton reads;
+    private SccStyledButton lock;
+    private SccStyledButton bucket;
+    private SccStyledButton free;
+    private SccStyledButton drain;
 
     public SccStorageConnectorScreen(SccStorageConnectorMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        imageWidth = 220;
-        imageHeight = 242;
-        inventoryLabelX = 8;
-        inventoryLabelY = 111;
+        imageWidth = 176;
+        imageHeight = 270;
         titleLabelX = 8;
-        titleLabelY = 7;
+        titleLabelY = 4;
     }
 
-    @Override protected void init() {
+    @Override
+    protected void init() {
         super.init();
-        flow = addRenderableWidget(Button.builder(Component.literal("Flow"), b -> action(3))
-                .bounds(leftPos + 8, topPos + 84, 50, 18).build());
-        addRenderableWidget(Button.builder(Component.literal("P-"), b -> action(590))
-                .bounds(leftPos + 60, topPos + 84, 20, 18).build());
-        addRenderableWidget(Button.builder(Component.literal("P+"), b -> action(610))
-                .bounds(leftPos + 82, topPos + 84, 20, 18).build());
-        addRenderableWidget(Button.builder(Component.literal("E-"), b -> action(2490))
-                .bounds(leftPos + 104, topPos + 84, 20, 18).build());
-        addRenderableWidget(Button.builder(Component.literal("E+"), b -> action(2510))
-                .bounds(leftPos + 126, topPos + 84, 20, 18).build());
-        addRenderableWidget(Button.builder(Component.literal("E=P"), b -> action(5))
-                .bounds(leftPos + 148, topPos + 84, 30, 18).build());
-        voidMode = addRenderableWidget(Button.builder(Component.literal("Void"), b -> action(4))
-                .bounds(leftPos + 180, topPos + 84, 32, 18).build());
+        flow = addRenderableWidget(new SccStyledButton(leftPos + 8, topPos + 20, 76, 18,
+                Component.translatable("scc.gui.connector.flow"), b -> action(3)));
+        voidMode = addRenderableWidget(new SccStyledButton(leftPos + 88, topPos + 20, 76, 18,
+                Component.translatable("scc.gui.connector.void"), b -> action(4)));
+        listMode = addRenderableWidget(new SccStyledButton(leftPos + 8, topPos + 40, 76, 18,
+                Component.translatable("scc.gui.connector.filter"), b -> action(8)));
+        reads = addRenderableWidget(new SccStyledButton(leftPos + 88, topPos + 40, 76, 18,
+                Component.translatable("scc.gui.connector.hide"), b -> action(7)));
 
-        addRenderableWidget(Button.builder(Component.literal("Lock"), b -> action(0))
-                .bounds(leftPos + 8, topPos + 104, 32, 18).build());
-        addRenderableWidget(Button.builder(Component.literal("Clear"), b -> action(1))
-                .bounds(leftPos + 42, topPos + 104, 32, 18).build());
-        carried = addRenderableWidget(Button.builder(Component.literal("Carried"), b -> action(2))
-                .bounds(leftPos + 76, topPos + 104, 42, 18).build());
-        drain = addRenderableWidget(Button.builder(Component.literal("Drain"), b -> action(6))
-                .bounds(leftPos + 76, topPos + 104, 42, 18).build());
-        filterReads = addRenderableWidget(Button.builder(Component.literal("Read"), b -> action(7))
-                .bounds(leftPos + 120, topPos + 104, 44, 18).build());
-        blacklist = addRenderableWidget(Button.builder(Component.literal("Blacklist"), b -> action(8))
-                .bounds(leftPos + 166, topPos + 104, 46, 18).build());
-        drain.visible = false;
-        carried.visible = true;
+        addRenderableWidget(new SccStyledButton(leftPos + 122, topPos + 66, 14, 14,
+                Component.literal("-1"), b -> action(599)));
+        addRenderableWidget(new SccStyledButton(leftPos + 138, topPos + 66, 14, 14,
+                Component.literal("+1"), b -> action(601)));
+        addRenderableWidget(new SccStyledButton(leftPos + 154, topPos + 66, 14, 14,
+                Component.literal("0"), b -> action(9)));
+        addRenderableWidget(new SccStyledButton(leftPos + 122, topPos + 82, 14, 14,
+                Component.literal("-1"), b -> action(2499)));
+        addRenderableWidget(new SccStyledButton(leftPos + 138, topPos + 82, 14, 14,
+                Component.literal("+1"), b -> action(2501)));
+        addRenderableWidget(new SccStyledButton(leftPos + 154, topPos + 82, 14, 14,
+                Component.literal("="), b -> action(5)));
+
+        lock = addRenderableWidget(new SccStyledButton(leftPos + 8, topPos + 112, 40, 12,
+                Component.translatable("scc.gui.connector.lock"), b -> action(0)));
+        bucket = addRenderableWidget(new SccStyledButton(leftPos + 50, topPos + 112, 44, 12,
+                Component.translatable("scc.gui.connector.bucket"), b -> action(2)));
+        free = addRenderableWidget(new SccStyledButton(leftPos + 96, topPos + 112, 30, 12,
+                Component.translatable("scc.gui.connector.clear"), b -> action(1)));
+        drain = addRenderableWidget(new SccStyledButton(leftPos + 8, topPos + 112, 70, 12,
+                Component.translatable("scc.gui.connector.drain"), b -> action(6)));
         updateLabels();
     }
 
@@ -69,45 +81,76 @@ public final class SccStorageConnectorScreen extends AbstractContainerScreen<Scc
     }
 
     private void updateLabels() {
-        SccStorageConnectorBlockEntity connector = menu.connector();
-        if (connector == null) return;
-        flow.setMessage(Component.literal("Flow: " + connector.flow().name()));
-        voidMode.setMessage(Component.literal(connector.voidPerKind() ? "Void KIND"
-                : connector.voidOverflow() ? "Void ON" : "Void OFF"));
-        filterReads.setMessage(Component.literal("Read " + (connector.filterReads() ? "ON" : "OFF")));
-        blacklist.setMessage(Component.literal(connector.blacklist() ? "Black ON" : "White"));
-        boolean localStorage = connector instanceof de.scc.calculator.network.SccStorageBlockEntity;
-        carried.visible = !localStorage;
+        if (!menu.hasConnector()) {
+            flow.setMessage(Component.translatable("scc.gui.connector.flow"));
+            voidMode.setMessage(Component.translatable("scc.gui.connector.void"));
+            listMode.setMessage(Component.translatable("scc.gui.connector.filter"));
+            reads.setMessage(Component.translatable("scc.gui.connector.hide"));
+            // No connector yet: keep the mutually exclusive button rows from overlapping.
+            lock.visible = false;
+            bucket.visible = false;
+            free.visible = false;
+            drain.visible = false;
+            return;
+        }
+        flow.setMessage(Component.translatable("scc.gui.connector.flow." + menu.flow().name().toLowerCase(Locale.ROOT)));
+        voidMode.setMessage(Component.literal(menu.voidPerKind() ? "Void: kind"
+                : menu.voidOverflow() ? "Void: on" : "Void: off"));
+        listMode.setMessage(Component.translatable(menu.blacklist()
+                ? "scc.gui.transfer.blacklist" : "scc.gui.transfer.whitelist"));
+        reads.setMessage(Component.literal(menu.filterReads() ? "Read: ON" : "Read: OFF"));
+        boolean localStorage = menu.localStorage();
+        lock.visible = !localStorage;
+        bucket.visible = !localStorage;
+        free.visible = !localStorage;
         drain.visible = localStorage;
     }
 
-    @Override protected void containerTick() {
+    @Override
+    protected void containerTick() {
         super.containerTick();
         updateLabels();
     }
 
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xC0101010);
-        graphics.fill(leftPos + 4, topPos + 22, leftPos + imageWidth - 4, topPos + 80, 0xFF282828);
+    @Override
+    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        SccUiTheme.panel(graphics, leftPos, topPos, imageWidth, imageHeight);
+        SccUiTheme.header(graphics, leftPos + 1, topPos + 1, imageWidth - 2, 14);
+        SccUiTheme.panel(graphics, leftPos + 7, topPos + 18, imageWidth - 14, 44);
+        SccUiTheme.slotGrid(graphics, leftPos + 8, topPos + FILTER_Y, 9, 3);
+        SccUiTheme.slotGrid(graphics, leftPos + 8, topPos + INV_Y, 9, 3);
+        SccUiTheme.slotGrid(graphics, leftPos + 8, topPos + 246, 9, 1);
     }
 
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        SccStorageConnectorBlockEntity connector = menu.connector();
-        graphics.drawString(font, Component.literal("Filter"), 8, 17, 0xFFFFFF, false);
-        if (connector != null) {
-            graphics.drawString(font, Component.literal("Priority: " + connector.priority()
-                    + "  Extract: " + connector.extractPriority()), 8, 75, 0xFFFFFF, false);
-            graphics.drawString(font, Component.literal("Fluid lock: "
-                    + (connector.lockedFluid() == null ? "none" : BuiltInRegistries.FLUID.getKey(connector.lockedFluid()).toString())
-                    + "  voided: " + connector.voidedItems() + " items / " + connector.voidedFluid() + " droplets"),
-                    8, 224, 0xFFFFFF, false);
+    @Override
+    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+        SccUiTheme.clipped(graphics, font, title.getString(), titleLabelX, titleLabelY,
+                imageWidth - 16, SccUiTheme.ACCENT);
+        if (!menu.hasConnector()) {
+            SccUiTheme.clipped(graphics, font,
+                    Component.translatable("scc.gui.connector.foreign").getString(),
+                    8, 99, imageWidth - 16, SccUiTheme.MUTED);
+            return;
         }
-        super.renderLabels(graphics, mouseX, mouseY);
-    }
 
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
+        SccUiTheme.clipped(graphics, font,
+                Component.translatable("scc.gui.connector.priority", menu.priority()).getString(),
+                8, 69, 110, SccUiTheme.TEXT);
+        String take = menu.hasOwnExtractPriority()
+                ? Component.translatable("scc.gui.connector.priority.out", menu.extractPriority()).getString()
+                : Component.translatable("scc.gui.connector.priority.out.same").getString();
+        SccUiTheme.clipped(graphics, font, take, 8, 85, 110,
+                menu.hasOwnExtractPriority() ? SccUiTheme.ACCENT : SccUiTheme.MUTED);
+
+        String locked = menu.lockedFluid() == null
+                ? Component.translatable("scc.gui.connector.locked",
+                        Component.translatable("scc.gui.connector.any").getString()).getString()
+                : Component.translatable("scc.gui.connector.locked",
+                        BuiltInRegistries.FLUID.getKey(menu.lockedFluid()).toString()).getString();
+        SccUiTheme.clipped(graphics, font, locked, 8, 99, 96,
+                menu.lockedFluid() == null ? SccUiTheme.MUTED : SccUiTheme.GOOD);
+        SccUiTheme.clipped(graphics, font,
+                Component.literal(menu.voidedItems() + "i / " + menu.voidedFluid() + "f").getString(),
+                108, 99, 60, SccUiTheme.MUTED);
     }
 }

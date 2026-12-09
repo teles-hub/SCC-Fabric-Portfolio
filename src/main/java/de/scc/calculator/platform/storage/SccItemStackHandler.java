@@ -70,6 +70,16 @@ public class SccItemStackHandler implements SccItemHandler {
         }
     }
 
+    /** Inserts across every slot in order, returning the unconsumed remainder. */
+    public ItemStack insertItemAnySlot(ItemStack stack, boolean simulate) {
+        if (stack.isEmpty()) return ItemStack.EMPTY;
+        ItemStack remainder = stack.copy();
+        for (int slot = 0; slot < getSlots() && !remainder.isEmpty(); slot++) {
+            remainder = insertItem(slot, remainder, simulate);
+        }
+        return remainder;
+    }
+
     @Override
     public ItemStack extractItem(int slot, int amount, boolean simulate) {
         ItemStack current = getStackInSlot(slot);

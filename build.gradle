@@ -36,6 +36,8 @@ dependencies {
     }
     modCompileOnly "dev.emi:emi-fabric:${project.emi_version}:api"
     modCompileOnly "mezz.jei:jei-1.21.1-fabric-api:${project.jei_version}"
+    // Cobbleverse 1.8.x uses REI 16.0.799 as its recipe viewer.
+    modCompileOnly "me.shedaniel:RoughlyEnoughItems-api-fabric:${project.rei_version}"
     modCompileOnly "maven.modrinth:jade:${project.jade_version}"
     // Cobbleverse 1.8.0 ships Accessories 1.1.0-beta.54+1.21.1; compile-only keeps SCC standalone.
     modCompileOnly "io.wispforest:accessories-fabric:1.1.0-beta.54+1.21.1"
@@ -44,13 +46,13 @@ dependencies {
 
 tasks.register('verifyCobblemonBinaryApi') {
     group = 'verification'
-    description = 'Inspects the exact Cobblemon 1.8.4 Fabric JAR using JDK 21 javap.'
+    description = 'Inspects the exact Cobblemon 1.8.4 Fabric JAR using the active Gradle JDK (25+; mod bytecode targets Java 21).'
     inputs.files(configurations.cobblemonBinaryApi)
     doLast {
         def cobblemonJar = configurations.cobblemonBinaryApi.singleFile
         def javapName = org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'javap.exe' : 'javap'
         def javap = new File(System.getProperty('java.home'), "bin/${javapName}")
-        if (!javap.isFile()) throw new GradleException("javap not found in Java 21 toolchain: ${javap}")
+        if (!javap.isFile()) throw new GradleException("javap not found in active JDK toolchain: ${javap} (Loom 1.19.4 requires JDK 25+; mod bytecode remains Java 21)")
 
         def inspect = { String className ->
             def process = new ProcessBuilder(javap.absolutePath, '-classpath', cobblemonJar.absolutePath, '-p', '-s', className)

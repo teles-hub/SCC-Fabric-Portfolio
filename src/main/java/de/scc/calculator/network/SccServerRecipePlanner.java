@@ -12,10 +12,13 @@ import de.scc.calculator.calc.RecipeBook;
 import de.scc.calculator.calc.SccRecipe;
 import de.scc.calculator.calc.StackKey;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -90,6 +93,184 @@ public final class SccServerRecipePlanner {
         return new BatchOutcome(status, created, skipped, failed);
     }
 
+    /**
+     * Plans only the deficit of a top-up reserve list. The planner already seeds
+     * calculations with live network stock, so the full target amount is passed
+     * on purpose: existing stock covers part of the demand before any craft step
+     * is emitted. Never load chunks or bypass the normal job queue here.
+     */
+    public static BatchOutcome planReserve(ServerLevel level, BlockPos terminalPos,
+                                           OrderBook.OrderList order, UUID owner) {
+        if (level == null || terminalPos == null || order == null || owner == null
+                || !order.topUp() || order.lines().isEmpty()) {
+            return BatchOutcome.failure("reserve_invalid");
+        }
+        if (level.isClientSide || !level.hasChunkAt(terminalPos)
+                || !(level.getBlockEntity(terminalPos) instanceof SccTerminalBlockEntity terminal)) {
+            return BatchOutcome.failure("reserve_unavailable");
+        }
+        if (order.lines().size() > MAX_ORDER_LIST_TARGETS) {
+            return BatchOutcome.failure("reserve_limit");
+        }
+        Prepared prepared = prepare(level, terminalPos);
+        if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
+
+        int created = 0;
+        int skipped = 0;
+        int failed = 0;
+        for (OrderBook.Line line : order.lines()) {
+            StackKey target = StackKey.decode(line.key());
+            if (target == null) {
+                failed++;
+                continue;
+            }
+            if (SccNetwork.count(prepared.view(), target) >= line.amount()
+                    || terminal.craftJobs().hasActiveTarget(line.key())) {
+                skipped++;
+                continue;
+            }
+            Outcome outcome = planPrepared(prepared, target, line.amount(), owner);
+            if (outcome.successful()) created++;
+            else if ("job_already_active".equals(outcome.status())) skipped++;
+            else failed++;
+        }
+        if (created > 0) terminal.setChanged();
+        String status = created > 0 && failed == 0 ? "reserve_created"
+                : created > 0 ? "reserve_partial"
+                : skipped > 0 && failed == 0 ? "reserve_already_stock" : "reserve_failed";
+        return new BatchOutcome(status, created, skipped, failed);
+    }
+
+    /**
+     * Starts a bounded reserve pass. Unlike the synchronous {@link #planReserve}
+     * entry point used by requester devices, this overload converts at most
+     * {@code recipeBudget} recipes and returns a resumable session that
+     * {@link #advanceReserve} drives from the server ticker.
+     */
+    public static ReservePlan planReserve(ServerLevel level, BlockPos terminalPos,
+                                          OrderBook.OrderList order, UUID owner, int recipeBudget) {
+        if (level == null || terminalPos == null || order == null || owner == null
+                || !order.topUp() || order.lines().isEmpty()) return null;
+        if (level.isClientSide || !level.hasChunkAt(terminalPos)
+                || !(level.getBlockEntity(terminalPos) instanceof SccTerminalBlockEntity)) return null;
+        if (order.lines().size() > MAX_ORDER_LIST_TARGETS) return null;
+        SccNetworkView view = SccNetworkCache.view(level, terminalPos);
+        if (view.truncated() || !view.online() || !view.terminals().contains(terminalPos)
+                || view.storageCount() == 0 || view.itemStorageCount() == 0) return null;
+        if (!SccRecipeProviders.allReady()) return null;
+        LevelRecipeSource.Scan scan = new LevelRecipeSource.Scan(level);
+        if (scan.total() > MAX_RECIPES_PER_REQUEST) return null;
+        ReservePlan plan = new ReservePlan(terminalPos, order.id(), owner,
+                List.copyOf(order.lines()), scan, view.nodeCount(), view.storageCount());
+        advanceReserve(level, plan, recipeBudget);
+        return plan;
+    }
+
+    /**
+     * Advances one bounded reserve phase: recipe conversion, graph preparation,
+     * or a single order line. Returns the final outcome once finished, else null.
+     */
+    public static BatchOutcome advanceReserve(ServerLevel level, ReservePlan plan, int recipeBudget) {
+        if (plan == null) return null;
+        if (plan.finished()) return plan.outcome();
+        if (level == null) return plan.finish("reserve_unavailable");
+        if (!level.hasChunkAt(plan.terminalPos)
+                || !(level.getBlockEntity(plan.terminalPos) instanceof SccTerminalBlockEntity terminal)) {
+            return plan.finish("reserve_unavailable");
+        }
+        OrderBook.OrderList current = terminal.orderBook().byId(plan.orderId);
+        if (current == null || !current.topUp()) return plan.finish("reserve_cancelled");
+        if (!current.lines().equals(plan.lines)) return plan.finish("reserve_changed");
+
+        if (!plan.scan.done()) {
+            plan.scan.advance(level, Math.max(1, recipeBudget));
+            return null;
+        }
+        if (plan.graph == null) {
+            RecipeBook book = plan.scan.book();
+            addCustomRecipes(level, SccNetworkCache.view(level, plan.terminalPos), book);
+            de.scc.calculator.compat.chisel.Chisels.add(book, level);
+            book.sort();
+            if (book.isEmpty()) return plan.finish("reserve_failed");
+            ItemGraph graph = new ItemGraph(book);
+            graph.refreshPreferred();
+            plan.graph = graph;
+            plan.selected = new CraftingPlan(preferredRecipes(book), Set.of(),
+                    "network:" + plan.nodeCount + ":" + plan.storageCount
+                            + ":recipes:" + book.recipeCount(),
+                    "Minecraft", book.allItems().size(), book.recipeCount(), 0L);
+            return null;
+        }
+        SccNetworkView view = SccNetworkCache.view(level, plan.terminalPos);
+        if (view.truncated() || !view.online() || !view.terminals().contains(plan.terminalPos)) {
+            return plan.finish("reserve_unavailable");
+        }
+
+        OrderBook.Line line = plan.lines.get(plan.lineIndex++);
+        StackKey target = StackKey.decode(line.key());
+        if (target == null) {
+            plan.failed++;
+        } else if (SccNetwork.count(view, target) >= line.amount()
+                || terminal.craftJobs().hasActiveTarget(line.key())) {
+            plan.skipped++;
+        } else {
+            Outcome outcome = planTarget(new PlanContext(level, terminal, view, plan.scan.book(),
+                    plan.graph, plan.selected), target, line.amount(), plan.owner);
+            if (outcome.successful()) plan.created++;
+            else if ("job_already_active".equals(outcome.status())) plan.skipped++;
+            else plan.failed++;
+        }
+        if (plan.lineIndex < plan.lines.size()) return null;
+        if (plan.created > 0) terminal.setChanged();
+        String status = plan.created > 0 && plan.failed == 0 ? "reserve_created"
+                : plan.created > 0 ? "reserve_partial"
+                : plan.skipped > 0 && plan.failed == 0 ? "reserve_already_stock" : "reserve_failed";
+        return plan.finish(status);
+    }
+
+    /** In-memory, level-free state of one bounded reserve pass. */
+    public static final class ReservePlan {
+        private final BlockPos terminalPos;
+        private final String orderId;
+        private final UUID owner;
+        private final List<OrderBook.Line> lines;
+        private final LevelRecipeSource.Scan scan;
+        private final int nodeCount;
+        private final int storageCount;
+        private ItemGraph graph;
+        private CraftingPlan selected;
+        private int lineIndex;
+        private int created;
+        private int skipped;
+        private int failed;
+        private BatchOutcome outcome;
+
+        private ReservePlan(BlockPos terminalPos, String orderId, UUID owner,
+                            List<OrderBook.Line> lines, LevelRecipeSource.Scan scan,
+                            int nodeCount, int storageCount) {
+            this.terminalPos = terminalPos;
+            this.orderId = orderId;
+            this.owner = owner;
+            this.lines = lines;
+            this.scan = scan;
+            this.nodeCount = nodeCount;
+            this.storageCount = storageCount;
+        }
+
+        public boolean finished() {
+            return outcome != null;
+        }
+
+        public BatchOutcome outcome() {
+            return outcome;
+        }
+
+        private BatchOutcome finish(String status) {
+            outcome = new BatchOutcome(status, created, skipped, failed);
+            return outcome;
+        }
+    }
+
     private static Prepared prepare(ServerLevel level, BlockPos terminalPos) {
         if (!level.hasChunkAt(terminalPos)
                 || !(level.getBlockEntity(terminalPos) instanceof SccTerminalBlockEntity terminal)) {
@@ -110,16 +291,14 @@ public final class SccServerRecipePlanner {
         while (source.scanChunk(book, SCAN_CHUNK)) {
             if (++chunks >= MAX_SCAN_CHUNKS) return Prepared.failure("job_recipe_limit");
         }
+        addCustomRecipes(level, view, book);
+        de.scc.calculator.compat.chisel.Chisels.add(book, level);
         book.sort();
         if (book.isEmpty()) return Prepared.failure("job_no_recipes");
 
         ItemGraph graph = new ItemGraph(book);
         graph.refreshPreferred();
-        Map<StackKey, SccRecipe> preferred = new HashMap<>();
-        for (StackKey output : book.craftableItems()) {
-            List<SccRecipe> options = book.recipesFor(output);
-            if (!options.isEmpty()) preferred.put(output, options.getFirst());
-        }
+        Map<StackKey, SccRecipe> preferred = preferredRecipes(book);
         String fingerprint = "network:" + view.nodeCount() + ":" + view.storageCount()
                 + ":recipes:" + book.recipeCount();
         CraftingPlan selected = new CraftingPlan(preferred, Set.of(), fingerprint,
@@ -134,8 +313,19 @@ public final class SccServerRecipePlanner {
         if (prepared.terminal().craftJobs().hasActiveTarget(target.encode())) {
             return Outcome.failure("job_already_active");
         }
-        CalculationEngine engine = SccNetwork.calculationEngine(prepared.view(), prepared.book(),
-                prepared.graph(), prepared.selected(), CalcSettings.get());
+        return planTarget(new PlanContext(prepared.level(), prepared.terminal(), prepared.view(),
+                prepared.book(), prepared.graph(), prepared.selected()), target, amount, owner);
+    }
+
+    /** Immutable inputs of one target calculation; shared by both planning paths. */
+    private record PlanContext(ServerLevel level, SccTerminalBlockEntity terminal,
+                               SccNetworkView view, RecipeBook book, ItemGraph graph,
+                               CraftingPlan selected) { }
+
+    /** Shared calculation/enqueue path for the synchronous and the bounded reserve passes. */
+    private static Outcome planTarget(PlanContext context, StackKey target, long amount, UUID owner) {
+        CalculationEngine engine = SccNetwork.calculationEngine(context.view(), context.book(),
+                context.graph(), context.selected(), CalcSettings.get());
         CalcResult result;
         try {
             result = engine.calculate(target, amount);
@@ -166,7 +356,7 @@ public final class SccServerRecipePlanner {
                 return Outcome.failure("job_step_invalid");
             }
             List<SccCraftJobQueue.PlannedInput> plannedInputs = new ArrayList<>();
-            for (de.scc.calculator.calc.ItemGraph.Child child : prepared.graph().childrenOf(step.recipe())) {
+            for (de.scc.calculator.calc.ItemGraph.Child child : context.graph().childrenOf(step.recipe())) {
                 if (child == null || child.item() == null || child.count() <= 0
                         || child.key() == null || child.key().length() > SccCraftJobQueue.MAX_INGREDIENT_KEY_LENGTH) {
                     return Outcome.failure("job_step_inputs_invalid");
@@ -185,11 +375,91 @@ public final class SccServerRecipePlanner {
             }
             crafts += step.crafts();
         }
-        SccCraftJobQueue.Job job = prepared.terminal().craftJobs().enqueuePlanned(target.encode(), amount,
-                owner, missing, plannedSteps, crafts, result.truncated(), prepared.level().getGameTime());
+        SccCraftJobQueue.Job job = context.terminal().craftJobs().enqueuePlanned(target.encode(), amount,
+                owner, missing, plannedSteps, crafts, result.truncated(), context.level().getGameTime());
         if (job == null) return Outcome.failure("job_plan_invalid_or_queue_full");
-        prepared.terminal().setChanged();
+        context.terminal().setChanged();
         return Outcome.success(job);
+    }
+
+    /**
+     * Adds the custom pattern book of every pattern-module Custom Processing
+     * Calculator on this network to the planner snapshot.
+     *
+     * <p>The original terminal forwarded those recipes to the planner as
+     * {@code customCategory \t recipeId \t encoded}. Without them a custom
+     * pattern can never become a craft step, so the pattern module would have
+     * no effect on the port. The book is only visible while the pattern module
+     * is installed, matching the original {@code appendPlannerLines} gate.</p>
+     */
+    private static void addCustomRecipes(ServerLevel level, SccNetworkView view, RecipeBook book) {
+        if (level == null || view == null || book == null) return;
+        Set<CustomProcessingCalculatorBlockEntity> seen = new HashSet<>();
+        for (BlockPos pos : view.devices()) {
+            if (pos == null || !level.hasChunkAt(pos)) continue;
+            for (CustomProcessingCalculatorBlockEntity calculator : customCalculatorsAt(level, pos)) {
+                if (!seen.add(calculator)) continue;
+                if (!calculator.patternModule() || !calculator.hasInventory()) continue;
+                for (int slot = 0; slot < calculator.slots(); slot++) {
+                    CustomProcessingCalculatorBlockEntity.CustomRecipe recipe = calculator.recipe(slot);
+                    if (recipe == null || !recipe.usable()) continue;
+                    book.add(customSccRecipe(calculator, slot, recipe));
+                }
+            }
+        }
+    }
+
+    /** Direct calculators plus parts hosted inside a Cable Bus at this position. */
+    private static List<CustomProcessingCalculatorBlockEntity> customCalculatorsAt(
+            ServerLevel level, BlockPos pos) {
+        BlockEntity entity = level.getBlockEntity(pos);
+        if (entity instanceof CustomProcessingCalculatorBlockEntity calculator) return List.of(calculator);
+        if (!(entity instanceof SccCableBusBlockEntity bus)) return List.of();
+        List<CustomProcessingCalculatorBlockEntity> calculators = new ArrayList<>();
+        for (BlockEntity part : bus.parts()) {
+            if (part instanceof CustomProcessingCalculatorBlockEntity calculator) calculators.add(calculator);
+        }
+        return calculators;
+    }
+
+    /**
+     * Same shape the original {@code CustomRecipe.toSccRecipe} produced: the
+     * calculator's own category is the recipe type and its revision-bearing id
+     * identifies the owner, so dispatch can resolve it back to this book.
+     */
+    private static SccRecipe customSccRecipe(CustomProcessingCalculatorBlockEntity calculator, int slot,
+                                             CustomProcessingCalculatorBlockEntity.CustomRecipe recipe) {
+        List<SccRecipe.Input> inputs = new ArrayList<>(recipe.inputs().size());
+        for (CustomProcessingCalculatorBlockEntity.CustomRecipe.Entry entry : recipe.inputs()) {
+            inputs.add(new SccRecipe.Input(List.of(entry.key()), entry.count(), true));
+        }
+        return new SccRecipe(calculator.recipeId(slot), calculator.customCategory(), "Custom",
+                recipe.output(), recipe.outputCount(), inputs);
+    }
+
+    /**
+     * Preferred recipe per output. A custom pattern wins over a game recipe for
+     * the same output, like the original {@code CraftSim} cost bonus; otherwise
+     * a custom-only calculator could never be picked for an item that also has
+     * a vanilla recipe.
+     */
+    private static Map<StackKey, SccRecipe> preferredRecipes(RecipeBook book) {
+        Map<StackKey, SccRecipe> preferred = new HashMap<>();
+        for (StackKey output : book.craftableItems()) {
+            List<SccRecipe> options = book.recipesFor(output);
+            if (options.isEmpty()) continue;
+            SccRecipe chosen = options.getFirst();
+            for (SccRecipe option : options) {
+                if (isCustomCategory(option.typeId())) { chosen = option; break; }
+            }
+            preferred.put(output, chosen);
+        }
+        return preferred;
+    }
+
+    private static boolean isCustomCategory(ResourceLocation id) {
+        return id != null && "scc".equals(id.getNamespace())
+                && id.getPath().startsWith(CustomProcessingCalculatorBlockEntity.CATEGORY_PREFIX);
     }
 
     private record Prepared(ServerLevel level, SccTerminalBlockEntity terminal, SccNetworkView view,

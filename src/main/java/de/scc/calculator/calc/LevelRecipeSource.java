@@ -95,6 +95,7 @@ public final class LevelRecipeSource implements RecipeSource {
             snapshotContributionsDone = true;
             try {
                 SccExtraRecipes.add(book);
+                de.scc.calculator.compat.chisel.Chisels.add(book, level);
             } catch (Throwable ignored) {
                 // Synthetic integration is isolated from the vanilla recipe index.
             }
@@ -104,6 +105,11 @@ public final class LevelRecipeSource implements RecipeSource {
     }
 
     private void convert(RecipeBook book, RecipeHolder<?> holder) {
+        convert(book, holder, registries);
+    }
+
+    private static void convert(RecipeBook book, RecipeHolder<?> holder,
+                                HolderLookup.Provider registries) {
         Recipe<?> recipe = holder.value();
         if (!usable(recipe)) {
             return;
@@ -219,5 +225,77 @@ public final class LevelRecipeSource implements RecipeSource {
         }
         ResourceLocation id = BuiltInRegistries.RECIPE_TYPE.getKey(type);
         return id == null ? "?" : id.getPath();
+    }
+
+    /**
+     * Resumable recipe scan for tick-driven callers.
+     *
+     * <p>The snapshot of recipe holders and the book are kept between slices,
+     * but the {@link net.minecraft.world.level.Level} is only borrowed while a
+     * slice runs: it is needed for registry lookup and recipe shadow checks,
+     * never stored. A caller can therefore spread an 8k-recipe scan over many
+     * server ticks without pinning a level or a block entity in static state.</p>
+     */
+    public static final class Scan {
+        private final RecipeBook book = new RecipeBook();
+        private final List<RecipeHolder<?>> recipes;
+        private final HolderLookup.Provider registries;
+        private int index;
+        private boolean catalystsDone;
+        private boolean contributionsDone;
+
+        public Scan(net.minecraft.world.level.Level level) {
+            registries = level == null ? null : level.registryAccess();
+            List<RecipeHolder<?>> snapshot = level == null ? new ArrayList<>()
+                    : new ArrayList<>(level.getRecipeManager().getRecipes());
+            snapshot.sort((left, right) -> left.id().toString().compareTo(right.id().toString()));
+            recipes = List.copyOf(snapshot);
+        }
+
+        public int total() {
+            return recipes.size();
+        }
+
+        public boolean done() {
+            return contributionsDone;
+        }
+
+        public RecipeBook book() {
+            return book;
+        }
+
+        /** Converts at most {@code budget} recipes; safe to call after {@link #done()}. */
+        public void advance(net.minecraft.world.level.Level level, int budget) {
+            book.setSource("Minecraft");
+            if (level != null) book.setWorld(level);
+            try {
+                if (!catalystsDone) {
+                    catalystsDone = true;
+                    addVanillaCatalysts(book);
+                }
+                int end = Math.min(recipes.size(), index + Math.max(0, budget));
+                while (index < end) {
+                    try {
+                        convert(book, recipes.get(index), registries);
+                    } catch (Throwable ignored) {
+                        // Keep the scan incremental: one third-party recipe must not abort the whole index.
+                    }
+                    index++;
+                }
+                if (index >= recipes.size() && !contributionsDone) {
+                    contributionsDone = true;
+                    try {
+                        SccExtraRecipes.add(book);
+                        de.scc.calculator.compat.chisel.Chisels.add(book, level);
+                    } catch (Throwable ignored) {
+                        // Synthetic integration is isolated from the vanilla recipe index.
+                    }
+                    SccRecipeProviders.addAll(book);
+                }
+            } finally {
+                // The book must never retain the level between slices.
+                book.setWorld(null);
+            }
+        }
     }
 }

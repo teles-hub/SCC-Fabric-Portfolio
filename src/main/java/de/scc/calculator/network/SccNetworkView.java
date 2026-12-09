@@ -100,7 +100,7 @@ public final class SccNetworkView {
         List<Storage<ItemVariant>> itemExtractParts = extractEndpoints.stream().map(ItemEndpoint::storage).toList();
         this.itemTransfer = new SccNetworkItemStorage(itemInsertParts, itemExtractParts);
         this.fluidTransfer = new SccNetworkFluidStorage(fluidParts);
-        this.energyTransfer = new SccNetworkEnergyStorage(energyParts);
+        this.energyTransfer = new SccMachineEnergySupply(new SccNetworkEnergyStorage(energyParts));
         this.chemicalTransfer = new SccNetworkChemicalAccess(chemicalParts);
         this.sourceTransfer = new SccNetworkLongStore(sourceParts);
         this.soulTransfer = new SccNetworkLongStore(soulParts);
@@ -145,7 +145,7 @@ public final class SccNetworkView {
                             connectors.add(connectorPart);
                         } else if (part instanceof SccTerminalBlockEntity) {
                             terminals.add(pos.immutable());
-                        } else if (part instanceof SccRedstoneEmitterBlockEntity) {
+                        } else if (part instanceof SccNetworkBlockEntity) {
                             devices.add(pos.immutable());
                         }
                     }
@@ -258,6 +258,59 @@ public final class SccNetworkView {
             if (key.matches(stack)) total = saturatedAdd(total, view.getAmount());
         }
         return total;
+    }
+
+    /**
+     * Amount of {@code key} committed to ACTIVE durable escrow operations on the
+     * network's internal item stores. External connector endpoints cannot own
+     * SCC escrow, so they never contribute reservations.
+     */
+    public long reserved(StackKey key) {
+        if (key == null) return 0L;
+        long total = 0L;
+        for (SccStorageBlockEntity storage : storages) {
+            if (storage.kind() != SccStorageBlock.Kind.ITEM || !storage.flow().reads()) continue;
+            SccItemStore store = storage.storage().items();
+            if (store != null) total = saturatedAdd(total, store.reserved(key));
+        }
+        return total;
+    }
+
+    /**
+     * Amount of {@code key} extractable without breaking an active escrow
+     * reservation anywhere on the network. Internal stores answer from their
+     * escrow ledger; external connector endpoints have no SCC escrow and are
+     * counted as-is.
+     */
+    public long free(StackKey key) {
+        if (key == null) return 0L;
+        long total = 0L;
+        for (SccStorageBlockEntity storage : storages) {
+            if (storage.kind() != SccStorageBlock.Kind.ITEM || !storage.flow().reads()) continue;
+            SccItemStore store = storage.storage().items();
+            if (store != null) total = saturatedAdd(total, store.free(key));
+        }
+        for (SccStorageConnectorBlockEntity connector : connectors) {
+            if (!connector.hasItemEndpoint() || !connector.flow().reads()) continue;
+            Storage<ItemVariant> endpoint = connector.itemTransferStorage();
+            if (endpoint == null) continue;
+            for (StorageView<ItemVariant> view : endpoint) {
+                if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
+                if (key.matches(view.getResource().toStack(1))) {
+                    total = saturatedAdd(total, view.getAmount());
+                }
+            }
+        }
+        return total;
+    }
+
+    /** Extracts at most {@link #free(StackKey)} items, never touching active escrow stock. */
+    public ItemStack extractFree(StackKey key, ItemStack exemplar, int amount, boolean simulate) {
+        if (key == null || exemplar == null || exemplar.isEmpty() || amount <= 0
+                || !key.matches(exemplar)) return ItemStack.EMPTY;
+        long free = free(key);
+        int allowed = (int) Math.min((long) amount, Math.min(free, (long) Integer.MAX_VALUE));
+        return allowed <= 0 ? ItemStack.EMPTY : extract(key, exemplar, allowed, simulate);
     }
 
     /** Inserts transactionally into internal stores and external connector targets. */

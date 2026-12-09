@@ -1,328 +1,547 @@
 package de.scc.calculator.client.screen;
 
 import de.scc.calculator.client.PlatformNetworkClient;
+import de.scc.calculator.network.SccTerminalLayouts;
 import de.scc.calculator.network.SccTerminalMenu;
-import de.scc.calculator.network.payload.NetworkActionResultPayload;
-import de.scc.calculator.network.payload.StorageOverviewPayload;
-import de.scc.calculator.network.payload.OrderBookSyncPayload;
+import de.scc.calculator.network.SccTier;
+import de.scc.calculator.network.payload.ControllerUpgradePayload;
 import de.scc.calculator.network.payload.CraftJobSyncPayload;
+import de.scc.calculator.network.payload.NetworkActionResultPayload;
+import de.scc.calculator.network.payload.OrderBookSyncPayload;
+import de.scc.calculator.network.payload.StorageOverviewPayload;
+import de.scc.calculator.network.payload.TerminalLayoutPayload;
+import de.scc.calculator.network.payload.TerminalSnapshotPayload;
+import de.scc.calculator.network.payload.UpgradePreviewPayload;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.List;
 
 /**
- * Click-open terminal menu. It combines the regular player inventory with the
- * server-authoritative network overview and the already implemented transfer actions.
+ * Fabric reconstruction of the original resizable SCC network terminal.
+ *
+ * <p>The shared storage shell lives in {@link SccNetworkTerminalScreen}; this
+ * screen adds the order book and craft job overlays plus the action feedback
+ * that the 1.6.5 terminal rendered in its header and grid area.</p>
  */
-public final class SccTerminalScreen extends AbstractContainerScreen<SccTerminalMenu> {
-    private StorageOverviewPayload overview;
-    private Component notice;
-    private int noticeTicks;
-    private int refreshTicks;
-    private int requestedPage;
-    private java.util.List<OrderBookSyncPayload.Summary> orderLists = java.util.List.of();
-    private int orderListPage;
-    private boolean orderBookAvailable;
+public final class SccTerminalScreen extends SccNetworkTerminalScreen<SccTerminalMenu> {
+    private List<OrderBookSyncPayload.Summary> orders = List.of();
+    private boolean ordersAvailable;
+    private int orderPage;
     private Component orderNotice;
-    private java.util.List<CraftJobSyncPayload.Summary> craftJobs = java.util.List.of();
-    private boolean craftJobsAvailable;
+    private List<CraftJobSyncPayload.Summary> jobs = List.of();
+    private boolean jobsAvailable;
     private Component jobNotice;
+
+    private Overlay overlay = Overlay.NONE;
+    private int jobPage;
+    private UpgradeConfirmPanel upgrade;
+
+    private final SccButton ordersButton = new SccButton("", this::openOrders)
+            .glyph("orders").tooltip(Component.translatable("screen.scc.terminal.orders_short").getString());
+    private final SccButton jobsButton = new SccButton("", this::openJobs)
+            .glyph("clock").tooltip(Component.translatable("screen.scc.terminal.jobs_short").getString());
+    private final SccButton upgradeButton = new SccButton("", this::openUpgrade)
+            .glyph("controller").tooltip(Component.translatable("scc.gui.controller.upgrade").getString());
+    private final SccButton closeButton = new SccButton("", this::closeOverlay)
+            .glyph("back").tooltip(Component.translatable("scc.gui.order.back").getString());
+    private final List<SccButton> controls = List.of(filterButton, sortButton, ordersButton, jobsButton, upgradeButton);
 
     public SccTerminalScreen(SccTerminalMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        imageWidth = 240;
-        imageHeight = 292;
-        inventoryLabelX = 39;
-        inventoryLabelY = 100;
-        titleLabelX = 9;
-        titleLabelY = 6;
+        applyLayoutGeometry();
+    }
+
+    @Override
+    protected int layoutKind() {
+        return TerminalLayoutPayload.PLAIN;
+    }
+
+    @Override
+    protected int minRows() {
+        return SccTerminalLayouts.MIN_ROWS;
+    }
+
+    @Override
+    protected int maxRows() {
+        return SccTerminalLayouts.MAX_ROWS;
+    }
+
+    @Override
+    protected int minCols() {
+        return SccTerminalLayouts.MIN_COLS;
+    }
+
+    @Override
+    protected int maxCols() {
+        return SccTerminalLayouts.MAX_COLS;
     }
 
     @Override
     protected void init() {
         super.init();
-        int x = leftPos + 5;
-        int y = topPos + 23;
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.refresh_short"), b -> refresh())
-                .bounds(x, y, 31, 18).build());
-        x += 33;
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.deposit_short"), b -> {
-            if (overview != null && overview.available()) PlatformNetworkClient.depositHeldItem(menu.pos(), requestedPage);
-        }).bounds(x, y, 36, 18).build());
-        x += 38;
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.fluid_short"), b -> {
-            if (overview != null && overview.available()) PlatformNetworkClient.interactFluidContainer(menu.pos(), requestedPage);
-        }).bounds(x, y, 31, 18).build());
-        x += 33;
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.energy_short"), b -> {
-            if (overview != null && overview.available()) PlatformNetworkClient.interactEnergyContainer(menu.pos(), requestedPage);
-        }).bounds(x, y, 31, 18).build());
-        x += 33;
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.copy_short"), b -> copyOverview())
-                .bounds(x, y, 31, 18).build());
-        x += 33;
-        addRenderableWidget(Button.builder(Component.literal("<"), b -> changePage(-1))
-                .bounds(x, y, 22, 18).build());
-        x += 24;
-        addRenderableWidget(Button.builder(Component.literal(">"), b -> changePage(1))
-                .bounds(x, y, 22, 18).build());
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.orders_short"), b -> {
-            orderBookAvailable = false;
-            PlatformNetworkClient.requestOrderBook(menu.pos());
-        }).bounds(leftPos + 8, topPos + 190, 48, 18).build());
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.save_order_short"), b -> {
-            if (PlatformNetworkClient.saveHeldItemAsOrderList(menu.pos())) {
-                orderNotice = Component.translatable("screen.scc.terminal.order_save_sent");
-            } else {
-                orderNotice = Component.translatable("screen.scc.terminal.order_save_empty");
-            }
-        }).bounds(leftPos + 60, topPos + 190, 48, 18).build());
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.plan_short"), b -> {
-            if (PlatformNetworkClient.planHeldItem(menu.pos())) {
-                jobNotice = Component.translatable("screen.scc.terminal.job_plan_sent");
-            } else {
-                jobNotice = Component.translatable("screen.scc.terminal.job_plan_empty");
-            }
-        }).bounds(leftPos + 112, topPos + 190, 48, 18).build());
-        addRenderableWidget(Button.builder(Component.translatable("screen.scc.terminal.jobs_short"), b -> {
-            craftJobsAvailable = false;
-            PlatformNetworkClient.requestCraftJobs(menu.pos());
-        }).bounds(leftPos + 164, topPos + 190, 48, 18).build());
-        refresh();
         PlatformNetworkClient.requestOrderBook(menu.pos());
         PlatformNetworkClient.requestCraftJobs(menu.pos());
     }
 
-    public static void accept(StorageOverviewPayload payload) {
-        if (net.minecraft.client.Minecraft.getInstance().screen instanceof SccTerminalScreen screen
-                && screen.menu.pos().equals(payload.pos())) {
-            screen.overview = payload;
-            screen.requestedPage = payload.pageIndex();
+    @Override
+    protected void applyLayoutGeometry() {
+        imageWidth = SccTerminalMenu.widthOf(menu.cols());
+        imageHeight = 228 + menu.shift();
+        inventoryLabelX = SccTerminalMenu.invX(menu.cols());
+        inventoryLabelY = 135 + menu.shift();
+        titleLabelX = 8;
+        titleLabelY = 4;
+        leftPos = Math.max(0, (width - imageWidth) / 2);
+        topPos = Math.max(0, (height - imageHeight) / 2);
+        if (search != null) {
+            search.setX(leftPos + GRID_X + 3);
+            search.setY(topPos + SEARCH_Y + 3);
+            search.setWidth(searchFieldW() - 6);
         }
+        layoutCols = menu.cols();
+        layoutRows = menu.rows();
+        applyButtonBounds();
+    }
+
+    @Override
+    protected void applyButtonBounds() {
+        super.applyButtonBounds();
+        upgradeButton.bounds(leftPos + imageWidth - 6 - TAB * 3 - 4, topPos + 2, TAB, TAB);
+        ordersButton.bounds(leftPos + imageWidth - 6 - TAB * 2 - 2, topPos + 2, TAB, TAB);
+        jobsButton.bounds(leftPos + imageWidth - 6 - TAB, topPos + 2, TAB, TAB);
+    }
+
+    /** The bounded snapshot supersedes the original eight-entry overview page. */
+    public static void accept(StorageOverviewPayload payload) {
+        // Kept for the shared secondary receiver registration; the terminal no longer renders pages.
     }
 
     public static void acceptOrderBook(OrderBookSyncPayload payload) {
-        if (net.minecraft.client.Minecraft.getInstance().screen instanceof SccTerminalScreen screen
+        if (Minecraft.getInstance().screen instanceof SccTerminalScreen screen
                 && screen.menu.pos().equals(payload.pos())) {
-            screen.orderBookAvailable = payload.available();
-            screen.orderLists = payload.lists();
-            int pages = Math.max(1, (screen.orderLists.size() + 1) / 2);
-            if (screen.orderListPage >= pages) screen.orderListPage = 0;
-            if (!payload.available()) screen.orderNotice = Component.translatable("screen.scc.terminal.order_book_unavailable");
-            else if (payload.lists().isEmpty()) screen.orderNotice = Component.translatable("screen.scc.terminal.order_book_empty");
-            else screen.orderNotice = null;
+            screen.ordersAvailable = payload.available();
+            screen.orders = payload.lists();
+            int pageCount = screen.pages(screen.orders.size());
+            if (screen.orderPage >= pageCount) screen.orderPage = 0;
+            if (!payload.available()) {
+                screen.orderNotice = Component.translatable("screen.scc.terminal.order_book_unavailable");
+            } else if (payload.lists().isEmpty()) {
+                screen.orderNotice = Component.translatable("screen.scc.terminal.order_book_empty");
+            } else {
+                screen.orderNotice = null;
+            }
         }
     }
 
     public static void acceptCraftJobs(CraftJobSyncPayload payload) {
-        if (net.minecraft.client.Minecraft.getInstance().screen instanceof SccTerminalScreen screen
+        if (Minecraft.getInstance().screen instanceof SccTerminalScreen screen
                 && screen.menu.pos().equals(payload.pos())) {
-            screen.craftJobsAvailable = payload.available();
-            screen.craftJobs = payload.jobs();
+            screen.jobsAvailable = payload.available();
+            screen.jobs = payload.jobs();
             if (!payload.available()) screen.jobNotice = Component.translatable("screen.scc.terminal.jobs_unavailable");
             else if (payload.jobs().isEmpty()) screen.jobNotice = Component.translatable("screen.scc.terminal.jobs_empty");
             else screen.jobNotice = null;
         }
     }
 
+    private void openUpgrade() {
+        if (upgrade == null) {
+            upgrade = newUpgradePanel();
+            upgrade.layout(width, height);
+        }
+        PlatformNetworkClient.sendToServer(
+                ControllerUpgradePayload.preview(menu.pos(), SccTier.RED_DWARF));
+        blurSearch();
+    }
+
+    private UpgradeConfirmPanel newUpgradePanel() {
+        return new UpgradeConfirmPanel(new UpgradeConfirmPanel.Host() {
+            @Override public void requestUpgradePreview(SccTier tier) {
+                PlatformNetworkClient.sendToServer(ControllerUpgradePayload.preview(menu.pos(), tier));
+            }
+
+            @Override public void startUpgrade(SccTier tier, String budget, String priority) {
+                PlatformNetworkClient.sendToServer(
+                        ControllerUpgradePayload.start(menu.pos(), tier, budget, priority));
+            }
+
+            @Override public void stopUpgrade() {
+                PlatformNetworkClient.sendToServer(ControllerUpgradePayload.stop(menu.pos()));
+            }
+
+            @Override public void closeUpgrade() {
+                upgrade = null;
+            }
+        });
+    }
+
+    public static void acceptUpgradePreview(UpgradePreviewPayload payload) {
+        if (!(Minecraft.getInstance().screen instanceof SccTerminalScreen screen)
+                || !screen.menu.pos().equals(payload.pos())) return;
+        // A late response must not reopen a panel the player already closed.
+        if (screen.upgrade == null) return;
+        screen.upgrade.accept(payload);
+        screen.upgrade.layout(screen.width, screen.height);
+    }
+
     public static void acceptActionResult(NetworkActionResultPayload payload) {
-        if (net.minecraft.client.Minecraft.getInstance().screen instanceof SccTerminalScreen screen
-                && screen.menu.pos().equals(payload.pos())) {
-            String translationPrefix = payload.status().startsWith("order_") || payload.status().startsWith("job_")
-                    ? "screen.scc.terminal." : "screen.scc.network.deposit.";
-            screen.notice = Component.translatable(translationPrefix + payload.status(), payload.amount());
-            screen.noticeTicks = 100;
-            if (payload.status().startsWith("order_")) {
-                screen.orderNotice = Component.translatable("screen.scc.terminal." + payload.status());
-                if ("order_saved".equals(payload.status()) || "order_removed".equals(payload.status())) {
-                    PlatformNetworkClient.requestOrderBook(payload.pos());
-                }
-            } else if (payload.status().startsWith("job_")) {
-                screen.jobNotice = Component.translatable("screen.scc.terminal." + payload.status());
-                if ("job_created".equals(payload.status()) || "job_cancelled".equals(payload.status())) {
-                    PlatformNetworkClient.requestCraftJobs(payload.pos());
-                }
+        if (!(Minecraft.getInstance().screen instanceof SccTerminalScreen screen)
+                || !screen.menu.pos().equals(payload.pos())) return;
+        String prefix = payload.status().startsWith("order_") || payload.status().startsWith("job_")
+                ? "screen.scc.terminal." : "screen.scc.network.deposit.";
+        screen.showStorageNotice(Component.translatable(prefix + payload.status(), payload.amount()));
+        if (payload.status().startsWith("order_")) {
+            screen.orderNotice = Component.translatable("screen.scc.terminal." + payload.status());
+            if ("order_saved".equals(payload.status()) || "order_removed".equals(payload.status())) {
+                PlatformNetworkClient.requestOrderBook(payload.pos());
+            }
+        } else if (payload.status().startsWith("job_")) {
+            screen.jobNotice = Component.translatable("screen.scc.terminal." + payload.status());
+            if ("job_created".equals(payload.status()) || "job_cancelled".equals(payload.status())) {
+                PlatformNetworkClient.requestCraftJobs(payload.pos());
             }
         }
-    }
-
-    private void refresh() {
-        overview = null;
-        PlatformNetworkClient.requestStorageOverview(menu.pos(), requestedPage);
-    }
-
-    private void changePage(int delta) {
-        if (overview == null) return;
-        int next = overview.pageIndex() + delta;
-        if (next < 0 || next >= overview.pageCount()) return;
-        requestedPage = next;
-        refresh();
-    }
-
-    /** Retira uma unidade do recurso exibido na linha selecionada da visão geral. */
-    private void withdraw(StorageOverviewPayload.ResourceSummary resource) {
-        if (overview == null || !overview.available() || resource == null) return;
-        PlatformNetworkClient.withdrawItem(menu.pos(), resource.variantKey(), requestedPage);
-    }
-
-    private void copyOverview() {
-        if (overview == null || !overview.available()) return;
-        StringBuilder text = new StringBuilder("SCC Network Terminal\n")
-                .append("Pos: ").append(menu.pos().getX()).append(',').append(menu.pos().getY()).append(',').append(menu.pos().getZ()).append('\n')
-                .append("Nodes: ").append(overview.nodeCount()).append("; cables: ").append(overview.cableCount())
-                .append("; stores: ").append(overview.storageCount()).append("; terminals: ").append(overview.terminalCount()).append('\n')
-                .append("Page: ").append(overview.pageIndex() + 1).append('/').append(overview.pageCount()).append('\n');
-        for (StorageOverviewPayload.ResourceSummary resource : overview.resources()) {
-            text.append(resource.id()).append(" x ").append(resource.amount()).append(' ').append(resource.unit()).append('\n');
+        if ("extracted".equals(payload.status()) || "deposited".equals(payload.status())) {
+            PlatformNetworkClient.requestTerminalSnapshot(payload.pos());
         }
-        net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(text.toString());
-        notice = Component.translatable("screen.scc.storage_overview.copied");
-        noticeTicks = 60;
+    }
+
+    private int pages(int entries) {
+        int perPage = Math.max(1, overlayPerPage());
+        return Math.max(1, (entries + perPage - 1) / perPage);
+    }
+
+    private void openOrders() {
+        overlay = Overlay.ORDERS;
+        orderPage = 0;
+        ordersAvailable = false;
+        blurSearch();
+        PlatformNetworkClient.requestOrderBook(menu.pos());
+    }
+
+    private void openJobs() {
+        overlay = Overlay.JOBS;
+        jobPage = 0;
+        jobsAvailable = false;
+        blurSearch();
+        PlatformNetworkClient.requestCraftJobs(menu.pos());
+    }
+
+    private void blurSearch() {
+        if (search != null) {
+            search.setFocused(false);
+            setFocused(null);
+        }
+    }
+
+    private void closeOverlay() {
+        overlay = Overlay.NONE;
+    }
+
+    /** The modal order/job overlay covers the storage grid, so it hides the hovered entry from REI. */
+    @Override
+    public @Nullable TerminalSnapshotPayload.Entry storageEntryAt(double mouseX, double mouseY) {
+        return overlay == Overlay.NONE && upgrade == null ? super.storageEntryAt(mouseX, mouseY) : null;
     }
 
     @Override
-    protected void containerTick() {
-        super.containerTick();
-        if (noticeTicks > 0 && --noticeTicks == 0) notice = null;
-        if (net.minecraft.client.Minecraft.getInstance().player == null) {
-            onClose();
+    protected int headerRight() {
+        // Leave room for the upgrade/orders/jobs tabs in the header.
+        return imageWidth - 8 - 48;
+    }
+
+    private int[] overlayBox() {
+        return new int[]{leftPos + 6, topPos + 20, imageWidth - 12, Math.min(160, imageHeight - 34)};
+    }
+
+    @Override
+    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        SccGui.panel(graphics, leftPos, topPos, imageWidth, imageHeight, SccGui.BG);
+        SccGui.header(graphics, leftPos + 1, topPos + 1, imageWidth - 2, 14);
+
+        int inventoryX = leftPos + SccTerminalMenu.invX(menu.cols());
+        int inventoryY = topPos + 146 + menu.shift();
+        renderStorageBackground(graphics);
+        SccGui.well(graphics, inventoryX - 1, inventoryY - 1, 9, 3);
+        SccGui.slotsAround(graphics, inventoryX, inventoryY, 9, 3);
+        SccGui.well(graphics, inventoryX - 1, inventoryY + 57, 9, 1);
+        SccGui.slotsAround(graphics, inventoryX, inventoryY + 58, 9, 1);
+
+        renderStorageGrid(graphics, mouseX, mouseY);
+
+        if (overlay == Overlay.NONE) {
+            SccButton.renderAll(List.of(ordersButton, jobsButton), graphics, font, mouseX, mouseY);
+            renderStorageControls(graphics, mouseX, mouseY);
+            renderResizeGrip(graphics, mouseX, mouseY);
+            renderResizePreview(graphics, mouseX, mouseY);
+        }
+    }
+
+    @Override
+    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (overlay != Overlay.NONE) return;
+        String notice = headerNoticeText();
+        String status = null;
+        if (notice == null && snapshot != null && snapshot.available()) {
+            status = snapshot.energyStored() > 0L
+                    ? SccGui.shortNumber(snapshot.energyStored()) + " FE"
+                    : SccGui.shortNumber(snapshot.entries().size()) + " / " + snapshot.totalEntries();
+            if (font.width(status) >= headerRight() - 8 - 60) status = null;
+        }
+        SccGui.clipped(graphics, font, title.getString(), titleLabelX, titleLabelY,
+                titleWidth(notice != null ? notice : status), SccGui.ACCENT);
+        if (status != null) {
+            SccGui.rightAligned(graphics, font, status, headerRight(), 4, SccGui.MUTED);
+        }
+        renderStorageStatus(graphics);
+    }
+
+    @Override
+    protected void renderTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (overlay != Overlay.NONE || upgrade != null) return;
+        super.renderTooltip(graphics, mouseX, mouseY);
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.render(graphics, mouseX, mouseY, partialTick);
+        if (upgrade != null) {
+            graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, SccGui.MODAL_VEIL);
+            upgrade.render(graphics, font, mouseX, mouseY);
             return;
         }
-        if (++refreshTicks >= 20) {
-            refreshTicks = 0;
-            PlatformNetworkClient.requestStorageOverview(menu.pos(), requestedPage);
+        if (overlay == Overlay.NONE) {
+            renderTooltip(graphics, mouseX, mouseY);
+            SccButton.renderTooltips(controls, graphics, font, mouseX, mouseY);
+        } else {
+            // Draw the modal after the container slots so inventory items cannot
+            // show through it, then keep its own tooltip on top.
+            renderOverlay(graphics, mouseX, mouseY);
+            SccButton.renderTooltips(List.of(closeButton), graphics, font, mouseX, mouseY);
         }
-        if (refreshTicks == 0 && net.minecraft.client.Minecraft.getInstance().level != null
-                && net.minecraft.client.Minecraft.getInstance().level.getGameTime() % 100L == 0L) {
-            PlatformNetworkClient.requestCraftJobs(menu.pos());
+    }
+
+    private void renderOverlay(GuiGraphics graphics, int mouseX, int mouseY) {
+        graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, SccGui.MODAL_VEIL);
+        int[] box = overlayBox();
+        int x = box[0];
+        int y = box[1];
+        int width = box[2];
+        int height = box[3];
+        SccGui.panel(graphics, x, y, width, height, SccGui.PANEL);
+        SccGui.header(graphics, x + 1, y + 1, width - 2, 14);
+        String titleText = overlay == Overlay.ORDERS
+                ? Component.translatable("screen.scc.terminal.orders_short").getString()
+                : Component.translatable("screen.scc.terminal.jobs_short").getString();
+        graphics.drawString(font, titleText, x + 6, y + 4, SccGui.ACCENT, false);
+        closeButton.bounds(x + width - TAB - 3, y + 2, TAB, 12);
+        closeButton.render(graphics, font, mouseX, mouseY);
+
+        int lineY = y + 20;
+        int perPage = overlayPerPage();
+        if (overlay == Overlay.ORDERS) {
+            if (!ordersAvailable) {
+                graphics.drawString(font, orderNotice == null
+                        ? Component.translatable("screen.scc.terminal.order_book_unavailable")
+                        : orderNotice, x + 6, lineY, SccGui.MUTED, false);
+                return;
+            }
+            int pageCount = pages(orders.size());
+            orderPage = Math.max(0, Math.min(pageCount - 1, orderPage));
+            int first = orderPage * perPage;
+            int shown = Math.min(perPage, Math.max(0, orders.size() - first));
+            for (int index = 0; index < shown; index++) {
+                OrderBookSyncPayload.Summary summary = orders.get(first + index);
+                String label = (summary.topUp() ? "* " : "") + summary.name() + " (" + summary.lineCount() + ")";
+                SccGui.clipped(graphics, font, label, x + 6, lineY + index * 10, width - 12,
+                        SccGui.TEXT);
+            }
+            if (orders.isEmpty()) {
+                graphics.drawString(font, Component.translatable("screen.scc.terminal.order_book_empty"),
+                        x + 6, lineY, SccGui.MUTED, false);
+            } else if (orders.size() > perPage) {
+                graphics.drawString(font, Component.literal((orderPage + 1) + "/" + pageCount),
+                        x + width - 30, y + height - 12, SccGui.MUTED, false);
+            }
+        } else {
+            if (!jobsAvailable) {
+                graphics.drawString(font, jobNotice == null
+                        ? Component.translatable("screen.scc.terminal.jobs_unavailable")
+                        : jobNotice, x + 6, lineY, SccGui.MUTED, false);
+                return;
+            }
+            int pageCount = pages(jobs.size());
+            jobPage = Math.max(0, Math.min(pageCount - 1, jobPage));
+            int first = jobPage * perPage;
+            int shown = Math.min(perPage, Math.max(0, jobs.size() - first));
+            for (int index = 0; index < shown; index++) {
+                CraftJobSyncPayload.Summary job = jobs.get(first + index);
+                String label = "#" + job.id() + " " + job.display() + " x" + job.amount()
+                        + " - " + job.status() + " " + job.completedSteps() + "/" + job.stepCount();
+                if (job.canCancel()) label += " [x]";
+                SccGui.clipped(graphics, font, label, x + 6, lineY + index * 10, width - 12,
+                        job.canCancel() ? SccGui.WARN : SccGui.TEXT);
+            }
+            if (jobs.isEmpty()) {
+                graphics.drawString(font, Component.translatable("screen.scc.terminal.jobs_empty"),
+                        x + 6, lineY, SccGui.MUTED, false);
+            } else if (jobs.size() > perPage) {
+                graphics.drawString(font, Component.literal((jobPage + 1) + "/" + pageCount),
+                        x + width - 30, y + height - 12, SccGui.MUTED, false);
+            }
         }
+
+        String hint = overlay == Overlay.ORDERS
+                ? "[R] " + Component.translatable("screen.scc.terminal.reserve_short").getString()
+                : "[P] " + Component.translatable("screen.scc.terminal.plan_short").getString();
+        graphics.drawString(font, hint, x + 6, y + height - 12, SccGui.MUTED, false);
+        if (overlay == Overlay.ORDERS && orders.stream().anyMatch(OrderBookSyncPayload.Summary::topUp)) {
+            graphics.drawString(font, Component.translatable("screen.scc.terminal.reserve_hint"),
+                    x + 6, y + height - 22, SccGui.WARN, false);
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (upgrade != null) {
+            upgrade.mouseClicked(mouseX, mouseY);
+            return true;
+        }
+        if (overlay != Overlay.NONE) {
+            // Right click and clicks outside the modal are the quick way back.
+            if (button == 1) {
+                closeOverlay();
+                return true;
+            }
+            int[] box = overlayBox();
+            if (mouseX < box[0] || mouseX >= box[0] + box[2]
+                    || mouseY < box[1] || mouseY >= box[1] + box[3]) {
+                closeOverlay();
+                return true;
+            }
+            if (closeButton.click(mouseX, mouseY)) return true;
+            int perPage = overlayPerPage();
+            if (overlay == Overlay.ORDERS && button == 0) {
+                int index = overlayLineAt(mouseX, mouseY);
+                int target = orderPage * perPage + index;
+                if (index >= 0 && target >= 0 && target < orders.size()) {
+                    OrderBookSyncPayload.Summary order = orders.get(target);
+                    PlatformNetworkClient.planOrderList(menu.pos(), order.id());
+                    orderNotice = Component.translatable("screen.scc.terminal.order_plan_sent", order.name());
+                    return true;
+                }
+            } else if (overlay == Overlay.JOBS && button == 0) {
+                int index = overlayLineAt(mouseX, mouseY);
+                int target = jobPage * perPage + index;
+                if (index >= 0 && target >= 0 && target < jobs.size()) {
+                    CraftJobSyncPayload.Summary job = jobs.get(target);
+                    if (job.canCancel()) {
+                        PlatformNetworkClient.cancelCraftJob(menu.pos(), job.id());
+                        jobNotice = Component.translatable("screen.scc.terminal.job_cancel_sent");
+                        return true;
+                    }
+                }
+            }
+            return true;
+        }
+        if (button == 0 && (ordersButton.click(mouseX, mouseY) || jobsButton.click(mouseX, mouseY)
+                || upgradeButton.click(mouseX, mouseY))) {
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (upgrade != null) return upgrade.mouseScrolled(scrollY);
+        int perPage = overlayPerPage();
+        if (overlay == Overlay.ORDERS && orders.size() > perPage) {
+            int pageCount = pages(orders.size());
+            orderPage = (orderPage + (scrollY > 0 ? -1 : 1) + pageCount) % pageCount;
+            return true;
+        }
+        if (overlay == Overlay.JOBS && jobs.size() > perPage) {
+            int pageCount = pages(jobs.size());
+            jobPage = (jobPage + (scrollY > 0 ? -1 : 1) + pageCount) % pageCount;
+            return true;
+        }
+        if (overlay != Overlay.NONE) return true;
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_O && overview != null
-                && overview.available() && !overview.resources().isEmpty()) {
-            withdraw(overview.resources().get(0));
+        if (upgrade != null) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                upgrade = null;
+                return true;
+            }
+            return super.keyPressed(keyCode, scanCode, modifiers);
+        }
+        if (overlay != Overlay.NONE) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                closeOverlay();
+                return true;
+            }
+            return super.keyPressed(keyCode, scanCode, modifiers);
+        }
+        if (search != null && search.isFocused()) {
+            return super.keyPressed(keyCode, scanCode, modifiers);
+        }
+        if (keyCode == GLFW.GLFW_KEY_R) {
+            boolean saved = PlatformNetworkClient.reserveHeldItem(menu.pos());
+            showStorageNotice(Component.translatable(saved
+                    ? "screen.scc.terminal.reserve_sent" : "screen.scc.terminal.reserve_empty"));
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_P) {
+            boolean planned = PlatformNetworkClient.planHeldItem(menu.pos());
+            showStorageNotice(Component.translatable(planned
+                    ? "screen.scc.terminal.job_plan_sent" : "screen.scc.terminal.job_plan_empty"));
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_O) {
+            openOrders();
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_J) {
+            openJobs();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && overview != null && overview.available()
-                && !orderBookAvailable && !craftJobsAvailable) {
-            int rowStart = topPos + 70;
-            int row = (int) ((mouseY - rowStart) / 10.0D);
-            if (row >= 0 && row < 3 && mouseX >= leftPos + 9 && mouseX <= leftPos + 218
-                    && row < overview.resources().size()) {
-                withdraw(overview.resources().get(row));
-                return true;
-            }
+    protected void containerTick() {
+        super.containerTick();
+        var level = Minecraft.getInstance().level;
+        if (level != null && level.getGameTime() % 100L == 0L) {
+            PlatformNetworkClient.requestCraftJobs(menu.pos());
+            PlatformNetworkClient.requestOrderBook(menu.pos());
         }
-        if (button == 0 && orderBookAvailable) {
-            int rowStart = topPos + 222;
-            int row = (int) ((mouseY - rowStart) / 9.0D);
-            int first = orderListPage * 2;
-            int shown = Math.min(2, Math.max(0, orderLists.size() - first));
-            if (row == 0 && orderLists.size() > 2 && mouseX >= leftPos + 195
-                    && mouseX <= leftPos + 220 && mouseY >= rowStart && mouseY < rowStart + 9) {
-                int pages = (orderLists.size() + 1) / 2;
-                orderListPage = (orderListPage + 1) % pages;
-                return true;
-            }
-            if (row >= 0 && row < shown && mouseY >= rowStart && mouseY < rowStart + shown * 9
-                    && mouseX >= leftPos + 8 && mouseX <= leftPos + 218) {
-                OrderBookSyncPayload.Summary order = orderLists.get(first + row);
-                PlatformNetworkClient.planOrderList(menu.pos(), order.id());
-                orderNotice = Component.translatable("screen.scc.terminal.order_plan_sent", order.name());
-                return true;
-            }
-        }
-        if (button == 0 && craftJobsAvailable) {
-            int rowStart = topPos + 252;
-            int row = (int) ((mouseY - rowStart) / 9.0D);
-            if (row >= 0 && row < Math.min(3, craftJobs.size()) && mouseX >= leftPos + 8
-                    && mouseX <= leftPos + 218) {
-                CraftJobSyncPayload.Summary job = craftJobs.get(row);
-                if (job.canCancel()) {
-                    PlatformNetworkClient.cancelCraftJob(menu.pos(), job.id());
-                    jobNotice = Component.translatable("screen.scc.terminal.job_cancel_sent");
-                    return true;
-                }
-            }
-        }
-        return super.mouseClicked(mouseX, mouseY, button);
     }
 
-    @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xE51A1D24);
-        graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + 2, 0xFF4B9AD8);
-        graphics.fill(leftPos + 34, topPos + 107, leftPos + 206, topPos + 163, 0xFF101318);
-        graphics.fill(leftPos + 34, topPos + 165, leftPos + 206, topPos + 185, 0xFF101318);
-        graphics.fill(leftPos + 4, topPos + 45, leftPos + imageWidth - 4, topPos + 105, 0x66333C48);
+    private int overlayPerPage() {
+        return Math.max(1, (overlayBox()[3] - 42) / 10);
     }
 
-    @Override
-    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, title, titleLabelX, titleLabelY, 0xFFFFFFFF, false);
-        if (overview == null) {
-            graphics.drawString(font, Component.translatable("screen.scc.storage_overview.waiting"), 9, 48, 0xFFFFD27A, false);
-        } else if (!overview.available()) {
-            graphics.drawString(font, Component.translatable("screen.scc.storage_overview.not_storage"), 9, 48, 0xFFFF8B80, false);
-        } else {
-            graphics.drawString(font, Component.translatable("screen.scc.network.topology",
-                    overview.nodeCount(), overview.cableCount(), overview.storageCount(), overview.terminalCount()),
-                    9, 46, 0xFFFFFFFF, false);
-            graphics.drawString(font, Component.translatable("screen.scc.network.page",
-                    overview.pageIndex() + 1, overview.pageCount()), 9, 57, 0xFFB9C4D0, false);
-            if (overview.truncated()) {
-                graphics.drawString(font, Component.translatable("screen.scc.network.truncated"), 110, 57, 0xFFFFD27A, false);
-            }
-            int line = 0;
-            for (StorageOverviewPayload.ResourceSummary resource : overview.resources()) {
-                if (line >= 3) break;
-                String label = resource.id() + " x " + resource.amount() + " " + resource.unit();
-                if (label.length() > 35) label = label.substring(0, 32) + "...";
-                graphics.drawString(font, label, 9, 70 + line * 10, 0xFFE2E8EF, false);
-                line++;
-            }
-        }
-        if (notice != null) graphics.drawString(font, notice, 9, 92, 0xFF8FC7F2, false);
-        if (orderNotice != null) graphics.drawString(font, orderNotice, 9, 212, 0xFF8FC7F2, false);
-        if (orderBookAvailable) {
-            int first = orderListPage * 2;
-            int shown = Math.min(2, Math.max(0, orderLists.size() - first));
-            for (int i = 0; i < shown; i++) {
-                OrderBookSyncPayload.Summary summary = orderLists.get(first + i);
-                String label = "> " + summary.id() + " · " + summary.name() + " (" + summary.lineCount() + ")";
-                if (label.length() > 34) label = label.substring(0, 31) + "...";
-                graphics.drawString(font, label, 9, 222 + i * 9, 0xFF8FC7F2, false);
-            }
-            if (orderLists.size() > 2) {
-                int remaining = orderLists.size() - (first + shown);
-                String pageLabel = remaining > 0 ? "+" + remaining : "↻";
-                graphics.drawString(font, Component.literal(pageLabel), 205, 222, 0xFFB9C4D0, false);
-            }
-        }
-        if (jobNotice != null) graphics.drawString(font, jobNotice, 9, 242, 0xFF8FC7F2, false);
-        if (craftJobsAvailable) {
-            int shown = Math.min(3, craftJobs.size());
-            for (int i = 0; i < shown; i++) {
-                CraftJobSyncPayload.Summary job = craftJobs.get(i);
-                String label = "#" + job.id() + " " + job.display() + " x" + job.amount()
-                        + " · " + job.status() + " " + job.completedSteps() + "/" + job.stepCount();
-                if (job.canCancel()) label += " [x]";
-                if (label.length() > 34) label = label.substring(0, 31) + "...";
-                graphics.drawString(font, label, 9, 252 + i * 9, job.canCancel() ? 0xFFFFD27A : 0xFFB9C4D0, false);
-            }
-            if (craftJobs.size() > shown) {
-                graphics.drawString(font, Component.literal("+" + (craftJobs.size() - shown)), 205, 252, 0xFFB9C4D0, false);
-            }
-        }
-        graphics.drawString(font, Component.translatable("container.inventory"), inventoryLabelX, inventoryLabelY, 0xFFE2E8EF, false);
+    private int overlayLineAt(double mouseX, double mouseY) {
+        int[] box = overlayBox();
+        int x = box[0];
+        int y = box[1];
+        int width = box[2];
+        int perPage = overlayPerPage();
+        if (mouseX < x + 6 || mouseX >= x + width - 6) return -1;
+        int relative = (int) (mouseY - (y + 20));
+        if (relative < 0) return -1;
+        int line = relative / 10;
+        return line < perPage ? line : -1;
     }
+
+    private enum Overlay { NONE, ORDERS, JOBS }
 }

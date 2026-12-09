@@ -5,6 +5,7 @@ import de.scc.calculator.platform.registry.PlatformMenuHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -39,9 +40,18 @@ public final class SccWallTerminalBlock extends SccWallPanelBlock {
                                                Player player, BlockHitResult hit) {
         if (level.isClientSide) return InteractionResult.SUCCESS;
         if (!(player instanceof ServerPlayer serverPlayer)) return InteractionResult.PASS;
-        BlockEntity entity = level.getBlockEntity(pos);
-        if (!(entity instanceof SccTerminalBlockEntity terminal)) return InteractionResult.PASS;
-        PlatformMenuHelper.openBlockMenu(serverPlayer, terminal, pos);
+        // Hosted on a Cable Bus the world BlockEntity is the bus, not the
+        // terminal part, so resolve the part on the clicked face instead.
+        if (!(SccTerminalBlock.menuProviderAt(level, pos, hit == null ? null : hit.getDirection())
+                instanceof SccTerminalBlockEntity terminal)) {
+            return InteractionResult.PASS;
+        }
+        if (terminal.sccHost() != null) terminal.sccHost().setLastMenuSide(terminal.sccHostSide());
+        TerminalMenuOpenData data = new TerminalMenuOpenData(pos, level.dimension(), false, false,
+                SccTerminalLayouts.rowsOf(serverPlayer), SccTerminalLayouts.colsOf(serverPlayer));
+        PlatformMenuHelper.openExtendedMenu(serverPlayer,
+                new SimpleMenuProvider((id, inventory, user) ->
+                        new SccTerminalMenu(id, inventory, data), terminal.getDisplayName()), data);
         return InteractionResult.CONSUME;
     }
 }

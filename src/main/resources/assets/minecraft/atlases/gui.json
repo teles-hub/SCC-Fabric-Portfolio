@@ -1,8 +1,9 @@
 {
-  "sources": [
-    {
-      "type": "scc:block_designs",
-      "dir": "gui/sprites"
-    }
-  ]
+    "sources": [
+        {
+            "type": "directory",
+            "source": "gui/sprites",
+            "prefix": ""
+        }
+    ]
 }

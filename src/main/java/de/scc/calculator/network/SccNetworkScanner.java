@@ -29,22 +29,42 @@ public final class SccNetworkScanner {
             if (blockEntity instanceof SccRedstoneEmitterBlockEntity) {
                 return node(cell, SccNetworkTopology.Kind.DEVICE, blockEntity, "");
             }
-            if (blockEntity instanceof SccStorageConnectorBlockEntity) {
-                return node(cell, SccNetworkTopology.Kind.STORAGE, blockEntity, "");
+            if (blockEntity instanceof SccRequesterBlockEntity) {
+                return node(cell, SccNetworkTopology.Kind.DEVICE, blockEntity, "");
             }
+            // Specific endpoint categories must be classified before the
+            // generic SccNetworkBlockEntity fallback; every storage and
+            // terminal type extends that base class in production.
             if (blockEntity instanceof SccStorageBlockEntity) {
                 return node(cell, SccNetworkTopology.Kind.STORAGE, blockEntity, "");
             }
+            if (blockEntity instanceof SccStorageConnectorBlockEntity) {
+                return node(cell, SccNetworkTopology.Kind.STORAGE, blockEntity, "");
+            }
+            if (blockEntity instanceof StarQuarryBlockEntity) {
+                return new SccNetworkTopology.Node(cell, SccNetworkTopology.Kind.MACHINE,
+                        "scc:star_quarry", SccNetworkTopology.ALL_PORTS);
+            }
             if (blockEntity instanceof SccTerminalBlockEntity
-                    || blockEntity instanceof SccCraftingTerminalBlockEntity
                     || blockEntity instanceof SccWirelessTransmitterBlockEntity
                     || blockEntity instanceof SccWirelessReceiverBlockEntity) {
                 return node(cell, SccNetworkTopology.Kind.TERMINAL, blockEntity, "");
             }
+            // Any remaining SCC network block entity is a device endpoint
+            // (interface, matter link, toggle bus, security terminal,
+            // constructors, collectors, sockets, lifts, accelerators).
+            if (blockEntity instanceof SccNetworkBlockEntity) {
+                // Toggle buses stop conducting while powered, like a closed gate.
+                boolean conducts = !(blockEntity instanceof ToggleBusBlockEntity bus) || bus.conducts();
+                int mask = blockEntity instanceof NetworkNode networkNode
+                        ? networkNode.connectionMask() : SccNetworkTopology.ALL_PORTS;
+                return new SccNetworkTopology.Node(cell, SccNetworkTopology.Kind.DEVICE, "", mask, conducts);
+            }
             if (blockEntity != null) {
                 ResourceLocation alias = SccMachineAdapters.machineAlias(level, pos);
                 if (alias != null) return new SccNetworkTopology.Node(cell,
-                        SccNetworkTopology.Kind.MACHINE, alias.toString(), SccNetworkTopology.ALL_PORTS);
+                        SccNetworkTopology.Kind.MACHINE, alias.toString(),
+                        SccNetworkTopology.ALL_PORTS, false);
             }
             return null;
         }, MAX_NODES);
@@ -65,6 +85,7 @@ public final class SccNetworkScanner {
         if (level == null || pos == null || !level.hasChunkAt(pos)) return false;
         BlockEntity entity = level.getBlockEntity(pos);
         return (entity instanceof NetworkNode node && node.connectionMask() != 0)
+                || entity instanceof StarQuarryBlockEntity
                 || (entity != null && SccMachineAdapters.machineAlias(level, pos) != null);
     }
 

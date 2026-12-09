@@ -112,6 +112,9 @@ public final class FabricSccStorageBlock extends Block implements EntityBlock, S
             if (!player.getAbilities().instabuild) stack.shrink(1);
             return ItemInteractionResult.SUCCESS;
         }
+        // An empty hand belongs to the interface path: opening the storage window never
+        // applies an upgrade on its own.
+        if (stack.isEmpty()) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         return attemptUpgrade(state, level, pos, player);
     }
 
@@ -120,11 +123,13 @@ public final class FabricSccStorageBlock extends Block implements EntityBlock, S
                                                 Player player, BlockHitResult hit) {
         if (level.isClientSide) return InteractionResult.SUCCESS;
 
-        // Upgrade takes precedence only when it can actually run. Otherwise preserve
-        // the Storage Connector menu interaction introduced by the cabling integration.
-        ItemInteractionResult upgradeResult = attemptUpgrade(state, level, pos, player);
-        if (upgradeResult != ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
-            return upgradeResult.result();
+        // Sneak + right-click with an empty hand stays the deliberate upgrade gesture;
+        // a plain right-click only opens the interface.
+        if (player.isShiftKeyDown()) {
+            ItemInteractionResult upgradeResult = attemptUpgrade(state, level, pos, player);
+            if (upgradeResult != ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
+                return upgradeResult.result();
+            }
         }
         if (level.getBlockEntity(pos) instanceof SccStorageBlockEntity
                 && player instanceof ServerPlayer serverPlayer) {
@@ -150,6 +155,11 @@ public final class FabricSccStorageBlock extends Block implements EntityBlock, S
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
 
+        // One tier per press: the hold repeat is swallowed (SUCCESS) instead of
+        // walking the whole progression in one held click.
+        if (!level.isClientSide && !SccUpgradeGuard.beginUse(player)) {
+            return ItemInteractionResult.SUCCESS;
+        }
         if (level.isClientSide) {
             return ItemInteractionResult.sidedSuccess(true);
         }

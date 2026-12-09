@@ -186,13 +186,33 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
         };
     }
 
+    /**
+     * Conduits connect structurally, not by asking the neighbour whether its
+     * own arm is already open. Two freshly placed cables would otherwise each
+     * wait for the other and remain permanently isolated.
+     */
+    public static boolean isConduit(BlockState state) {
+        if (state == null) return false;
+        return state.getBlock() instanceof SccCableBlock
+                || (state.getBlock() instanceof SccCableBusBlock && state.getValue(SccCableBusBlock.CABLE));
+    }
+
     private static boolean isNetworkBlock(LevelAccessor level, BlockPos pos, Direction faceTowardCable) {
         if (!level.hasChunkAt(pos)) return false;
         BlockState state = level.getBlockState(pos);
-        if (state.getBlock() instanceof SccWirelessTransmitterBlock
-                || state.getBlock() instanceof SccWirelessReceiverBlock) return true;
+        if (isConduit(state)) return true;
         BlockEntity entity = level.getBlockEntity(pos);
+        // Directional endpoints such as wireless transmitters expose only the
+        // faces represented by their own state. Never connect merely because a
+        // compatible block is adjacent: ask the endpoint for its port.
         if (entity instanceof NetworkNode node) return node.canConnect(faceTowardCable);
+        if (entity == null && (state.getBlock() instanceof SccWirelessTransmitterBlock
+                || state.getBlock() instanceof SccWirelessReceiverBlock
+                || state.getBlock() instanceof StarQuarryBlock)) {
+            // A neighbour's BlockEntity is created after its block state. Keep
+            // the structural link until the endpoint's own updateShape runs.
+            return true;
+        }
         return level instanceof Level world && entity != null
                 && SccMachineAdapters.machineAlias(world, pos) != null;
     }

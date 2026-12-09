@@ -5,8 +5,12 @@ import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import de.scc.calculator.client.screen.StorageOverviewScreen;
+import de.scc.calculator.client.screen.SccNetworkTerminalScreen;
 import de.scc.calculator.network.payload.StorageOverviewPayload;
 import de.scc.calculator.network.payload.StorageOverviewRequestPayload;
+import de.scc.calculator.network.payload.TerminalLayoutPayload;
+import de.scc.calculator.network.payload.TerminalSnapshotPayload;
+import de.scc.calculator.network.payload.TerminalSnapshotRequestPayload;
 import de.scc.calculator.network.payload.NetworkDepositRequestPayload;
 import de.scc.calculator.network.payload.NetworkActionResultPayload;
 import de.scc.calculator.network.payload.NetworkWithdrawRequestPayload;
@@ -16,7 +20,12 @@ import de.scc.calculator.network.payload.OrderBookRequestPayload;
 import de.scc.calculator.network.payload.OrderBookSyncPayload;
 import de.scc.calculator.network.payload.CraftJobRequestPayload;
 import de.scc.calculator.network.payload.CraftJobSyncPayload;
+import de.scc.calculator.network.payload.CraftChoicesPayload;
 import de.scc.calculator.network.payload.CraftingGridTransferPayload;
+import de.scc.calculator.network.payload.UpgradeFxPayload;
+import de.scc.calculator.network.payload.UpgradePreviewPayload;
+import de.scc.calculator.network.payload.ControllerRemotePayload;
+import de.scc.calculator.network.SccCraftingTerminalMenu;
 import de.scc.calculator.calc.StackKey;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
@@ -37,6 +46,7 @@ public final class PlatformNetworkClient {
     private static Consumer<NetworkActionResultPayload> secondaryActionReceiver;
     private static Consumer<OrderBookSyncPayload> secondaryOrderBookReceiver;
     private static Consumer<CraftJobSyncPayload> secondaryCraftJobReceiver;
+    private static Consumer<CraftChoicesPayload> secondaryCraftChoicesReceiver;
 
     /** Allows container screens to receive the same server snapshot without coupling this transport to a screen class. */
     public static void registerSecondaryScreenReceivers(
@@ -54,11 +64,18 @@ public final class PlatformNetworkClient {
         secondaryCraftJobReceiver = receiver;
     }
 
+    public static void registerSecondaryCraftChoicesReceiver(Consumer<CraftChoicesPayload> receiver) {
+        secondaryCraftChoicesReceiver = receiver;
+    }
+
     public static synchronized void registerClientReceivers() {
         if (clientReceiversRegistered) return;
         handleS2C(StorageOverviewPayload.TYPE, (payload, context) -> {
             StorageOverviewScreen.accept(payload);
             if (secondaryOverviewReceiver != null) secondaryOverviewReceiver.accept(payload);
+        });
+        handleS2C(TerminalSnapshotPayload.TYPE, (payload, context) -> {
+            SccNetworkTerminalScreen.accept(payload);
         });
         handleS2C(NetworkActionResultPayload.TYPE, (payload, context) -> {
             StorageOverviewScreen.acceptActionResult(payload);
@@ -69,6 +86,25 @@ public final class PlatformNetworkClient {
         });
         handleS2C(CraftJobSyncPayload.TYPE, (payload, context) -> {
             if (secondaryCraftJobReceiver != null) secondaryCraftJobReceiver.accept(payload);
+        });
+        handleS2C(CraftChoicesPayload.TYPE, (payload, context) -> {
+            if (secondaryCraftChoicesReceiver != null) secondaryCraftChoicesReceiver.accept(payload);
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.player != null
+                    && minecraft.player.containerMenu instanceof SccCraftingTerminalMenu menu
+                    && menu.containerId == payload.containerId()) {
+                menu.setChoices(payload.results(), payload.selected());
+            }
+        });
+        handleS2C(UpgradeFxPayload.TYPE, (payload, context) -> {
+            de.scc.calculator.client.UpgradeFxClient.start(payload.pos(), payload.from(), payload.to());
+        });
+        handleS2C(UpgradePreviewPayload.TYPE, (payload, context) -> {
+            de.scc.calculator.client.screen.SccTerminalScreen.acceptUpgradePreview(payload);
+            de.scc.calculator.client.screen.CalculatorControllerScreen.receivePreview(payload);
+        });
+        handleS2C(ControllerRemotePayload.TYPE, (payload, context) -> {
+            de.scc.calculator.client.screen.CalculatorControllerScreen.receiveRemote(payload);
         });
         clientReceiversRegistered = true;
     }
@@ -84,7 +120,19 @@ public final class PlatformNetworkClient {
     }
 
     public static void withdrawItem(BlockPos pos, String variantKey, int pageIndex) {
-        sendToServer(new NetworkWithdrawRequestPayload(pos, variantKey, pageIndex));
+        withdrawItem(pos, variantKey, pageIndex, 1);
+    }
+
+    public static void withdrawItem(BlockPos pos, String variantKey, int pageIndex, int amount) {
+        sendToServer(new NetworkWithdrawRequestPayload(pos, variantKey, pageIndex, amount));
+    }
+
+    public static void requestTerminalSnapshot(BlockPos pos) {
+        sendToServer(new TerminalSnapshotRequestPayload(pos));
+    }
+
+    public static void sendTerminalLayout(BlockPos pos, int kind, int rows, int cols) {
+        sendToServer(new TerminalLayoutPayload(pos, kind, rows, cols));
     }
 
     public static void interactFluidContainer(BlockPos pos, int pageIndex) {
@@ -101,6 +149,15 @@ public final class PlatformNetworkClient {
 
     /** Saves the held stack as a new persisted terminal order list. */
     public static boolean saveHeldItemAsOrderList(BlockPos pos) {
+        return saveHeldItemAsOrderList(pos, false);
+    }
+
+    /** Saves the held stack as a top-up reserve that refills its own stock. */
+    public static boolean reserveHeldItem(BlockPos pos) {
+        return saveHeldItemAsOrderList(pos, true);
+    }
+
+    private static boolean saveHeldItemAsOrderList(BlockPos pos, boolean topUp) {
         Minecraft client = Minecraft.getInstance();
         if (client.player == null) return false;
         ItemStack held = client.player.getMainHandItem();
@@ -109,7 +166,7 @@ public final class PlatformNetworkClient {
         if (key == null) return false;
         String name = held.getHoverName().getString();
         if (name.length() > 32) name = name.substring(0, 32);
-        sendToServer(new OrderBookRequestPayload(pos, "put", "", name, false,
+        sendToServer(new OrderBookRequestPayload(pos, "put", "", name, topUp,
                 java.util.List.of(new OrderBookRequestPayload.Line(key.encode(), held.getCount()))));
         return true;
     }

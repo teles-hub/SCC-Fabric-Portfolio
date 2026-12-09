@@ -4,13 +4,21 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 
 import java.lang.ref.WeakReference;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /** Dimension-scoped short-lived cache. Topology mutations invalidate the full dimension. */
 public final class SccNetworkCache {
     private static final long CACHE_TICKS = 10L;
+    /**
+     * Upper bound per dimension. Each scan inserts one entry per network node,
+     * so without a cap a long session would keep every position ever scanned.
+     * Expired entries are purged first; fresh ones are evicted oldest-first.
+     */
+    private static final int MAX_ENTRIES_PER_LEVEL = 4096;
     private static final Map<Level, Map<BlockPos, Entry>> CACHE = new WeakHashMap<>();
     private static long hits;
     private static long misses;
@@ -25,6 +33,7 @@ public final class SccNetworkCache {
         SccNetworkView cached = entry == null ? null : entry.get();
         if (cached == null || level.getGameTime() - entry.createdAt > CACHE_TICKS) {
             if (entry != null) byOrigin.remove(pos);
+            if (byOrigin.isEmpty()) CACHE.remove(level);
             return null;
         }
         hits++;
@@ -38,10 +47,32 @@ public final class SccNetworkCache {
         misses++;
         SccNetworkView scanned = SccNetworkScanner.scan(level, pos);
         Map<BlockPos, Entry> byOrigin = CACHE.computeIfAbsent(level, ignored -> new HashMap<>());
+        purge(level, byOrigin);
         Entry entry = new Entry(level.getGameTime(), scanned);
         for (BlockPos node : scanned.nodes()) byOrigin.put(node.immutable(), entry);
         byOrigin.put(pos.immutable(), entry);
+        // One scan can be larger than the cap; trim again so the map stays bounded.
+        purge(level, byOrigin);
         return scanned;
+    }
+
+    /** Keeps one dimension's map bounded; callers already hold the class lock. */
+    private static void purge(Level level, Map<BlockPos, Entry> byOrigin) {
+        if (byOrigin.size() <= MAX_ENTRIES_PER_LEVEL) return;
+        long now = level.getGameTime();
+        byOrigin.entrySet().removeIf(cached -> {
+            Entry entry = cached.getValue();
+            return entry.get() == null || now - entry.createdAt > CACHE_TICKS;
+        });
+        if (byOrigin.size() <= MAX_ENTRIES_PER_LEVEL) return;
+        // Still above the cap (many fresh scans in one tick window): drop the
+        // oldest entries. A missing entry only costs one rescan.
+        List<BlockPos> oldest = byOrigin.entrySet().stream()
+                .sorted(Comparator.comparingLong(cached -> cached.getValue().createdAt))
+                .limit(byOrigin.size() - MAX_ENTRIES_PER_LEVEL)
+                .map(Map.Entry::getKey)
+                .toList();
+        for (BlockPos pos : oldest) byOrigin.remove(pos);
     }
 
     public static synchronized void invalidate(Level level) {

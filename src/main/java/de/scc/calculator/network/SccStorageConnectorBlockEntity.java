@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
 import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
+import net.fabricmc.fabric.api.transfer.v1.item.InventoryStorage;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
 import net.fabricmc.fabric.api.transfer.v1.storage.StorageView;
 import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
@@ -18,6 +19,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
@@ -97,10 +99,12 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
     @Override public boolean canConnect(Direction face) {
         if (face == null) return false;
         if (!isExternalConnector()) return true;
-        if (level == null || !level.hasChunkAt(worldPosition) || face == facing()) return false;
-        BlockState state = getBlockState();
-        return state.getBlock() instanceof SccStorageConnectorBlock
-                && state.getValue(SccStorageConnectorBlock.propertyFor(face));
+        // The connector exposes the network on every face except the one that
+        // touches the external storage. Do not read the rendered arm property
+        // here: that arm is derived from this very port, so requiring it makes
+        // the cable/connector handshake depend on update order and can leave
+        // both sides permanently disconnected.
+        return face != facing();
     }
 
     public BlockPos storagePos() {
@@ -136,6 +140,10 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
     public void setPlacedBy(@Nullable UUID owner) { placedBy = owner; setChangedAndSync(); }
 
     public Direction facing() {
+        // A hosted connector sits on one face of the Cable Bus and its front
+        // must point outward, toward the external storage. Older saved parts
+        // may still carry the opposite state, so prefer the host side.
+        if (sccHost() != null && sccHostSide() != null) return sccHostSide();
         BlockState state = getBlockState();
         return state.hasProperty(SccStorageConnectorBlock.FACING)
                 ? state.getValue(SccStorageConnectorBlock.FACING) : Direction.NORTH;
@@ -143,7 +151,15 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
 
     @Nullable protected Storage<ItemVariant> externalItems() {
         if (!isExternalConnector() || level == null || !level.hasChunkAt(storagePos())) return null;
-        return ItemStorage.SIDED.find(level, storagePos(), facing().getOpposite());
+        Direction side = facing().getOpposite();
+        Storage<ItemVariant> sided = ItemStorage.SIDED.find(level, storagePos(), side);
+        if (sided != null) return sided;
+        // Vanilla chests and simple mod inventories implement Container; expose them
+        // even when no sided provider was registered for that block entity.
+        if (level.getBlockEntity(storagePos()) instanceof Container container) {
+            return InventoryStorage.of(container, side);
+        }
+        return null;
     }
 
     @Nullable protected Storage<FluidVariant> externalFluids() {

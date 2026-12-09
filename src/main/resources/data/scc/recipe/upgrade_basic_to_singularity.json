@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "scc:upgrade_basic_to_red_dwarf"
+    },
+    {
+      "item": "scc:upgrade_red_dwarf_to_yellow_star"
+    },
+    {
+      "item": "scc:upgrade_yellow_star_to_blue_giant"
+    },
+    {
+      "item": "scc:upgrade_blue_giant_to_neutron_star"
+    },
+    {
+      "item": "scc:upgrade_neutron_star_to_singularity"
+    }
+  ],
+  "result": {
+    "id": "scc:upgrade_basic_to_singularity",
+    "count": 1
+  }
+}

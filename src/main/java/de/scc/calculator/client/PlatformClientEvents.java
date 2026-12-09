@@ -34,6 +34,7 @@ public final class PlatformClientEvents {
     public static void registerClientEvents() {
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> SccConfig.save());
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            de.scc.calculator.client.UpgradeFxClient.tick();
             AnalysisManager.get().tick(SccConfig.get().analysisMillisPerTick);
             if (client.player == null || client.level == null) return;
             if (SccClientRegistry.OPEN_STORAGE_PANEL_KEY != null

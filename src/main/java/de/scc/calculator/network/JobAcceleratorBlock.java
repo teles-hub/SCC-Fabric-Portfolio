@@ -1,0 +1,138 @@
+package de.scc.calculator.network;
+
+import com.mojang.serialization.MapCodec;
+import de.scc.calculator.registry.SccBlockEntities;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Fabric port of the Job Accelerator: each accelerator in a network adds 25 %
+ * job speed (capped at eight). The block lights up while a connected terminal
+ * has active craft jobs.
+ */
+public final class JobAcceleratorBlock extends Block implements EntityBlock, SimpleWaterloggedBlock, SccFacadeFaces {
+    public static final MapCodec<JobAcceleratorBlock> CODEC = simpleCodec(JobAcceleratorBlock::new);
+    public static final BooleanProperty ACTIVE = BooleanProperty.create("active");
+    public static final BooleanProperty NORTH = SccCableBlock.NORTH;
+    public static final BooleanProperty EAST = SccCableBlock.EAST;
+    public static final BooleanProperty SOUTH = SccCableBlock.SOUTH;
+    public static final BooleanProperty WEST = SccCableBlock.WEST;
+    public static final BooleanProperty UP = SccCableBlock.UP;
+    public static final BooleanProperty DOWN = SccCableBlock.DOWN;
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+    public static final BooleanProperty COVERED = SccFacadeShell.COVERED;
+    private static final Direction[] DIRECTIONS = Direction.values();
+    private static final VoxelShape BODY = Block.box(3, 3, 3, 13, 13, 13);
+
+    public JobAcceleratorBlock(BlockBehaviour.Properties properties) {
+        super(properties);
+        registerDefaultState(defaultBlockState().setValue(ACTIVE, false).setValue(WATERLOGGED, false)
+                .setValue(NORTH, false).setValue(EAST, false).setValue(SOUTH, false)
+                .setValue(WEST, false).setValue(UP, false).setValue(DOWN, false)
+                .setValue(COVERED, false));
+    }
+
+    public static BlockBehaviour.Properties deviceProperties() {
+        return BlockBehaviour.Properties.of().strength(0.6F, 1.5F).sound(SoundType.METAL).noOcclusion();
+    }
+
+    @Override protected MapCodec<? extends Block> codec() { return CODEC; }
+
+    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(ACTIVE, NORTH, EAST, SOUTH, WEST, UP, DOWN, WATERLOGGED, COVERED);
+    }
+
+    @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
+        BlockState state = defaultBlockState().setValue(WATERLOGGED,
+                context.getLevel().getFluidState(context.getClickedPos()).getType() == Fluids.WATER);
+        for (Direction direction : DIRECTIONS) {
+            state = state.setValue(propertyFor(direction), SccCableBusBlock.hasNetworkPort(
+                    context.getLevel(), context.getClickedPos().relative(direction), direction.getOpposite()));
+        }
+        return state;
+    }
+
+    @Override protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor,
+                                                 LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (state.getValue(WATERLOGGED)) level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
+        boolean linked = SccCableBusBlock.hasNetworkPort(level, neighborPos, direction.getOpposite());
+        BlockState updated = state.setValue(propertyFor(direction), linked);
+        if (level instanceof Level world) SccNetworkCache.invalidate(world);
+        return super.updateShape(updated, direction, neighbor, level, pos, neighborPos);
+    }
+
+    @Override public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean moved) {
+        super.onPlace(state, level, pos, oldState, moved);
+        SccNetworkCache.invalidate(level);
+    }
+
+    @Override public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
+        if (!state.is(newState.getBlock())) SccNetworkCache.invalidate(level);
+        super.onRemove(state, level, pos, newState, moved);
+    }
+
+    @Override public FluidState getFluidState(BlockState state) {
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
+    }
+
+    @Override public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return SccFacadeShell.shape(state, BODY);
+    }
+
+    @Nullable @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new JobAcceleratorBlockEntity(pos, state);
+    }
+
+    @Nullable @Override public <T extends BlockEntity> BlockEntityTicker<T> getTicker(
+            Level level, BlockState state, BlockEntityType<T> type) {
+        if (level.isClientSide || type != SccBlockEntities.SCC_JOB_ACCELERATOR.get()) return null;
+        return (tickLevel, tickPos, tickState, entity) -> {
+            if (entity instanceof JobAcceleratorBlockEntity accelerator) {
+                JobAcceleratorBlockEntity.serverTick(tickLevel, tickPos, tickState, accelerator);
+            }
+        };
+    }
+
+    @Override protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        List<ItemStack> drops = new ArrayList<>(super.getDrops(state, params));
+        SccFacadeShell.addDrops(drops, params);
+        return drops;
+    }
+
+    public static BooleanProperty propertyFor(Direction direction) {
+        return switch (direction) {
+            case NORTH -> NORTH;
+            case EAST -> EAST;
+            case SOUTH -> SOUTH;
+            case WEST -> WEST;
+            case UP -> UP;
+            case DOWN -> DOWN;
+        };
+    }
+}

@@ -1,9 +1,20 @@
 package de.scc.calculator;
 
+import de.scc.calculator.compat.vanilla.SccVanillaFurnaceAdapter;
+import de.scc.calculator.network.AutomationIntegration;
+import de.scc.calculator.network.NetworkExtrasIntegration;
+import de.scc.calculator.network.ProcessingCalculatorIntegration;
+import de.scc.calculator.network.ProcessingCalculatorRegistry;
+import de.scc.calculator.network.BreakingCalculatorRegistry;
+import de.scc.calculator.network.ControllerRegistry;
+import de.scc.calculator.network.ChiselCalculatorRegistry;
+import de.scc.calculator.network.BlockDesigns;
+import de.scc.calculator.network.MonitorBlocks;
 import de.scc.calculator.platform.PlatformEvents;
 import de.scc.calculator.platform.PlatformNetwork;
 import de.scc.calculator.platform.PlatformUtils;
 import de.scc.calculator.platform.SccMachineAdapters;
+import de.scc.calculator.network.SccCalculationCrafterIntegration;
 import de.scc.calculator.network.SccStorageLimits;
 import de.scc.calculator.network.SccCraftingTerminalNetwork;
 import de.scc.calculator.network.StorageTier;
@@ -33,11 +44,26 @@ public class SuperCoolCalculator implements ModInitializer {
         StorageTier.reloadLimits();
 
         // 1. Registros (inclui exposicao de Storage/Energy nas BlockEntities)
+        // A familia de calculadoras registra blocos/itens proprios antes da
+        // validacao do nucleo para que o invariante de itens cubra o total real.
+        ProcessingCalculatorRegistry.init();
+        BreakingCalculatorRegistry.init();
+        ControllerRegistry.init();
+        ChiselCalculatorRegistry.init();
         SccRegistry.registerAll();
+        BlockDesigns.init();
+        MonitorBlocks.init();
         SccRecipes.init();
 
         // 2. Pontes opcionais de inventário (Cobblemon e futuras integrações)
         SccMachineAdapters.registerBuiltIns();
+        SccCalculationCrafterIntegration.register();
+        SccVanillaFurnaceAdapter.register();
+
+        // 2b. Processadores das calculadoras e capacidades das maquinas extras.
+        ProcessingCalculatorIntegration.register();
+        NetworkExtrasIntegration.register();
+        AutomationIntegration.register();
 
         // 3. Rede: tipos de payload ANTES dos receptores
         PlatformNetwork.registerPayloads();

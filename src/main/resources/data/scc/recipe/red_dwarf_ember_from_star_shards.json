@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "scc:star_shard"
+    },
+    {
+      "item": "scc:star_shard"
+    },
+    {
+      "item": "scc:star_shard"
+    },
+    {
+      "item": "scc:star_shard"
+    },
+    {
+      "item": "scc:star_shard"
+    },
+    {
+      "item": "scc:star_shard"
+    },
+    {
+      "item": "scc:star_shard"
+    },
+    {
+      "item": "scc:star_shard"
+    },
+    {
+      "item": "scc:star_shard"
+    }
+  ],
+  "result": {
+    "id": "scc:red_dwarf_ember",
+    "count": 1
+  }
+}

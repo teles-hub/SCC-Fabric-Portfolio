@@ -16,6 +16,7 @@ public final class StorageOverviewScreen extends Screen {
     private static final int PANEL_HEIGHT = 236;
 
     private final BlockPos pos;
+    private final Screen parent;
     private StorageOverviewPayload data;
     private String error;
     private int refreshTicks;
@@ -25,12 +26,28 @@ public final class StorageOverviewScreen extends Screen {
     private Component notice;
 
     public StorageOverviewScreen(BlockPos pos) {
+        this(pos, Minecraft.getInstance().screen);
+    }
+
+    public StorageOverviewScreen(BlockPos pos, Screen parent) {
         super(Component.translatable("screen.scc.storage_overview"));
         this.pos = pos.immutable();
+        this.parent = parent;
     }
 
     public static void open(BlockPos pos) {
-        Minecraft.getInstance().setScreen(new StorageOverviewScreen(pos));
+        Minecraft client = Minecraft.getInstance();
+        client.setScreen(new StorageOverviewScreen(pos, client.screen));
+    }
+
+    /** Returns to the terminal (or other screen) this overview was opened from. */
+    @Override
+    public void onClose() {
+        if (parent != null && Minecraft.getInstance().player != null) {
+            Minecraft.getInstance().setScreen(parent);
+        } else {
+            super.onClose();
+        }
     }
 
     public static void accept(StorageOverviewPayload payload) {
@@ -156,13 +173,13 @@ public final class StorageOverviewScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
+        super.render(graphics, mouseX, mouseY, partialTick);
         int left = (width - PANEL_WIDTH) / 2;
         int top = (height - PANEL_HEIGHT) / 2;
-        graphics.fill(left, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, 0xE51A1D24);
-        graphics.fill(left, top, left + PANEL_WIDTH, top + 2, 0xFF4B9AD8);
+        SccUiTheme.panel(graphics, left, top, PANEL_WIDTH, PANEL_HEIGHT);
+        SccUiTheme.header(graphics, left + 1, top + 1, PANEL_WIDTH - 2, 14);
 
-        graphics.drawCenteredString(font, title, width / 2, top + 12, 0xFFFFFFFF);
+        graphics.drawCenteredString(font, title, width / 2, top + 4, 0xFFFFFFFF);
         graphics.drawString(font, Component.translatable("screen.scc.storage_overview.position",
                 pos.getX(), pos.getY(), pos.getZ()), left + 12, top + 32, 0xFFB9C4D0);
 
@@ -201,7 +218,7 @@ public final class StorageOverviewScreen extends Screen {
                 int line = 0;
                 int itemIndex = 0;
                 for (var resource : data.resources()) {
-                    if (line >= 8) break;
+                    if (line >= 7) break;
                     boolean item = "items".equals(resource.unit());
                     String prefix = item ? ((itemIndex == selectedItemIndex ? ">" : " ") + (itemIndex + 1) + ". ") : "   ";
                     graphics.drawString(font, Component.literal(prefix + resource.id() + "  × " + resource.amount() + " " + resource.unit()),
@@ -209,9 +226,9 @@ public final class StorageOverviewScreen extends Screen {
                     if (item) itemIndex++;
                     line++;
                 }
-                if (data.resources().size() > 8) {
+                if (data.resources().size() > 7) {
                     graphics.drawString(font, Component.translatable("screen.scc.storage_overview.more_items",
-                            data.resources().size() - 8), left + 16, top + 190, 0xFF8FA2B4);
+                            data.resources().size() - 7), left + 16, top + 190, 0xFF8FA2B4);
                 }
             }
         }
@@ -220,6 +237,5 @@ public final class StorageOverviewScreen extends Screen {
         }
         graphics.drawCenteredString(font, Component.translatable("screen.scc.storage_overview.controls"),
                 width / 2, top + PANEL_HEIGHT - 14, 0xFF8FA2B4);
-        super.render(graphics, mouseX, mouseY, partialTick);
     }
 }

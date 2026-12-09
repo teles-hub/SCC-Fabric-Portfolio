@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "scc:item/stellar_bow_base_pulling_0",
+    "layer1": "scc:item/design/stellar_bow_base_pulling_0"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "scc:upgrade_basic_to_red_dwarf"
+    },
+    {
+      "item": "scc:upgrade_red_dwarf_to_yellow_star"
+    }
+  ],
+  "result": {
+    "id": "scc:upgrade_basic_to_yellow_star",
+    "count": 1
+  }
+}

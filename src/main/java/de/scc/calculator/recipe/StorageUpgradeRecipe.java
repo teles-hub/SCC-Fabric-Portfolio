@@ -36,7 +36,10 @@ public final class StorageUpgradeRecipe implements CraftingRecipe {
             if (ingredient.isEmpty() || !(ingredient.getItem() instanceof BlockItem blockItem)
                     || !(blockItem.getBlock() instanceof SccStorageBlock)) continue;
             CustomData blockEntityData = ingredient.get(DataComponents.BLOCK_ENTITY_DATA);
-            if (blockEntityData != null) result.set(DataComponents.BLOCK_ENTITY_DATA, blockEntityData);
+            // The original only carries a non-empty payload over to the upgraded block.
+            if (blockEntityData != null && !blockEntityData.copyTag().isEmpty()) {
+                result.set(DataComponents.BLOCK_ENTITY_DATA, blockEntityData);
+            }
             break;
         }
         return result;

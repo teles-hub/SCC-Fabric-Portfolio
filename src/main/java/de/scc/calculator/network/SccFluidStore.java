@@ -231,14 +231,16 @@ public final class SccFluidStore implements SccFluidHandler {
         if (root == null) return;
         ListTag savedTanks = root.getList("tanks", Tag.TAG_COMPOUND);
         var ops = registries.createSerializationContext(NbtOps.INSTANCE);
-        for (int i = 0; i < savedTanks.size(); i++) {
+        for (int i = 0; i < savedTanks.size() && content.size() < maxTanks(); i++) {
             CompoundTag entry = savedTanks.getCompound(i);
             Tag encodedVariant = entry.get("variant");
             if (encodedVariant == null) continue;
             FluidVariant variant = FluidVariant.CODEC.parse(ops, encodedVariant).result().orElse(FluidVariant.blank());
             int amount = entry.getInt("amount");
             if (variant.isBlank() || amount <= 0) continue;
-            content.add(SccFluidStack.fromVariant(variant, (long) amount * SccFluidStack.DROPLETS_PER_MB));
+            // Old or damaged saves must not restore more tanks than the tier allows.
+            content.add(SccFluidStack.fromVariant(variant,
+                    Math.min((long) amount, (long) capacity()) * SccFluidStack.DROPLETS_PER_MB));
         }
     }
 }

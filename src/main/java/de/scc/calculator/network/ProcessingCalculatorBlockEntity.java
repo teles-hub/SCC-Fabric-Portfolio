@@ -1,0 +1,445 @@
+package de.scc.calculator.network;
+
+import de.scc.calculator.calc.StackKey;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Shared Processing Calculator state for all six SCC tiers.
+ *
+ * <p>This base owns the persisted configuration and job bookkeeping of the
+ * original device: machine identity, auto pull/drain, batch multiplier,
+ * priority, modules, lock mode, the bounded step filter and fuel settings.
+ * Live machine and network access lives in
+ * {@link ProcessingCalculatorMachineBlockEntity}, so the persisted contract can
+ * be reasoned about without a loaded world.</p>
+ */
+public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEntity
+        implements ModuleSlots.Host {
+    public enum LockMode {
+        OFF("off"), RESULT("result"), EMPTY("empty"), REDSTONE("redstone");
+        private final String id;
+        LockMode(String id) { this.id = id; }
+        public String id() { return id; }
+        public LockMode next() { return values()[(ordinal() + 1) % values().length]; }
+        public static LockMode of(String value) {
+            for (LockMode mode : values()) if (mode.id.equals(value)) return mode;
+            return OFF;
+        }
+    }
+
+    public static final int MAX_BATCH = 4096;
+    public static final int PRIORITY_MAX = 64;
+    public static final int MODULE_ROUTING = 1;
+    public static final int MODULE_SUPPLY = 2;
+    public static final int MODULE_PATTERN = 4;
+    public static final int MODULE_ALL = 7;
+    public static final int FILTER_TICKS = 2400;
+    private static final int LOCK_TIMEOUT = 1200;
+    private static final int LOCK_TIMEOUT_MAX = 12000;
+
+    protected String machineId = "";
+    protected String category = "";
+    protected boolean hasInventory;
+    protected boolean autoPull = true;
+    protected boolean autoDrain;
+    protected boolean reverseInsert;
+    protected int batchMultiplier = 1;
+    protected int priority;
+    protected int modules;
+    protected int pendingModules;
+    protected int orderTimeout;
+    protected LockMode lockMode = LockMode.OFF;
+    protected boolean lockUntilResult;
+    protected boolean awaitingResult;
+    protected int awaitTicks;
+    protected long expectedUnits;
+    protected long gotUnits;
+    protected String expectedOutput = "";
+    protected String jobInputs = "";
+    protected String jobConsumed = "";
+    protected int jobFilterTicks;
+    protected String stepRecipe = "";
+    protected String fuelItem = "";
+    protected int fuelKeep = 8;
+    protected int cooldown;
+    protected int detectCooldown;
+    protected int fuelCooldown;
+    protected int moduleTicks;
+    protected transient boolean powered = true;
+
+    public boolean powered() { return powered; }
+
+    public ProcessingCalculatorBlockEntity(BlockPos pos, BlockState state) {
+        this(ProcessingCalculatorRegistry.PROCESSING_BE.get(), pos, state);
+    }
+
+    protected ProcessingCalculatorBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
+        super(type, pos, state);
+    }
+
+    public SccTier tierFromBlock() {
+        return getBlockState().getBlock() instanceof ProcessingCalculatorBlock calculator
+                ? calculator.tier() : SccTier.BASIC;
+    }
+
+    public Direction facing() {
+        BlockState state = getBlockState();
+        return state.hasProperty(ProcessingCalculatorBlock.FACING)
+                ? state.getValue(ProcessingCalculatorBlock.FACING) : Direction.NORTH;
+    }
+
+    public BlockPos machinePos() {
+        return worldPosition.relative(facing());
+    }
+
+    @Override public boolean canConnect(Direction face) {
+        return face != null && face != facing();
+    }
+
+    public String machineId() { return machineId; }
+    public String category() { return category; }
+    public boolean hasInventory() { return hasInventory; }
+    public boolean hasMachine() { return !machineId.isEmpty() && !"minecraft:air".equals(machineId); }
+    public String machineName() { return machineId.isEmpty() ? "nothing" : machineId; }
+
+    public boolean autoPull() { return autoPull; }
+    public boolean autoDrain() { return autoDrain; }
+    public boolean reverseInsert() { return reverseInsert; }
+    public int priority() { return priority; }
+    public int modules() { return modules; }
+    public int pendingModules() { return pendingModules; }
+    public int orderTimeout() { return orderTimeout; }
+    public LockMode lockMode() { return lockMode; }
+
+    public boolean hasModule(int bit) { return (modules & bit) != 0; }
+    public boolean routingModule() { return hasModule(MODULE_ROUTING); }
+    public boolean supplyModule() { return hasModule(MODULE_SUPPLY); }
+    public boolean patternModule() { return hasModule(MODULE_PATTERN); }
+    public boolean takesModules() { return true; }
+
+    // ---- ModuleSlots.Host: the three processor modules are virtual slots ----
+
+    @Override public @Nullable SccNetworkView network() {
+        return level == null ? null : SccNetworkCache.view(level, worldPosition);
+    }
+
+    @Override public List<Item> moduleCandidates(int slot) {
+        Item item = ProcessorModules.item(ProcessorModules.bitOf(slot));
+        return item == null ? List.of() : List.of(item);
+    }
+
+    @Override public boolean moduleEmpty(int slot) {
+        int bit = ProcessorModules.bitOf(slot);
+        return bit != 0 && !hasModule(bit);
+    }
+
+    @Override public boolean moduleInsert(int slot, ItemStack stack, boolean simulate) {
+        int bit = ProcessorModules.bitOf(slot);
+        if (bit == 0 || ProcessorModules.bitOfItem(stack) != bit || hasModule(bit)) return false;
+        if (!simulate) {
+            setModules(modules | bit);
+            if ((pendingModules & bit) != 0) setPendingModules(pendingModules & ~bit);
+        }
+        return true;
+    }
+
+    @Override public ItemStack moduleRemove(int slot) {
+        int bit = ProcessorModules.bitOf(slot);
+        if (bit == 0 || !hasModule(bit)) return ItemStack.EMPTY;
+        ItemStack removed = ProcessorModules.stack(bit);
+        setModules(modules & ~bit);
+        return removed;
+    }
+
+    @Override public ItemStack moduleCopy(int slot) {
+        int bit = ProcessorModules.bitOf(slot);
+        return bit != 0 && hasModule(bit) ? ProcessorModules.stack(bit) : ItemStack.EMPTY;
+    }
+
+    public void setAutoPull(boolean value) {
+        if (autoPull == value) return;
+        autoPull = value;
+        sync();
+    }
+
+    public void setAutoDrain(boolean value) {
+        if (autoDrain == value) return;
+        autoDrain = value;
+        sync();
+    }
+
+    public void setReverseInsert(boolean value) {
+        if (reverseInsert == value) return;
+        reverseInsert = value;
+        sync();
+    }
+
+    public void setBatchMultiplier(int value) {
+        int bounded = Math.max(1, Math.min(MAX_BATCH, value));
+        if (batchMultiplier == bounded) return;
+        batchMultiplier = bounded;
+        sync();
+    }
+
+    public int batchMultiplier() {
+        return Math.max(1, Math.min(MAX_BATCH, batchMultiplier));
+    }
+
+    public void setPriority(int value) {
+        int bounded = Math.max(-PRIORITY_MAX, Math.min(PRIORITY_MAX, value));
+        if (priority == bounded) return;
+        priority = bounded;
+        sync();
+    }
+
+    public void setOrderTimeout(int value) {
+        orderTimeout = Math.max(0, Math.min(7200, value));
+        sync();
+    }
+
+    public void setModules(int value) {
+        int bounded = value & MODULE_ALL;
+        if (modules == bounded) return;
+        modules = bounded;
+        pendingModules &= ~bounded;
+        sync();
+    }
+
+    public void setPendingModules(int value) {
+        int bounded = value & MODULE_ALL & ~modules;
+        if (pendingModules == bounded) return;
+        pendingModules = bounded;
+        sync();
+    }
+
+    public void setLockMode(@Nullable LockMode mode) {
+        lockMode = mode == null ? LockMode.OFF : mode;
+        lockUntilResult = lockMode == LockMode.RESULT || lockMode == LockMode.EMPTY;
+        if (lockMode == LockMode.OFF) {
+            awaitingResult = false;
+            awaitTicks = 0;
+        }
+        sync();
+    }
+
+    public void cycleLockMode() {
+        setLockMode(lockMode.next());
+    }
+
+    public void setFuelItem(@Nullable StackKey key) {
+        fuelItem = key == null ? "" : key.encode();
+        sync();
+    }
+
+    public void setFuelKeep(int value) {
+        fuelKeep = Math.max(1, Math.min(64, value));
+        sync();
+    }
+
+    public static int nextMultiplier(int current) {
+        int value = Math.max(1, Math.min(MAX_BATCH, current));
+        return value >= MAX_BATCH ? 1 : value * 2;
+    }
+
+    public boolean lockedNow() {
+        return switch (lockMode) {
+            case REDSTONE -> level != null && level.hasNeighborSignal(worldPosition);
+            case EMPTY -> awaitingResult && stillWorking();
+            case RESULT -> awaitingResult;
+            case OFF -> false;
+        };
+    }
+
+    public boolean locksBatches() {
+        return lockMode == LockMode.RESULT || lockMode == LockMode.EMPTY;
+    }
+
+    public int lockTimeout() {
+        int base = Math.min(LOCK_TIMEOUT_MAX, LOCK_TIMEOUT * Math.max(1, batchMultiplier()));
+        if (orderTimeout <= 0) return base;
+        return Math.max(base, Math.min(LOCK_TIMEOUT_MAX, orderTimeout * 20));
+    }
+
+    public int redstonePower() {
+        return awaitingResult || lockedNow() ? 15 : 0;
+    }
+
+    public Set<StackKey> lastJobInputs() {
+        return decodeKeys(jobInputs);
+    }
+
+    public @Nullable StackKey expectedOutputKey() {
+        return expectedOutput.isEmpty() ? null : StackKey.decode(expectedOutput);
+    }
+
+    public long expectedUnits() { return expectedUnits; }
+    public long gotUnits() { return gotUnits; }
+
+    public int progressPercent() {
+        if (expectedUnits <= 0L) return 0;
+        return (int) Math.max(0L, Math.min(100L, gotUnits * 100L / expectedUnits));
+    }
+
+    public void noteStepRecipe(@Nullable String recipeId, @Nullable net.minecraft.resources.ResourceLocation typeId) {
+        if (level == null || level.isClientSide) return;
+        if (recipeId != null && !recipeId.isEmpty()) stepRecipe = recipeId;
+        jobFilterTicks = FILTER_TICKS;
+        setChanged();
+    }
+
+    public void beginJob(Set<StackKey> inputs, Set<StackKey> consumed,
+                         @Nullable StackKey output, long units) {
+        jobInputs = encodeKeys(inputs);
+        jobConsumed = encodeKeys(consumed);
+        expectedOutput = output == null ? "" : output.encode();
+        expectedUnits = Math.max(0L, units);
+        gotUnits = 0L;
+        jobFilterTicks = FILTER_TICKS;
+        if (lockUntilResult) {
+            awaitingResult = true;
+            awaitTicks = 0;
+        }
+        sync();
+    }
+
+    public void countTowardsExpected(@Nullable StackKey key, int amount) {
+        if (key == null || amount <= 0 || expectedOutput.isEmpty()) return;
+        if (key.encode().equals(expectedOutput)) gotUnits += amount;
+    }
+
+    public void releaseLock() {
+        awaitingResult = false;
+        awaitTicks = 0;
+        expectedUnits = 0L;
+        gotUnits = 0L;
+        sync();
+    }
+
+    /** True while the machine still holds ingredients of the active step. */
+    public abstract boolean stillWorking();
+
+    protected static String encodeKeys(Set<StackKey> keys) {
+        if (keys == null || keys.isEmpty()) return "";
+        StringBuilder encoded = new StringBuilder(64);
+        for (StackKey key : keys) {
+            if (encoded.length() > 0) encoded.append('\n');
+            encoded.append(key.encode());
+        }
+        return encoded.toString();
+    }
+
+    protected static Set<StackKey> decodeKeys(String encoded) {
+        if (encoded == null || encoded.isBlank()) return Set.of();
+        LinkedHashSet<StackKey> keys = new LinkedHashSet<>();
+        for (String part : encoded.split("\n")) {
+            StackKey key = StackKey.decode(part.trim());
+            if (key != null) keys.add(key);
+        }
+        return keys;
+    }
+
+    @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
+        if (!machineId.isEmpty()) tag.putString("machine", machineId);
+        if (!category.isEmpty()) tag.putString("category", category);
+        tag.putBoolean("hasInv", hasInventory);
+        tag.putBoolean("autoPull", autoPull);
+        if (autoDrain) tag.putBoolean("autoDrain", true);
+        if (reverseInsert) tag.putBoolean("reverseInsert", true);
+        tag.putInt("priority", priority);
+        tag.putInt("batch", batchMultiplier);
+        tag.putInt("modules", modules);
+        if (pendingModules != 0) tag.putInt("modPending", pendingModules);
+        if (orderTimeout != 0) tag.putInt("orderTimeout", orderTimeout);
+        tag.putBoolean("lock", lockUntilResult);
+        if (lockMode != LockMode.OFF) tag.putString("lockmode", lockMode.id());
+        tag.putBoolean("await", awaitingResult);
+        if (!expectedOutput.isEmpty()) tag.putString("jobout", expectedOutput);
+        tag.putString("jobin", jobInputs);
+        tag.putString("jobuse", jobConsumed);
+        tag.putInt("jobfilter", jobFilterTicks);
+        tag.putString("step", stepRecipe);
+        tag.putString("fuel", fuelItem);
+        tag.putInt("fuelKeep", fuelKeep);
+    }
+
+    @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.loadAdditional(tag, registries);
+        machineId = tag.getString("machine");
+        category = tag.getString("category");
+        hasInventory = tag.getBoolean("hasInv");
+        autoPull = !tag.contains("autoPull") || tag.getBoolean("autoPull");
+        autoDrain = tag.getBoolean("autoDrain");
+        reverseInsert = tag.getBoolean("reverseInsert");
+        priority = Math.max(-PRIORITY_MAX, Math.min(PRIORITY_MAX, tag.getInt("priority")));
+        batchMultiplier = Math.max(1, Math.min(MAX_BATCH, tag.contains("batch") ? tag.getInt("batch") : 1));
+        modules = tag.getInt("modules") & MODULE_ALL;
+        pendingModules = tag.getInt("modPending") & MODULE_ALL & ~modules;
+        orderTimeout = Math.max(0, Math.min(7200, tag.getInt("orderTimeout")));
+        lockUntilResult = tag.getBoolean("lock");
+        lockMode = tag.contains("lockmode") ? LockMode.of(tag.getString("lockmode"))
+                : (lockUntilResult ? LockMode.RESULT : LockMode.OFF);
+        lockUntilResult = lockMode == LockMode.RESULT || lockMode == LockMode.EMPTY;
+        awaitingResult = tag.getBoolean("await");
+        awaitTicks = 0;
+        expectedOutput = tag.getString("jobout");
+        jobInputs = tag.getString("jobin");
+        jobConsumed = tag.getString("jobuse");
+        jobFilterTicks = Math.max(0, Math.min(FILTER_TICKS, tag.getInt("jobfilter")));
+        stepRecipe = tag.getString("step");
+        fuelItem = tag.getString("fuel");
+        fuelKeep = Math.max(1, Math.min(64, tag.contains("fuelKeep") ? tag.getInt("fuelKeep") : 8));
+        cooldown = 0;
+        detectCooldown = 0;
+        fuelCooldown = 0;
+        moduleTicks = 0;
+    }
+
+    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveWithoutMetadata(registries);
+    }
+
+    @Nullable @Override public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    /**
+     * Resolves the calculator at a position, including parts hosted inside a
+     * Cable Bus (the bus is the block entity the world returns).
+     */
+    public static @Nullable ProcessingCalculatorBlockEntity findAt(Level level, BlockPos pos) {
+        return findAt(level, pos, null);
+    }
+
+    public static @Nullable ProcessingCalculatorBlockEntity findAt(Level level, BlockPos pos,
+                                                                    @Nullable Direction preferredSide) {
+        if (level == null || pos == null || !level.hasChunkAt(pos)) return null;
+        BlockEntity entity = level.getBlockEntity(pos);
+        if (entity instanceof ProcessingCalculatorBlockEntity calculator) return calculator;
+        if (entity instanceof SccCableBusBlockEntity bus) {
+            Direction side = preferredSide != null ? preferredSide : bus.lastMenuSide();
+            if (side != null && bus.part(side) instanceof ProcessingCalculatorBlockEntity calculator) {
+                return calculator;
+            }
+            for (BlockEntity part : bus.parts()) {
+                if (part instanceof ProcessingCalculatorBlockEntity calculator) return calculator;
+            }
+        }
+        return null;
+    }
+}

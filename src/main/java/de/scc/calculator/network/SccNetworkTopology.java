@@ -26,10 +26,14 @@ public final class SccNetworkTopology {
      * connectionMask bits follow Minecraft Direction.get3DDataValue():
      * DOWN=0, UP=1, NORTH=2, SOUTH=3, WEST=4, EAST=5.
      */
-    public record Node(Cell position, Kind kind, String machineAlias, int connectionMask) {
-        public Node(Cell position, Kind kind) { this(position, kind, "", ALL_PORTS); }
+    public record Node(Cell position, Kind kind, String machineAlias, int connectionMask,
+                       boolean conducts) {
+        public Node(Cell position, Kind kind) { this(position, kind, "", ALL_PORTS, true); }
         public Node(Cell position, Kind kind, String machineAlias) {
-            this(position, kind, machineAlias, ALL_PORTS);
+            this(position, kind, machineAlias, ALL_PORTS, true);
+        }
+        public Node(Cell position, Kind kind, String machineAlias, int connectionMask) {
+            this(position, kind, machineAlias, connectionMask, true);
         }
         public Node {
             Objects.requireNonNull(position, "position");
@@ -93,6 +97,11 @@ public final class SccNetworkTopology {
 
         while (!pending.isEmpty() && !truncated) {
             Node current = pending.removeFirst();
+            // Non-conducting endpoints (for example adapter-recognized machines)
+            // are valid leaves, but they must not bridge two independent cable
+            // networks through a shared block position. The rule also applies
+            // when such a node is the scan origin.
+            if (!current.conducts()) continue;
             for (int[] direction : directions) {
                 if (!current.connects(direction[3])) continue;
                 Cell next = current.position().offset(direction[0], direction[1], direction[2]);
@@ -108,7 +117,7 @@ public final class SccNetworkTopology {
                 }
                 visited.add(next);
                 result.add(candidate);
-                pending.addLast(candidate);
+                if (candidate.conducts()) pending.addLast(candidate);
             }
         }
         return new Result(result, truncated);

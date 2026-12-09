@@ -29,6 +29,9 @@ public final class SccCableBlockEntity extends SccNetworkBlockEntity {
         if (face == null || level == null || !level.hasChunkAt(worldPosition)) return false;
         BlockState state = getBlockState();
         if (!(state.getBlock() instanceof SccCableBlock)) return false;
+        // Adjacent conduits are accepted structurally: reading the neighbour's
+        // own arm bit here creates a two-way deadlock on newly placed cables.
+        if (SccCableBlock.isConduit(level.getBlockState(worldPosition.relative(face)))) return true;
         return state.getValue(SccCableBlock.propertyFor(face));
     }
 

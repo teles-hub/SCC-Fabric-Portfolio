@@ -133,7 +133,8 @@ final class SccJeiRecipeProvider implements SccRecipeProviders.Provider {
                 || recipe instanceof net.minecraft.world.item.crafting.ShapelessRecipe) return true;
         ResourceLocation type = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());
         if (type != null && "cobblemon".equals(type.getNamespace())
-                && ("campfire_pot".equals(type.getPath()) || "cooking_pot".equals(type.getPath()))) return true;
+                && ("campfire_pot".equals(type.getPath()) || "cooking_pot".equals(type.getPath())
+                || "cooking_pot_shapeless".equals(type.getPath()))) return true;
         return RecipeUtil.shapedPattern(recipe) != null;
     }
 }

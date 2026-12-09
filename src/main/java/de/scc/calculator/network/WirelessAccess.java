@@ -72,29 +72,37 @@ public final class WirelessAccess {
 
     public static ItemStack findTerminal(Player player, boolean crafting) {
         return find(player, stack -> stack.getItem() instanceof WirelessTerminalItem terminal
-                && terminal.crafting() == crafting && linkedPos(stack) != null);
+                && terminal.crafting() == crafting);
     }
 
     public static ItemStack find(Player player, Predicate<ItemStack> predicate) {
         if (player == null || predicate == null) return ItemStack.EMPTY;
+        Predicate<ItemStack> effective =
+                stack -> (matches(stack, true) || matches(stack, false)) && predicate.test(stack);
         ItemStack main = player.getMainHandItem();
-        if (predicate.test(main)) return main;
+        if (effective.test(main)) return main;
         ItemStack off = player.getOffhandItem();
-        if (predicate.test(off)) return off;
+        if (effective.test(off)) return off;
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
             ItemStack stack = player.getInventory().getItem(i);
-            if (predicate.test(stack)) return stack;
+            if (effective.test(stack)) return stack;
         }
         // Accessories is optional at the mod boundary but is shipped by Cobbleverse 1.8.0.
         // Isolate API linkage in SccAccessoriesCompat so SCC still loads without Accessories.
         if (FabricLoader.getInstance().isModLoaded("accessories")) {
-            return SccAccessoriesCompat.findEquipped(player, predicate);
+            return SccAccessoriesCompat.findEquipped(player, effective);
         }
         return ItemStack.EMPTY;
     }
 
     public static ItemStack findAny(Player player) {
-        return findTerminal(player);
+        ItemStack crafting = findTerminal(player, true);
+        return !crafting.isEmpty() ? crafting : findTerminal(player, false);
+    }
+
+    private static boolean matches(ItemStack stack, boolean crafting) {
+        return !stack.isEmpty() && stack.getItem() instanceof WirelessTerminalItem terminal
+                && terminal.crafting() == crafting && linkedPos(stack) != null;
     }
 
     public static boolean hasLinkedTerminal(Player player, BlockPos pos, ResourceKey<Level> dimension) {
@@ -121,11 +129,27 @@ public final class WirelessAccess {
     }
 
     @Nullable public static SccNetworkAntennaBlockEntity antenna(Player player, ItemStack stack) {
+        return antenna(player, stack, false);
+    }
+
+    /**
+     * Resolves the antenna stored on a linked item.
+     *
+     * <p>Only an explicit user action (opening the portable terminal) may load
+     * the linked chunk. Read-only checks such as {@code stillValid} must never
+     * force-load chunks, so they keep using the default overload.</p>
+     */
+    @Nullable public static SccNetworkAntennaBlockEntity antenna(Player player, ItemStack stack,
+                                                                 boolean loadChunk) {
         BlockPos pos = linkedPos(stack);
         ResourceKey<Level> dimension = linkedDim(stack);
         if (pos == null || dimension == null || player.getServer() == null) return null;
         ServerLevel target = player.getServer().getLevel(dimension);
-        if (target == null || !target.hasChunkAt(pos)) return null;
+        if (target == null) return null;
+        if (!target.hasChunkAt(pos)) {
+            if (!loadChunk) return null;
+            target.getChunkAt(pos);
+        }
         return target.getBlockEntity(pos) instanceof SccNetworkAntennaBlockEntity antenna ? antenna : null;
     }
 
@@ -181,19 +205,16 @@ public final class WirelessAccess {
     }
 
     public static ServerLevel networkLevel(ServerPlayer player, BlockPos pos) {
-        if (player.containerMenu instanceof SccTerminalMenu menu
-                && menu.wireless() && !pos.equals(menu.pos())) {
-            return player.serverLevel();
-        }
-        if (player.containerMenu instanceof SccTerminalMenu menu
-                && menu.wireless() && menu.pos().equals(pos) && menu.remoteDimension() != null) {
+        if (player.containerMenu instanceof SccTerminalView menu && menu.wireless()) {
+            if (!pos.equals(menu.pos())) return player.serverLevel();
+            if (menu.remoteDimension() == null || player.getServer() == null) return null;
             return player.getServer().getLevel(menu.remoteDimension());
         }
         return player.serverLevel();
     }
 
     public static boolean activeSession(ServerPlayer player, BlockPos pos, ServerLevel level) {
-        return player.containerMenu instanceof SccTerminalMenu menu
+        return player.containerMenu instanceof SccTerminalView menu
                 && menu.wireless() && menu.pos().equals(pos)
                 && menu.remoteDimension() != null && menu.remoteDimension().equals(level.dimension());
     }
@@ -227,7 +248,9 @@ public final class WirelessAccess {
             player.displayClientMessage(Component.translatable("scc.msg.wireless.unlinked"), true);
             return false;
         }
-        SccNetworkAntennaBlockEntity antenna = antenna(player, stack);
+        // Opening a portable terminal is an explicit request for the linked
+        // antenna; unlike passive validation it may load that single chunk.
+        SccNetworkAntennaBlockEntity antenna = antenna(player, stack, true);
         if (antenna == null) {
             player.displayClientMessage(Component.translatable("scc.msg.wireless.noantenna"), true);
             return false;
@@ -245,7 +268,12 @@ public final class WirelessAccess {
                 && pos.equals(current.pos()) && dimension.equals(current.remoteDimension())) return true;
 
         antenna.refresh();
-        TerminalMenuOpenData data = new TerminalMenuOpenData(pos, dimension, true, crafting);
+        int layoutRows = crafting ? SccTerminalLayouts.craftingRowsOf(player)
+                : SccTerminalLayouts.rowsOf(player);
+        int layoutCols = crafting ? SccTerminalLayouts.craftingColsOf(player)
+                : SccTerminalLayouts.colsOf(player);
+        TerminalMenuOpenData data = new TerminalMenuOpenData(pos, dimension, true, crafting)
+                .withLayout(layoutRows, layoutCols);
         if (crafting) {
             PlatformMenuHelper.openExtendedMenu(player,
                     new SimpleMenuProvider((id, inventory, user) ->
@@ -272,17 +300,11 @@ public final class WirelessAccess {
     public static boolean stillValid(Player player, BlockPos pos,
                                       @Nullable ResourceKey<Level> dimension, boolean crafting) {
         if (!(player instanceof ServerPlayer serverPlayer) || dimension == null) return false;
-        boolean sessionMatches;
-        if (crafting && serverPlayer.containerMenu instanceof SccCraftingTerminalMenu menu) {
-            sessionMatches = menu.wireless() && menu.wirelessCrafting()
-                    && pos.equals(menu.pos()) && dimension.equals(menu.remoteDimension());
-        } else if (!crafting && serverPlayer.containerMenu instanceof SccTerminalMenu menu) {
-            sessionMatches = menu.wireless() && !menu.wirelessCrafting()
-                    && pos.equals(menu.pos()) && dimension.equals(menu.remoteDimension());
-        } else {
+        if (!(serverPlayer.containerMenu instanceof SccTerminalView menu)
+                || !menu.wireless() || menu.wirelessCrafting() != crafting
+                || !pos.equals(menu.pos()) || !dimension.equals(menu.remoteDimension())) {
             return false;
         }
-        if (!sessionMatches) return false;
         ItemStack matching = findTerminal(serverPlayer, crafting);
         if (matching.isEmpty() || !pos.equals(linkedPos(matching))
                 || !dimension.equals(linkedDim(matching))) return false;

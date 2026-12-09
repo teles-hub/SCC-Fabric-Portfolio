@@ -31,12 +31,12 @@ public final class AnalysisStatusScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
+        super.render(graphics, mouseX, mouseY, partialTick);
         int left = (width - PANEL_WIDTH) / 2;
         int top = (height - PANEL_HEIGHT) / 2;
-        graphics.fill(left, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, 0xE51A1D24);
-        graphics.fill(left, top, left + PANEL_WIDTH, top + 2, 0xFF4B9AD8);
-        graphics.drawCenteredString(font, title, width / 2, top + 12, 0xFFFFFFFF);
+        SccUiTheme.panel(graphics, left, top, PANEL_WIDTH, PANEL_HEIGHT);
+        SccUiTheme.header(graphics, left + 1, top + 1, PANEL_WIDTH - 2, 14);
+        graphics.drawCenteredString(font, title, width / 2, top + 4, 0xFFFFFFFF);
 
         AnalysisManager manager = AnalysisManager.get();
         int percent = (int) Math.round(Math.max(0.0D, Math.min(1.0D, manager.progress())) * 100.0D);
@@ -63,6 +63,5 @@ public final class AnalysisStatusScreen extends Screen {
         }
         graphics.drawCenteredString(font, Component.translatable("screen.scc.analysis.controls"),
                 width / 2, top + PANEL_HEIGHT - 16, 0xFF8FA2B4);
-        super.render(graphics, mouseX, mouseY, partialTick);
     }
 }

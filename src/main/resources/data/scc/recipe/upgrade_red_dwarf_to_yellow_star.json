@@ -1,0 +1,24 @@
+{
+  "type": "scc:storage_upgrade",
+  "category": "misc",
+  "pattern": [
+    "GAG",
+    "AUG",
+    "GAG"
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "A": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "U": {
+      "item": "scc:upgrade_basic_to_red_dwarf"
+    }
+  },
+  "result": {
+    "id": "scc:upgrade_red_dwarf_to_yellow_star",
+    "count": 1
+  }
+}

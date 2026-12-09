@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
@@ -14,6 +15,8 @@ import net.minecraft.world.level.ChunkPos;
 import de.scc.calculator.network.SccNetworkCache;
 import de.scc.calculator.network.SccNetworkView;
 import de.scc.calculator.network.SccTerminalBlockEntity;
+import de.scc.calculator.network.SccTerminalMenus;
+import de.scc.calculator.network.SccTerminalSnapshots;
 import de.scc.calculator.network.OrderBook;
 import de.scc.calculator.calc.StackKey;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -36,8 +39,24 @@ import de.scc.calculator.network.payload.OrderBookRequestPayload;
 import de.scc.calculator.network.payload.OrderBookSyncPayload;
 import de.scc.calculator.network.payload.CraftJobRequestPayload;
 import de.scc.calculator.network.payload.CraftJobSyncPayload;
+import de.scc.calculator.network.payload.CraftChoicesPayload;
+import de.scc.calculator.network.payload.TerminalLayoutPayload;
+import de.scc.calculator.network.payload.TerminalSnapshotPayload;
+import de.scc.calculator.network.payload.TerminalSnapshotRequestPayload;
+import de.scc.calculator.network.payload.UpgradeFxPayload;
+import de.scc.calculator.network.payload.ModuleSlotClickPayload;
+import de.scc.calculator.network.payload.ModuleSlotOrderPayload;
+import de.scc.calculator.network.payload.ControllerUpgradePayload;
+import de.scc.calculator.network.payload.UpgradePreviewPayload;
 import de.scc.calculator.network.SccCraftJobQueue;
 import de.scc.calculator.network.SccServerRecipePlanner;
+import de.scc.calculator.network.BreakingCalculatorBlockEntity;
+import de.scc.calculator.network.ControllerRegistry;
+import de.scc.calculator.network.payload.BreakingFilterPayload;
+import de.scc.calculator.network.payload.DesignBrushPayload;
+import de.scc.calculator.network.payload.ReportRequestPayload;
+import de.scc.calculator.network.payload.ControllerConfigPayload;
+import de.scc.calculator.network.payload.ControllerRemotePayload;
 
 import java.util.function.BiConsumer;
 import java.util.ArrayList;
@@ -67,33 +86,116 @@ public final class PlatformNetwork {
     private static final ConcurrentMap<UUID, Long> LAST_ORDER_BOOK_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_ORDER_PLAN_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_CRAFT_JOB_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_TERMINAL_SNAPSHOT_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_TERMINAL_LAYOUT_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_CONTROLLER_UPGRADE_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_BREAKING_FILTER_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_DESIGN_BRUSH_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_REPORT_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_CONTROLLER_CONFIG_REQUEST = new ConcurrentHashMap<>();
 
     public static synchronized void registerPayloads() {
         if (payloadsRegistered) return;
         registerC2S(StorageOverviewRequestPayload.TYPE, StorageOverviewRequestPayload.STREAM_CODEC);
         registerS2C(StorageOverviewPayload.TYPE, StorageOverviewPayload.STREAM_CODEC);
+        registerC2S(TerminalSnapshotRequestPayload.TYPE, TerminalSnapshotRequestPayload.STREAM_CODEC);
+        registerS2C(TerminalSnapshotPayload.TYPE, TerminalSnapshotPayload.STREAM_CODEC);
+        registerC2S(TerminalLayoutPayload.TYPE, TerminalLayoutPayload.STREAM_CODEC);
         registerC2S(NetworkDepositRequestPayload.TYPE, NetworkDepositRequestPayload.STREAM_CODEC);
         registerC2S(NetworkWithdrawRequestPayload.TYPE, NetworkWithdrawRequestPayload.STREAM_CODEC);
         registerC2S(NetworkFluidContainerRequestPayload.TYPE, NetworkFluidContainerRequestPayload.STREAM_CODEC);
         registerC2S(NetworkEnergyContainerRequestPayload.TYPE, NetworkEnergyContainerRequestPayload.STREAM_CODEC);
+        registerC2S(BreakingFilterPayload.TYPE, BreakingFilterPayload.STREAM_CODEC);
+        registerC2S(DesignBrushPayload.TYPE, DesignBrushPayload.STREAM_CODEC);
+        registerC2S(ReportRequestPayload.TYPE, ReportRequestPayload.STREAM_CODEC);
         registerS2C(NetworkActionResultPayload.TYPE, NetworkActionResultPayload.STREAM_CODEC);
         registerC2S(OrderBookRequestPayload.TYPE, OrderBookRequestPayload.STREAM_CODEC);
         registerS2C(OrderBookSyncPayload.TYPE, OrderBookSyncPayload.STREAM_CODEC);
         registerC2S(CraftJobRequestPayload.TYPE, CraftJobRequestPayload.STREAM_CODEC);
         registerS2C(CraftJobSyncPayload.TYPE, CraftJobSyncPayload.STREAM_CODEC);
+        registerS2C(CraftChoicesPayload.TYPE, CraftChoicesPayload.STREAM_CODEC);
+        registerS2C(UpgradeFxPayload.TYPE, UpgradeFxPayload.STREAM_CODEC);
+        registerC2S(ModuleSlotClickPayload.TYPE, ModuleSlotClickPayload.STREAM_CODEC);
+        registerC2S(ModuleSlotOrderPayload.TYPE, ModuleSlotOrderPayload.STREAM_CODEC);
+        registerC2S(ControllerUpgradePayload.TYPE, ControllerUpgradePayload.STREAM_CODEC);
+        registerS2C(UpgradePreviewPayload.TYPE, UpgradePreviewPayload.STREAM_CODEC);
+        registerC2S(ControllerConfigPayload.TYPE, ControllerConfigPayload.STREAM_CODEC);
+        registerS2C(ControllerRemotePayload.TYPE, ControllerRemotePayload.STREAM_CODEC);
         payloadsRegistered = true;
     }
 
     public static synchronized void registerServerReceivers() {
         if (serverReceiversRegistered) return;
         handleC2S(StorageOverviewRequestPayload.TYPE, PlatformNetwork::handleStorageOverviewRequest);
+        handleC2S(TerminalSnapshotRequestPayload.TYPE, PlatformNetwork::handleTerminalSnapshotRequest);
+        handleC2S(TerminalLayoutPayload.TYPE, PlatformNetwork::handleTerminalLayoutRequest);
         handleC2S(NetworkDepositRequestPayload.TYPE, PlatformNetwork::handleNetworkDepositRequest);
         handleC2S(NetworkWithdrawRequestPayload.TYPE, PlatformNetwork::handleNetworkWithdrawRequest);
         handleC2S(NetworkFluidContainerRequestPayload.TYPE, PlatformNetwork::handleNetworkFluidContainerRequest);
         handleC2S(NetworkEnergyContainerRequestPayload.TYPE, PlatformNetwork::handleNetworkEnergyContainerRequest);
+        handleC2S(BreakingFilterPayload.TYPE, PlatformNetwork::handleBreakingFilter);
+        handleC2S(DesignBrushPayload.TYPE, PlatformNetwork::handleDesignBrush);
+        handleC2S(ReportRequestPayload.TYPE, PlatformNetwork::handleReportRequest);
         handleC2S(OrderBookRequestPayload.TYPE, PlatformNetwork::handleOrderBookRequest);
         handleC2S(CraftJobRequestPayload.TYPE, PlatformNetwork::handleCraftJobRequest);
+        handleC2S(ModuleSlotClickPayload.TYPE, PlatformNetwork::handleModuleSlotClick);
+        handleC2S(ModuleSlotOrderPayload.TYPE, PlatformNetwork::handleModuleSlotOrder);
+        handleC2S(ControllerUpgradePayload.TYPE, PlatformNetwork::handleControllerUpgrade);
+        handleC2S(ControllerConfigPayload.TYPE, PlatformNetwork::handleControllerConfig);
         serverReceiversRegistered = true;
+    }
+
+    private static void handleControllerUpgrade(ControllerUpgradePayload payload, ServerPlayer player) {
+        BlockPos pos = payload.pos();
+        if (!withinTerminalRange(player, pos)) return;
+        long now = System.nanoTime();
+        Long previous = LAST_CONTROLLER_UPGRADE_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 250_000_000L) return;
+        if (!(player.containerMenu instanceof de.scc.calculator.network.SccTerminalView view)
+                || !pos.equals(view.pos())) return;
+        // A wireless terminal lives in the antenna's dimension, not the player's.
+        ServerLevel hostLevel = networkLevel(player, pos);
+        if (hostLevel == null || !hostLevel.hasChunkAt(pos)) return;
+        SccTerminalBlockEntity terminal = SccTerminalBlockEntity.findAt(hostLevel, pos);
+        if (terminal == null) return;
+        String request = payload.tier();
+        if (request.startsWith("?")) {
+            de.scc.calculator.network.SccTier target =
+                    de.scc.calculator.network.SccTier.byId(request.substring(1));
+            if (target != null) sendToPlayer(player, terminal.preview(target));
+            return;
+        }
+        if (request.startsWith("!")) {
+            String[] parts = request.substring(1).split(";", -1);
+            de.scc.calculator.network.SccTier target =
+                    de.scc.calculator.network.SccTier.byId(parts[0]);
+            if (target == null) return;
+            long[] budget = parts.length > 1 && !parts[1].isEmpty()
+                    ? ControllerUpgradePayload.parseBudget(parts[1]) : null;
+            String priority = parts.length > 2 ? parts[2] : null;
+            int blocks = terminal.startUpgrade(target, budget, priority, player);
+            if (blocks <= 0) {
+                player.displayClientMessage(Component.translatable("scc.msg.upgrade.net.nothing"), false);
+            } else {
+                player.displayClientMessage(Component.translatable("scc.msg.upgrade.net.started",
+                        Component.translatable("scc.tier." + target.id()), blocks,
+                        terminal.upgradeTotal()), false);
+            }
+            sendToPlayer(player, terminal.preview(target));
+            return;
+        }
+        terminal.stopUpgrade(player);
+        sendToPlayer(player, terminal.preview(null));
+    }
+
+    private static void handleModuleSlotClick(ModuleSlotClickPayload payload, ServerPlayer player) {
+        de.scc.calculator.network.ModuleSlots.click(player, payload.containerId(), payload.slot(),
+                payload.item(), payload.how(), payload.count());
+    }
+
+    private static void handleModuleSlotOrder(ModuleSlotOrderPayload payload, ServerPlayer player) {
+        de.scc.calculator.network.ModuleSlots.ordered(player, payload.containerId(), payload.slot(),
+                payload.item(), payload.amount());
     }
 
     private static void handleStorageOverviewRequest(StorageOverviewRequestPayload request, ServerPlayer player) {
@@ -104,6 +206,41 @@ public final class PlatformNetwork {
         Long previous = LAST_STORAGE_OVERVIEW_REQUEST.put(player.getUUID(), now);
         if (previous != null && now - previous < 150_000_000L) return;
         sendStorageOverview(player, pos, request.pageIndex());
+    }
+
+    private static void handleTerminalSnapshotRequest(TerminalSnapshotRequestPayload request,
+                                                      ServerPlayer player) {
+        BlockPos pos = request.pos();
+        if (!withinTerminalRange(player, pos)) {
+            sendToPlayer(player, TerminalSnapshotPayload.unavailable(pos));
+            return;
+        }
+        long now = System.nanoTime();
+        Long previous = LAST_TERMINAL_SNAPSHOT_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 200_000_000L) return;
+
+        ServerLevel level = networkLevel(player, pos);
+        if (level == null || !level.hasChunkAt(pos)) {
+            sendToPlayer(player, TerminalSnapshotPayload.unavailable(pos));
+            return;
+        }
+        SccNetworkView network = SccNetworkCache.view(level, pos);
+        if (network.nodeCount() == 0) {
+            sendToPlayer(player, TerminalSnapshotPayload.unavailable(pos));
+            return;
+        }
+
+        sendToPlayer(player, SccTerminalSnapshots.build(network, pos, level.getGameTime()));
+    }
+
+    private static void handleTerminalLayoutRequest(TerminalLayoutPayload request, ServerPlayer player) {
+        BlockPos pos = request.pos();
+        if (!withinTerminalRange(player, pos)) return;
+        long now = System.nanoTime();
+        Long previous = LAST_TERMINAL_LAYOUT_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 100_000_000L) return;
+        SccTerminalMenus.applyLayout(player, pos, request.kind(),
+                request.rows(), request.cols());
     }
 
     private static void sendStorageOverview(ServerPlayer player, BlockPos pos, int requestedPage) {
@@ -168,6 +305,42 @@ public final class PlatformNetwork {
                 totalPages
         );
         sendToPlayer(player, response);
+    }
+
+    private static void handleBreakingFilter(BreakingFilterPayload payload, ServerPlayer player) {
+        BlockPos pos = payload.pos();
+        if (!withinTerminalRange(player, pos)) return;
+        long now = System.nanoTime();
+        Long previous = LAST_BREAKING_FILTER_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 250_000_000L) return;
+        BreakingCalculatorBlockEntity calculator = BreakingCalculatorBlockEntity.findAt(player.level(), pos);
+        if (calculator == null) return;
+        calculator.setFilterEntry(payload.slot(), payload.entry().isEmpty() ? null : payload.entry());
+    }
+
+    private static void handleDesignBrush(DesignBrushPayload payload, ServerPlayer player) {
+        long now = System.nanoTime();
+        Long previous = LAST_DESIGN_BRUSH_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 200_000_000L) return;
+        DesignBrushPayload.handle(payload, player);
+    }
+
+    private static void handleReportRequest(ReportRequestPayload payload, ServerPlayer player) {
+        BlockPos pos = payload.pos();
+        if (!withinTerminalRange(player, pos)) return;
+        long now = System.nanoTime();
+        Long previous = LAST_REPORT_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 500_000_000L) return;
+        ReportRequestPayload.handle(payload, player);
+    }
+
+    private static void handleControllerConfig(ControllerConfigPayload payload, ServerPlayer player) {
+        BlockPos pos = payload.pos();
+        if (!ControllerRegistry.inReach(player, pos)) return;
+        long now = System.nanoTime();
+        Long previous = LAST_CONTROLLER_CONFIG_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 200_000_000L) return;
+        ControllerConfigPayload.handle(payload, player);
     }
 
     private static void handleNetworkDepositRequest(NetworkDepositRequestPayload request, ServerPlayer player) {
@@ -257,23 +430,30 @@ public final class PlatformNetwork {
         }
         String status = "not_found";
         long extracted = 0L;
+        long requested = Math.max(1, Math.min(NetworkWithdrawRequestPayload.MAX_AMOUNT, request.amount()));
+        int maxStack = Math.max(1, single.getMaxStackSize());
         try (Transaction transaction = Transaction.openOuter()) {
-            extracted = network.itemTransferStorage().extract(ItemVariant.of(single), 1L, transaction);
+            long remaining = requested;
+            while (remaining > 0L) {
+                int chunk = (int) Math.min(remaining, maxStack);
+                long moved = network.itemTransferStorage().extract(ItemVariant.of(single), chunk, transaction);
+                if (moved <= 0L) break;
+                // A failed inventory insert must not lose the committed extraction;
+                // mirror the original terminal and drop the overflow at the player.
+                ItemStack taken = key.stack((int) moved);
+                if (!player.getInventory().add(taken)) player.drop(taken, false);
+                extracted += moved;
+                remaining -= moved;
+                if (moved < chunk) break;
+            }
             if (extracted > 0L) {
-                // One item per command makes Inventory.add all-or-nothing; a full inventory
-                // leaves the outer storage transaction uncommitted and therefore rolled back.
-                if (player.getInventory().add(key.stack((int) extracted))) {
-                    transaction.commit();
-                    player.getInventory().setChanged();
-                    status = "extracted";
-                } else {
-                    extracted = 0L;
-                    status = "inventory_full";
-                }
+                transaction.commit();
+                player.getInventory().setChanged();
+                status = extracted >= requested ? "extracted" : "partial";
             }
         }
         sendActionResult(player, pos, status, extracted);
-        if ("extracted".equals(status)) sendStorageOverview(player, pos, request.pageIndex());
+        if (extracted > 0L) sendStorageOverview(player, pos, request.pageIndex());
     }
 
     private static void handleNetworkFluidContainerRequest(NetworkFluidContainerRequestPayload request, ServerPlayer player) {
@@ -326,7 +506,7 @@ public final class PlatformNetwork {
             return;
         }
         SccNetworkView network = SccNetworkCache.view(level, pos);
-        if (network.nodeCount() == 0 || network.storageCount() == 0 || network.energyStorageCount() == 0) {
+        if (network.nodeCount() == 0) {
             sendActionResult(player, pos, "unavailable", 0L);
             return;
         }
@@ -368,7 +548,9 @@ public final class PlatformNetwork {
         }
 
         ServerLevel level = networkLevel(player, pos);
-        if (!level.hasChunkAt(pos) || !(level.getBlockEntity(pos) instanceof SccTerminalBlockEntity terminal)) {
+        SccTerminalBlockEntity terminal = level.hasChunkAt(pos)
+                ? SccTerminalBlockEntity.findAt(level, pos) : null;
+        if (terminal == null) {
             sendToPlayer(player, new OrderBookSyncPayload(pos, false, List.of()));
             return;
         }
@@ -391,7 +573,8 @@ public final class PlatformNetwork {
         } else if ("put".equals(request.action())) {
             List<OrderBook.Line> lines = request.lines().stream()
                     .map(line -> new OrderBook.Line(line.key(), line.amount())).toList();
-            String id = terminal.orderBook().put(request.id(), request.name(), request.topUp(), lines);
+            String id = terminal.orderBook().put(request.id(), request.name(), request.topUp(), lines,
+                    player.getUUID().toString());
             if (id == null) {
                 status = "order_invalid";
             } else if (terminal.orderBook().byId(id) == null
@@ -423,7 +606,9 @@ public final class PlatformNetwork {
         if (previous != null && now - previous < 500_000_000L) return;
 
         ServerLevel level = networkLevel(player, pos);
-        if (!level.hasChunkAt(pos) || !(level.getBlockEntity(pos) instanceof SccTerminalBlockEntity terminal)) {
+        SccTerminalBlockEntity terminal = level.hasChunkAt(pos)
+                ? SccTerminalBlockEntity.findAt(level, pos) : null;
+        if (terminal == null) {
             sendToPlayer(player, new CraftJobSyncPayload(pos, false, List.of()));
             sendActionResult(player, pos, "job_unavailable", 0L);
             return;
@@ -496,6 +681,9 @@ public final class PlatformNetwork {
             LAST_ORDER_BOOK_REQUEST.remove(playerId);
             LAST_ORDER_PLAN_REQUEST.remove(playerId);
             LAST_CRAFT_JOB_REQUEST.remove(playerId);
+            LAST_TERMINAL_SNAPSHOT_REQUEST.remove(playerId);
+            LAST_TERMINAL_LAYOUT_REQUEST.remove(playerId);
+            LAST_CONTROLLER_UPGRADE_REQUEST.remove(playerId);
         }
     }
 
@@ -508,6 +696,9 @@ public final class PlatformNetwork {
         LAST_ORDER_BOOK_REQUEST.clear();
         LAST_ORDER_PLAN_REQUEST.clear();
         LAST_CRAFT_JOB_REQUEST.clear();
+        LAST_TERMINAL_SNAPSHOT_REQUEST.clear();
+        LAST_TERMINAL_LAYOUT_REQUEST.clear();
+        LAST_CONTROLLER_UPGRADE_REQUEST.clear();
     }
 
     public static <T extends CustomPacketPayload> void registerC2S(

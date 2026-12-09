@@ -1,6 +1,6 @@
 package de.scc.calculator.client.screen;
 
-import de.scc.calculator.network.SccRedstoneEmitterBlockEntity;
+import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.network.SccRedstoneEmitterMenu;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -14,55 +14,65 @@ public final class SccRedstoneEmitterScreen extends AbstractContainerScreen<SccR
         super(menu, inventory, title);
         imageWidth = 176;
         imageHeight = 202;
-        inventoryLabelY = 92;
+        titleLabelX = 8;
+        titleLabelY = 4;
+    }
+
+    /** The screen can outlive the connection; buttons must not touch a lost player. */
+    private boolean canSend() {
+        return minecraft != null && minecraft.player != null && minecraft.gameMode != null;
     }
 
     @Override protected void init() {
         super.init();
         addRenderableWidget(Button.builder(Component.literal("Use held item"), button -> {
+            if (!canSend()) return;
             ItemStack held = minecraft.player.getMainHandItem();
             minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
                     SccRedstoneEmitterMenu.itemButton(held.isEmpty() ? null : held.getItem()));
         }).bounds(leftPos + 8, topPos + 22, 88, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Clear item"), button ->
-                minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
-                        SccRedstoneEmitterMenu.itemButton(null)))
-                .bounds(leftPos + 100, topPos + 22, 68, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Clear item"), button -> {
+            if (!canSend()) return;
+            minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
+                    SccRedstoneEmitterMenu.itemButton(null));
+        }).bounds(leftPos + 100, topPos + 22, 68, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Threshold -"), button -> {
-            SccRedstoneEmitterBlockEntity emitter = menu.emitter();
-            if (emitter != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
-                    SccRedstoneEmitterMenu.amountButton(Math.max(0L, emitter.amount() - 1L)));
+            if (!canSend() || !menu.hasEmitter()) return;
+            minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
+                    SccRedstoneEmitterMenu.amountButton(Math.max(0L, menu.amount() - 1L)));
         }).bounds(leftPos + 8, topPos + 46, 78, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Threshold +"), button -> {
-            SccRedstoneEmitterBlockEntity emitter = menu.emitter();
-            if (emitter != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
-                    SccRedstoneEmitterMenu.amountButton(Math.min(999_999L, emitter.amount() + 1L)));
+            if (!canSend() || !menu.hasEmitter()) return;
+            minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
+                    SccRedstoneEmitterMenu.amountButton(Math.min(999_999L, menu.amount() + 1L)));
         }).bounds(leftPos + 90, topPos + 46, 78, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Mode"), button ->
-                minecraft.gameMode.handleInventoryButtonClick(menu.containerId, SccRedstoneEmitterMenu.ACTION_MODE))
-                .bounds(leftPos + 8, topPos + 68, 160, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Mode"), button -> {
+            if (!canSend()) return;
+            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, SccRedstoneEmitterMenu.ACTION_MODE);
+        }).bounds(leftPos + 8, topPos + 68, 160, 20).build());
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xC0101010);
-        graphics.fill(leftPos + 4, topPos + 20, leftPos + imageWidth - 4, topPos + 88, 0xFF282828);
+        SccUiTheme.panel(graphics, leftPos, topPos, imageWidth, imageHeight);
+        SccUiTheme.header(graphics, leftPos + 1, topPos + 1, imageWidth - 2, 14);
+        SccUiTheme.panel(graphics, leftPos + 4, topPos + 20, imageWidth - 8, 68);
+        SccUiTheme.panel(graphics, leftPos + 4, topPos + 92, imageWidth - 8, 18);
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        SccRedstoneEmitterBlockEntity emitter = menu.emitter();
-        if (emitter != null) {
-            String item = emitter.item() == null ? "none" : emitter.item().toString();
-            graphics.drawString(font, Component.literal("Item: " + item), 8, 8, 0xFFFFFF, false);
-            graphics.drawString(font, Component.literal("Threshold: " + emitter.amount()), 8, 91, 0xFFFFFF, false);
-            graphics.drawString(font, Component.literal("Mode: " + (emitter.mode() == 0 ? "at least" : "at most")
-                    + " | Stock: " + emitter.have() + " | Output: " + (emitter.lit() ? "ON" : "OFF")),
-                    8, 104, 0xFFFFFF, false);
+        graphics.drawString(font, title, titleLabelX, titleLabelY, SccUiTheme.TEXT, false);
+        if (menu.hasEmitter()) {
+            StackKey item = menu.itemKey();
+            String itemName = item == null ? "none" : item.toString();
+            SccUiTheme.clipped(graphics, font, "Item: " + itemName + "  Threshold: " + menu.amount(),
+                    8, 95, imageWidth - 16, SccUiTheme.TEXT);
+            SccUiTheme.clipped(graphics, font, "Mode: " + (menu.mode() == 0 ? "at least" : "at most")
+                            + " | Stock: " + menu.have() + " | Output: " + (menu.lit() ? "ON" : "OFF"),
+                    8, 104, imageWidth - 16, SccUiTheme.MUTED);
         }
-        super.renderLabels(graphics, mouseX, mouseY);
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
     }

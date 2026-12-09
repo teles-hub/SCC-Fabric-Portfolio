@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "scc:processing_calculator_neutron_star"
+    }
+  ],
+  "result": {
+    "id": "scc:wall_processing_calculator_neutron_star",
+    "count": 1
+  }
+}

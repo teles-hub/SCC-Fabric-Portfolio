@@ -41,7 +41,15 @@ public final class SccCraftingTerminalBlockEntity extends SccTerminalBlockEntity
     @Nullable
     @Override
     public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
-        return new SccCraftingTerminalMenu(containerId, inventory, worldPosition);
+        int rows = player instanceof net.minecraft.server.level.ServerPlayer serverPlayer
+                ? SccTerminalLayouts.craftingRowsOf(serverPlayer)
+                : SccTerminalLayouts.CRAFTING_DEFAULT_ROWS;
+        int cols = player instanceof net.minecraft.server.level.ServerPlayer serverPlayer
+                ? SccTerminalLayouts.craftingColsOf(serverPlayer)
+                : SccTerminalLayouts.DEFAULT_COLS;
+        return new SccCraftingTerminalMenu(containerId, inventory,
+                new TerminalMenuOpenData(worldPosition, player.level().dimension(),
+                        false, true, rows, cols));
     }
 
     public CraftingContainer grid() { return this; }

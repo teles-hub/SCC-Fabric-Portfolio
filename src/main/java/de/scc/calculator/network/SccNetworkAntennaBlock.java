@@ -141,17 +141,23 @@ public final class SccNetworkAntennaBlock extends Block implements EntityBlock, 
                     pos.getX(), pos.getY(), pos.getZ()), true);
             return ItemInteractionResult.SUCCESS;
         }
+        // One upgrade per press: a held right button repeats every four ticks, and in
+        // creative the stack is never consumed, so without the guard one press maxed
+        // the whole upgrade track out before the player could open the interface.
         if (stack.is(SccItems.RANGE_UPGRADE.get())) {
+            if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
             if (!antenna.addRangeUpgrade()) player.displayClientMessage(Component.translatable("scc.msg.antenna.full"), true);
             else { consume(stack, player); tellStatus(player, antenna); }
             return ItemInteractionResult.SUCCESS;
         }
         if (stack.is(SccItems.INFINITE_RANGE_UPGRADE.get())) {
+            if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
             if (!antenna.addInfiniteUpgrade()) player.displayClientMessage(Component.translatable("scc.msg.antenna.full"), true);
             else { consume(stack, player); tellStatus(player, antenna); }
             return ItemInteractionResult.SUCCESS;
         }
         if (stack.is(SccItems.DIMENSIONAL_UPGRADE.get())) {
+            if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
             if (!antenna.addDimensionalUpgrade()) player.displayClientMessage(Component.translatable("scc.msg.antenna.full"), true);
             else { consume(stack, player); tellStatus(player, antenna); }
             return ItemInteractionResult.SUCCESS;
@@ -224,6 +230,7 @@ public final class SccNetworkAntennaBlock extends Block implements EntityBlock, 
         if (level.isClientSide || type != SccBlockEntities.SCC_NETWORK_ANTENNA.get()) return null;
         return (world, blockPos, blockState, blockEntity) -> {
             if (blockEntity instanceof SccNetworkAntennaBlockEntity antenna) {
+                ModuleSlots.tickHost(world, blockPos);
                 SccTerminalBlockEntity.serverTick(world, blockPos, blockState, antenna);
             }
         };

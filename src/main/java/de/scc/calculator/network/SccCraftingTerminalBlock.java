@@ -83,11 +83,16 @@ public final class SccCraftingTerminalBlock extends Block implements EntityBlock
                                                Player player, BlockHitResult hit) {
         if (level.isClientSide) return InteractionResult.SUCCESS;
         if (!(player instanceof ServerPlayer serverPlayer)) return InteractionResult.PASS;
-        BlockEntity blockEntity = level.getBlockEntity(pos);
-        if (!(blockEntity instanceof SccCraftingTerminalBlockEntity terminal)) {
+        // Hosted on a Cable Bus the world BlockEntity is the bus, not the
+        // terminal part, so resolve the part on the clicked face instead.
+        if (!(SccTerminalBlock.menuProviderAt(level, pos, hit == null ? null : hit.getDirection())
+                instanceof SccCraftingTerminalBlockEntity terminal)) {
             return InteractionResult.PASS;
         }
-        TerminalMenuOpenData data = new TerminalMenuOpenData(pos, level.dimension(), false, true);
+        if (terminal.sccHost() != null) terminal.sccHost().setLastMenuSide(terminal.sccHostSide());
+        TerminalMenuOpenData data = new TerminalMenuOpenData(pos, level.dimension(), false, true,
+                SccTerminalLayouts.craftingRowsOf(serverPlayer),
+                SccTerminalLayouts.craftingColsOf(serverPlayer));
         PlatformMenuHelper.openExtendedMenu(serverPlayer,
                 new SimpleMenuProvider((id, inventory, user) ->
                         new SccCraftingTerminalMenu(id, inventory, data), terminal.getDisplayName()), data);

@@ -13,7 +13,9 @@
   "environment": "*",
   "entrypoints": {
     "main": ["de.scc.calculator.SuperCoolCalculator"],
-    "client": ["de.scc.calculator.client.SuperCoolCalculatorClient"]
+    "client": ["de.scc.calculator.client.SuperCoolCalculatorClient"],
+    "jei_mod_plugin": ["de.scc.calculator.client.jei.SccJeiPlugin"],
+    "rei_client": ["de.scc.calculator.client.rei.SccReiClientPlugin"]
   },
   "mixins": ["scc.mixins.json"],
   "depends": {
@@ -26,6 +28,7 @@
     "cobblemon": ">=1.8.4",
     "emi": "*",
     "jei": "*",
+    "roughlyenoughitems": "*",
     "jade": "*",
     "accessories": ">=1.1.0-beta.54"
   }
