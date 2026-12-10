@@ -37,7 +37,7 @@ import team.reborn.energy.api.base.SimpleEnergyStorage;
  * (no rods / no power / warm-up / charging / idle) and beam flag mirror the
  * original.</p>
  */
-public final class EnergizingSocketBlockEntity extends SccNetworkBlockEntity {
+public final class EnergizingSocketBlockEntity extends SccNetworkBlockEntity implements SccPowerGrid.Consumer {
     public static final int SLOTS = 8;
     public static final int WARMUP = 20;
     public static final int STATE_NO_RODS = 0;
@@ -96,6 +96,12 @@ public final class EnergizingSocketBlockEntity extends SccNetworkBlockEntity {
     public long rate() { recomputeIfNeeded(); return rate; }
     public int state() { return state; }
     public boolean beaming() { return beaming; }
+
+    /** Original EnergizingSocket power group: machines. */
+    @Override
+    public String powerGroup() {
+        return SccPowerGrid.MACHINES;
+    }
 
     public static boolean chargeable(ItemStack stack) {
         return !stack.isEmpty()

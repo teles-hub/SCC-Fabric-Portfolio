@@ -12,13 +12,13 @@ import java.util.Set;
 
 /** Bounded, incremental recipe analysis for a single source snapshot. */
 public final class AnalysisJob {
-    public enum Phase { SCANNING, GRAPH, PLAN, COSTS, DONE, CANCELLED, FAILED }
+    public enum Phase { SCAN, LINK, SEED, SOLVE, CYCLES, SELECT, LOOPS, DONE }
 
     private final RecipeSource source;
     private final String fingerprint;
     private final RecipeBook book = new RecipeBook();
 
-    private volatile Phase phase = Phase.SCANNING;
+    private volatile Phase phase = Phase.SCAN;
     private volatile boolean done;
     private volatile boolean cancelled;
     private volatile Throwable failure;
@@ -41,17 +41,17 @@ public final class AnalysisJob {
         long deadline = System.nanoTime() + Math.max(1L, Math.min(50L, millisBudget)) * 1_000_000L;
         try {
             switch (phase) {
-                case SCANNING -> scan(deadline);
-                case GRAPH -> {
+                case SCAN -> scan(deadline);
+                case LINK -> {
                     graph = new ItemGraph(book);
                     graph.refreshPreferred();
-                    phase = Phase.PLAN;
+                    phase = Phase.SEED;
                 }
-                case PLAN -> {
+                case SEED -> {
                     plan = buildPlan(book, graph);
-                    phase = Phase.COSTS;
+                    phase = Phase.SOLVE;
                 }
-                case COSTS -> {
+                case SOLVE -> {
                     costs = buildCosts(book, graph);
                     phase = Phase.DONE;
                     done = true;
@@ -60,7 +60,7 @@ public final class AnalysisJob {
             }
         } catch (Throwable error) {
             failure = error;
-            phase = Phase.FAILED;
+            phase = Phase.DONE;
             done = true;
         }
     }
@@ -78,7 +78,7 @@ public final class AnalysisJob {
 
         if (!more) {
             book.sort();
-            phase = Phase.GRAPH;
+            phase = Phase.LINK;
         }
     }
 
@@ -173,7 +173,7 @@ public final class AnalysisJob {
     public void cancel() {
         cancelled = true;
         done = true;
-        phase = Phase.CANCELLED;
+        phase = Phase.DONE;
     }
 
     public Throwable failure() {
@@ -209,14 +209,14 @@ public final class AnalysisJob {
             return 1.0D;
         }
         int total = source.total();
-        if (phase == Phase.SCANNING) {
+        if (phase == Phase.SCAN) {
             int resolved = source.done();
             return total > 0 ? Math.min(0.75D, 0.75D * resolved / total) : 0.05D;
         }
         return switch (phase) {
-            case GRAPH -> 0.8D;
-            case PLAN -> 0.9D;
-            case COSTS -> 0.97D;
+            case LINK -> 0.8D;
+            case SEED -> 0.9D;
+            case SOLVE -> 0.97D;
             default -> 1.0D;
         };
     }

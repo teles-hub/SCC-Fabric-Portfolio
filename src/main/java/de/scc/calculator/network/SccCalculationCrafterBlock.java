@@ -89,14 +89,14 @@ public final class SccCalculationCrafterBlock extends Block implements EntityBlo
             return InteractionResult.PASS;
         }
         SccNetworkView network = SccNetworkCache.view(level, pos);
-        player.displayClientMessage(Component.translatable("scc.msg.crafter.info",
+        SccNotices.say(player, Component.translatable("scc.msg.crafter.info",
                 tier.id(), crafter.capacity(), crafter.speed(),
                 network == null ? 0 : network.nodeCount(),
-                network == null ? 0 : network.storageCount()), false);
+                network == null ? 0 : network.storageCount()));
         long remaining = crafter.remainingTicks();
         if (remaining > 0L) {
-            player.displayClientMessage(Component.translatable("scc.msg.crafter.job",
-                    remaining, crafter.completed(), "working"), false);
+            SccNotices.say(player, Component.translatable("scc.msg.crafter.job",
+                    remaining, crafter.completed(), "working"));
         }
         return InteractionResult.CONSUME;
     }

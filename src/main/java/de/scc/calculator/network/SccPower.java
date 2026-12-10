@@ -1,6 +1,8 @@
 package de.scc.calculator.network;
 
 import de.scc.calculator.SccConfig;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 /**
@@ -41,7 +43,9 @@ public final class SccPower {
         if (entity instanceof SccCalculationCrafterBlockEntity crafter) return scale(200, crafter.tier());
         if (entity instanceof TransferCalculatorBlockEntity transfer) return scale(100, transfer.tierFromBlock());
         if (entity instanceof StarQuarryBlockEntity quarry) return scale(200, quarry.tier());
+        if (entity instanceof StellarDistributorBlockEntity distributor) return distributor.powerCost();
         if (entity instanceof CalculatorControllerBlockEntity) return 0;
+        if (entity instanceof LogicCalculatorBlockEntity) return 100;
         if (entity instanceof SccNetworkBlockEntity) return 50;
         return 0;
     }
@@ -75,6 +79,15 @@ public final class SccPower {
     /** The original stores hundredths and rounds up when converting to whole FE. */
     public static int toFe(long hundredths) {
         return hundredths <= 0L ? 0 : (int) Math.min(Integer.MAX_VALUE, (hundredths + 99L) / 100L);
+    }
+
+    /** Original {@code SccPower.warnIfOffline}: tell the player why the network is offline. */
+    public static void warnIfOffline(Player player, SccNetworkView view) {
+        if (player == null || view == null) return;
+        String reason = view.offlineReason();
+        if (!reason.isEmpty()) {
+            SccNotices.warn(player, Component.translatable("scc.msg.network." + reason));
+        }
     }
 
     public static String format(long hundredths) {

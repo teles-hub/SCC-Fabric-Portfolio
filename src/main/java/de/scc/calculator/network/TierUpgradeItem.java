@@ -116,7 +116,7 @@ public final class TierUpgradeItem extends Item {
             components[index] = value instanceof Component component
                     ? component : Component.literal(String.valueOf(value));
         }
-        player.displayClientMessage(Component.translatable(key, (Object[]) components), false);
+        SccNotices.say(player, Component.translatable(key, (Object[]) components));
     }
 
     @Override

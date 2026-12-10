@@ -37,16 +37,18 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Data flow: {@link BlockDesigns} synchronizes the per-chunk attachment and
  * this class receives it through {@link BlockDesigns#clientSink}. The cache is
- * keyed by chunk and drives the sprite remapping used by the block model
- * wrapper (pending). No mixins are used here: the chunk load/unload, logout and
- * tick wiring is done with Fabric client events, and the chunk the player looks
- * at is re-published every ten ticks so a freshly painted block updates
- * without a chunk reload.</p>
+ * keyed by chunk and feeds {@link #remap(String, TextureAtlasSprite)}, the
+ * per-block sprite remapping. No mixins are used here: the chunk load/unload,
+ * logout and tick wiring is done with Fabric client events, and the chunk the
+ * player looks at is re-published every ten ticks so a freshly painted block
+ * updates without a chunk reload.</p>
  *
- * <p>Not ported in this step (documented in the report): atlas sprite
- * enumeration ({@code TextureAtlas#getTextures} is a NeoForge patch), the
- * {@code DesignSpriteSource} accounting, and the real atlas swap
- * ({@code DesignSwap}).</p>
+ * <p>The atlas side is wired: {@link DesignSwap} enumerates the stitched
+ * sprites through {@code TextureAtlasAccessor} and swaps the pixels from
+ * {@code TextureAtlasMixin}; this class accounts the block atlas in
+ * {@link #onAtlasStitched(TextureAtlas)}. The block model wrapper that would
+ * call {@link #remap} has no Fabric equivalent, because it relies on NeoForge
+ * model data carrying the position's design.</p>
  */
 public final class BlockDesignClient {
 

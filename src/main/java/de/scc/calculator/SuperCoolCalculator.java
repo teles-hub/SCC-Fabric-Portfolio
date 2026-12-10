@@ -8,6 +8,7 @@ import de.scc.calculator.network.ProcessingCalculatorRegistry;
 import de.scc.calculator.network.BreakingCalculatorRegistry;
 import de.scc.calculator.network.ControllerRegistry;
 import de.scc.calculator.network.ChiselCalculatorRegistry;
+import de.scc.calculator.network.LogicCalculatorRegistry;
 import de.scc.calculator.network.BlockDesigns;
 import de.scc.calculator.network.MonitorBlocks;
 import de.scc.calculator.platform.PlatformEvents;
@@ -50,6 +51,7 @@ public class SuperCoolCalculator implements ModInitializer {
         BreakingCalculatorRegistry.init();
         ControllerRegistry.init();
         ChiselCalculatorRegistry.init();
+        LogicCalculatorRegistry.init();
         SccRegistry.registerAll();
         BlockDesigns.init();
         MonitorBlocks.init();

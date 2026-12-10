@@ -10,10 +10,14 @@ import de.scc.calculator.network.QuarrySurveyItem;
 import de.scc.calculator.network.SccFacadeItem;
 import de.scc.calculator.network.WirelessTerminalItem;
 import de.scc.calculator.network.DesignBrushItem;
+import de.scc.calculator.network.GuideItem;
+import de.scc.calculator.network.WrenchItem;
+import de.scc.calculator.network.NetworkToolItem;
 import de.scc.calculator.platform.registry.PlatformRegistry;
 import de.scc.calculator.platform.registry.SccHolder;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
+
 
 /** Itens registrados do núcleo SCC: storage, rede, fachada, terminais remotos e materiais estelares. */
 public final class SccItems {
@@ -72,6 +76,10 @@ public final class SccItems {
     public static final SccHolder<SccModuleItem> CHARGING_MODULE =
             module(SccModuleItem.Kind.CHARGING);
 
+    // Legacy alias kept registered so worlds saved before the Cobbleverse
+    // substitution keep their Star Shards. Cobbleverse progression uses
+    // Amethyst Shards instead (nine already forge a Red Dwarf Ember); the
+    // original nine-Star-Shard recipe stays as the migration path.
     public static final SccHolder<Item> STAR_SHARD = PlatformRegistry.registerItem(
             "star_shard", () -> new Item(new Item.Properties().rarity(Rarity.UNCOMMON)));
 
@@ -96,6 +104,15 @@ public final class SccItems {
 
     public static final SccHolder<DesignBrushItem> DESIGN_BRUSH = PlatformRegistry.registerItem(
             "design_brush", () -> new DesignBrushItem(new Item.Properties().stacksTo(1)));
+
+    public static final SccHolder<WrenchItem> WRENCH = PlatformRegistry.registerItem(
+            "wrench", () -> new WrenchItem(new Item.Properties().stacksTo(1)));
+
+    public static final SccHolder<NetworkToolItem> NETWORK_TOOL = PlatformRegistry.registerItem(
+            "network_tool", () -> new NetworkToolItem(new Item.Properties().stacksTo(1)));
+
+    public static final SccHolder<GuideItem> GUIDE = PlatformRegistry.registerItem(
+            "guide", () -> new GuideItem(new Item.Properties().stacksTo(1)));
 
     private static SccHolder<QuarryCardItem> card(QuarryCardItem.Kind kind) {
         return PlatformRegistry.registerItem(kind.itemName(),

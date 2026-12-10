@@ -31,9 +31,10 @@ import java.util.TreeSet;
  *
  * <p>Recipe/material tabs, rule list, rank editor with up/down/never buttons,
  * tooltips and scrolling are preserved. {@code RecipeRulesClient},
- * {@code RecipePicker} and {@code CustomRecipeBook} are not ported: summaries and
- * category labels are derived locally from the rule and the ported
- * {@link RecipeBook}; picks use the held item instead of {@code ItemPickerScreen}.</p>
+ * {@code RecipePicker} and {@code CustomRecipeBook} are ported but not wired
+ * into this panel: summaries and category labels are derived locally from the
+ * rule and the ported {@link RecipeBook}; picks use the held item because the
+ * panel has no {@code Screen} owner to open {@code ItemPickerScreen} on.</p>
  */
 final class ControllerRecipeRulesPanel implements ControllerScreenState.ControllerPanel,
         ControllerScreenState.RuleEditor {
@@ -333,7 +334,7 @@ final class ControllerRecipeRulesPanel implements ControllerScreenState.Controll
                 entries.addAll(new TreeSet<>(book.catalystsOf(category)));
             } else if (item != null) {
                 for (SccRecipe recipe : book.recipesFor(item)) entries.add(recipe.typeId().toString());
-                // CustomRecipeBook is not ported; only datapack/vanilla recipes are listed.
+                // CustomRecipeBook is not consulted here; only datapack/vanilla recipes are listed.
             }
         }
         if (rule != null) {

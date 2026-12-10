@@ -23,8 +23,9 @@ import java.util.List;
  * {@code ControllerMaterialPanel}.
  *
  * <p>Layout, cards, tag chooser, rank slots, tooltips and the rank/move clicks
- * are preserved. {@code ItemPickerScreen} is not ported, so picks use the item
- * in the player's main hand; {@code SccSettings}/{@code StarFx} are replaced by
+ * are preserved. The panel has no {@code Screen} owner to open
+ * {@code ItemPickerScreen} on, so picks use the item in the player's main hand;
+ * {@code SccSettings}/{@code StarFx} are replaced by
  * {@link ControllerPanelSupport}.</p>
  */
 final class ControllerMaterialPanel implements ControllerScreenState.ControllerPanel,

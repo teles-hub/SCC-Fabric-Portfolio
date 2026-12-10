@@ -18,10 +18,10 @@ import java.util.function.Consumer;
  * Design catalog shared by the brush, the block designs and the theme.
  *
  * <p>The catalog, palette, listener and addon-texture registry are the data
- * core ported here. Applying a design to the atlas/theme belongs to the client
- * theme task (G2-8): {@link #select(String)} keeps the original decision logic
- * and delegates the actual swap through a {@link DesignBridge} installed by
- * that task.</p>
+ * core. {@link #select(String)} keeps the original decision logic and delegates
+ * the atlas swap and the light/dark palette to the {@link DesignBridge}
+ * installed by {@code SccThemeBridge} ({@link DesignSwap} and {@link
+ * de.scc.calculator.client.screen.SccTheme}).</p>
  */
 public final class SccDesigns {
 

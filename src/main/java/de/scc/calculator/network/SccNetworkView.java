@@ -1,5 +1,7 @@
 package de.scc.calculator.network;
 
+import de.scc.calculator.SccServerConfig;
+import de.scc.calculator.calc.BredTraits;
 import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.network.SccItemStore;
 import de.scc.calculator.platform.storage.SccFluidStack;
@@ -16,18 +18,23 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.material.Fluid;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Immutable topology snapshot plus live aggregate operations over connected SCC storages.
  * Contents are read from the backing stores on demand; no stale inventory copy is retained.
+ * The only mutable state is the controller-owned shed set used by {@link SccPowerGrid}.
  */
 public final class SccNetworkView {
     private final Level level;
@@ -43,9 +50,21 @@ public final class SccNetworkView {
     private final Storage<ItemVariant> itemTransfer;
     private final Storage<FluidVariant> fluidTransfer;
     private final EnergyStorage energyTransfer;
+    /** Real energy endpoints behind the machine-facing supply; the power grid draws from these. */
+    private final List<EnergyStorage> energyParts;
+    /** Groups switched off by the controller ledger. Empty means every group is powered. */
+    private Set<String> shed = Set.of();
     private final SccNetworkChemicalAccess chemicalTransfer;
     private final SccNetworkLongStore sourceTransfer;
     private final SccNetworkLongStore soulTransfer;
+    // Derived caches mirroring the original NetworkView's stock and bred indexes.
+    private long stockAt = Long.MIN_VALUE;
+    private final Map<StackKey, Long> stock = new LinkedHashMap<>();
+    @Nullable private Map<StackKey, Long> stockView;
+    private long bredIndexAt = Long.MIN_VALUE;
+    private Map<Item, List<StackKey>> bredIndex = Map.of();
+    /** Original NetworkView.offline: "" online, otherwise "nocontroller" or "nopower". */
+    @Nullable private String offline;
 
     private SccNetworkView(Level level, BlockPos origin, List<BlockPos> nodes,
                            List<BlockPos> cables, List<SccStorageBlockEntity> storages,
@@ -101,6 +120,7 @@ public final class SccNetworkView {
         this.itemTransfer = new SccNetworkItemStorage(itemInsertParts, itemExtractParts);
         this.fluidTransfer = new SccNetworkFluidStorage(fluidParts);
         this.energyTransfer = new SccMachineEnergySupply(new SccNetworkEnergyStorage(energyParts));
+        this.energyParts = List.copyOf(energyParts);
         this.chemicalTransfer = new SccNetworkChemicalAccess(chemicalParts);
         this.sourceTransfer = new SccNetworkLongStore(sourceParts);
         this.soulTransfer = new SccNetworkLongStore(soulParts);
@@ -189,6 +209,60 @@ public final class SccNetworkView {
                 .count();
     }
     public int terminalCount() { return terminals.size(); }
+    /**
+     * Processing Calculators attached to this component. The original kept live
+     * entity references; the port keeps node positions, so hosted parts are
+     * resolved on demand. The original ifOnline gate is not applied here; the
+     * reason is reported separately by {@link #offlineReason()}.
+     */
+    public List<ProcessingCalculatorBlockEntity> processors() {
+        if (level == null) return List.of();
+        List<ProcessingCalculatorBlockEntity> result = new ArrayList<>();
+        for (BlockPos pos : devices) {
+            for (BlockEntity entity : entitiesAt(pos)) {
+                if (entity instanceof ProcessingCalculatorBlockEntity calculator
+                        && !result.contains(calculator)) {
+                    result.add(calculator);
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * Calculation Crafters attached to this component. Crafters are registered
+     * machine adapters (not hosted network parts), so they are resolved from the
+     * machine endpoints on demand.
+     */
+    public List<SccCalculationCrafterBlockEntity> crafters() {
+        if (level == null) return List.of();
+        List<SccCalculationCrafterBlockEntity> result = new ArrayList<>();
+        for (MachineEndpoint machine : machines) {
+            for (BlockEntity entity : entitiesAt(machine.position())) {
+                if (entity instanceof SccCalculationCrafterBlockEntity crafter
+                        && !result.contains(crafter)) {
+                    result.add(crafter);
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /** Finds a queued or running terminal job by id, like the original CraftJob lookup. */
+    @Nullable
+    public SccCraftJobQueue.Job jobById(long id) {
+        for (BlockPos pos : terminals) {
+            for (BlockEntity entity : entitiesAt(pos)) {
+                if (entity instanceof SccTerminalBlockEntity terminal) {
+                    SccCraftJobQueue.Job job = terminal.craftJobs().byId(id);
+                    // The original searched only active/queued jobs, not history.
+                    if (job != null && !job.terminal()) return job;
+                }
+            }
+        }
+        return null;
+    }
+
     public int itemStorageCount() { return countStores(SccStorageBlock.Kind.ITEM) + (int) connectors.stream().filter(SccStorageConnectorBlockEntity::hasItemEndpoint).count(); }
     public int fluidStorageCount() { return countStores(SccStorageBlock.Kind.FLUID) + (int) connectors.stream().filter(SccStorageConnectorBlockEntity::hasFluidEndpoint).count(); }
     public int energyStorageCount() { return countStores(SccStorageBlock.Kind.ENERGY) + (int) connectors.stream().filter(SccStorageConnectorBlockEntity::hasEnergyEndpoint).count(); }
@@ -200,6 +274,32 @@ public final class SccNetworkView {
         return level != null && !nodes.isEmpty() && (!storages.isEmpty()
                 || connectors.stream().anyMatch(connector -> connector.hasItemEndpoint()
                 || connector.hasFluidEndpoint() || connector.hasEnergyEndpoint()));
+    }
+
+    /**
+     * Why the network is offline, exactly like the original
+     * {@code NetworkScanner.checkPower}: {@code ""} (online), {@code "nocontroller"}
+     * or {@code "nopower"}. Computed once per view, like the original field.
+     */
+    public String offlineReason() {
+        if (offline != null) return offline;
+        SccServerConfig config = SccServerConfig.get();
+        List<CalculatorControllerBlockEntity> controllers = ControllerRegistry.controllers(this);
+        String reason;
+        if (config.requireController && controllers.isEmpty()) {
+            reason = "nocontroller";
+        } else if (!config.power) {
+            reason = "";
+        } else {
+            reason = controllers.isEmpty() ? "nocontroller" : "nopower";
+            for (CalculatorControllerBlockEntity controller : controllers) {
+                if (controller.online()) {
+                    reason = "";
+                    break;
+                }
+            }
+        }
+        return offline = reason;
     }
 
     /** A loaded, adapter-recognized machine attached to this network component. */
@@ -239,6 +339,21 @@ public final class SccNetworkView {
         return Collections.unmodifiableMap(contents);
     }
 
+    /**
+     * Stock keyed by exact variant, cached for {@code maxAge} ticks like the
+     * original sweep. The port reads live stores, so an expired cache simply
+     * re-reads them; there is no incremental stock ledger to rebuild.
+     */
+    public Map<StackKey, Long> stockLookup(long gameTime, int maxAge) {
+        if (stockAt == Long.MIN_VALUE || gameTime < stockAt || gameTime - stockAt > maxAge) {
+            stockAt = gameTime;
+            stock.clear();
+            stock.putAll(itemContents());
+        }
+        if (stockView == null) stockView = Collections.unmodifiableMap(stock);
+        return stockView;
+    }
+
     public Map<Item, Long> itemCountsByItem() {
         Map<Item, Long> counts = new LinkedHashMap<>();
         for (Map.Entry<StackKey, Long> entry : itemContents().entrySet()) {
@@ -258,6 +373,42 @@ public final class SccNetworkView {
             if (key.matches(stack)) total = saturatedAdd(total, view.getAmount());
         }
         return total;
+    }
+
+    /** True when any readable store holds a positive amount matching {@code key}. */
+    public boolean has(@Nullable StackKey key) {
+        if (key == null) return false;
+        for (StorageView<ItemVariant> view : itemTransfer) {
+            if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
+            if (key.matches(view.getResource().toStack(1))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Bred variants of the same item present in stock, weakest first. Mirrors the
+     * original index: only plain keys of real items qualify, and only when the
+     * server-side bred-seed option is active. The index follows the stock cache.
+     */
+    public List<StackKey> bredFor(@Nullable StackKey key) {
+        if (key == null || !key.plain() || key.item() instanceof SubstanceItem || level == null) {
+            return List.of();
+        }
+        if (!BredTraits.serverUses()) return List.of();
+        stockLookup(level.getGameTime(), 20);
+        if (stockAt != bredIndexAt) {
+            Map<Item, List<StackKey>> index = new HashMap<>();
+            for (StackKey candidate : stock.keySet()) {
+                if (candidate == null || candidate.plain() || !BredTraits.isBred(candidate)) continue;
+                index.computeIfAbsent(candidate.item(), ignored -> new ArrayList<>(2)).add(candidate);
+            }
+            for (List<StackKey> variants : index.values()) {
+                if (variants.size() > 1) variants.sort(BredTraits.WEAKEST_FIRST);
+            }
+            bredIndexAt = stockAt;
+            bredIndex = index;
+        }
+        return bredIndex.getOrDefault(key.item(), List.of());
     }
 
     /**
@@ -406,6 +557,61 @@ public final class SccNetworkView {
 
     public long energyStored() { return energyTransfer.getAmount(); }
 
+    /**
+     * Original {@code NetworkView.giveEnergy}: fills the connected energy stores
+     * first, then the controller buffers. The machine-facing supply stays as-is.
+     */
+    public long giveEnergy(long amount, boolean simulate) {
+        if (amount <= 0L) return 0L;
+        long moved = 0L;
+        try (Transaction transaction = SccTransactions.open()) {
+            for (EnergyStorage part : energyParts) {
+                if (moved >= amount) break;
+                moved += part.insert(amount - moved, transaction);
+            }
+            if (!simulate && moved > 0L) transaction.commit();
+        }
+        for (CalculatorControllerBlockEntity controller : ControllerRegistry.controllers(this)) {
+            if (moved >= amount) break;
+            moved += controller.acceptFromNetwork((int) Math.min(Integer.MAX_VALUE, amount - moved), simulate);
+        }
+        return moved;
+    }
+
+    /** Original {@code NetworkView.drawEnergy}: drains the connected energy stores. */
+    public long drawEnergy(long amount, boolean simulate) {
+        if (amount <= 0L) return 0L;
+        long moved = 0L;
+        try (Transaction transaction = SccTransactions.open()) {
+            for (EnergyStorage part : energyParts) {
+                if (moved >= amount) break;
+                moved += part.extract(amount - moved, transaction);
+            }
+            if (!simulate && moved > 0L) transaction.commit();
+        }
+        return moved;
+    }
+
+    /** Original {@code NetworkView.drawPowerRaw}: stores plus the controller reserve. */
+    long drawPowerRaw(long amount, boolean simulate) {
+        long moved = drawEnergy(amount, simulate);
+        for (CalculatorControllerBlockEntity controller : ControllerRegistry.controllers(this)) {
+            if (moved >= amount) break;
+            moved += controller.spareEnergy(amount - moved, simulate);
+        }
+        return moved;
+    }
+
+    /** Original {@code NetworkView.isShed}: false while no group is switched off. */
+    public boolean isShed(String group) {
+        return !shed.isEmpty() && shed.contains(group);
+    }
+
+    /** Original {@code NetworkView.setShed}; the controller ledger owns the set. */
+    void setShed(Set<String> groups) {
+        shed = groups == null || groups.isEmpty() ? Set.of() : Set.copyOf(groups);
+    }
+
     public long sourceStored() {
         long total = 0L;
         for (SccStorageBlockEntity storage : storages) {
@@ -443,6 +649,18 @@ public final class SccNetworkView {
         for (StorageView<ItemVariant> view : itemTransfer) if (!view.isResourceBlank() && view.getAmount() > 0L) return false;
         for (StorageView<FluidVariant> view : fluidTransfer) if (!view.isResourceBlank() && view.getAmount() > 0L) return false;
         return energyTransfer.getAmount() <= 0L;
+    }
+
+    /** The block entity at a node position plus any parts hosted by a Cable Bus there. */
+    private List<BlockEntity> entitiesAt(BlockPos pos) {
+        if (level == null || pos == null || !level.hasChunkAt(pos)) return List.of();
+        BlockEntity entity = level.getBlockEntity(pos);
+        if (entity == null) return List.of();
+        if (!(entity instanceof SccCableBusBlockEntity bus)) return List.of(entity);
+        List<BlockEntity> entities = new ArrayList<>(bus.parts().size() + 1);
+        entities.add(entity);
+        entities.addAll(bus.parts());
+        return entities;
     }
 
     private int countStores(SccStorageBlock.Kind kind) {

@@ -25,4 +25,18 @@ public final class SccAccessoriesCompat {
                         .orElse(ItemStack.EMPTY))
                 .orElse(ItemStack.EMPTY);
     }
+
+    /**
+     * Visits every equipped accessory, stopping when {@code action} returns false.
+     * Fabric replacement for the original equipped-slot iteration helper.
+     */
+    public static void forEachEquipped(Player player, Predicate<ItemStack> action) {
+        if (player == null || action == null) return;
+        AccessoriesCapability.getOptionally(player).ifPresent(capability -> {
+            for (var entry : capability.getAllEquipped()) {
+                ItemStack stack = entry.stack();
+                if (stack != null && !stack.isEmpty() && !action.test(stack)) return;
+            }
+        });
+    }
 }

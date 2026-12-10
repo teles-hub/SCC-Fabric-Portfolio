@@ -3,7 +3,9 @@ package de.scc.calculator.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import de.scc.calculator.SuperCoolCalculator;
 import de.scc.calculator.registry.SccMenus;
+import de.scc.calculator.client.screen.RestockScreen;
 import de.scc.calculator.client.screen.SccTerminalScreen;
+import de.scc.calculator.client.screen.SccNetworkTerminalScreen;
 import de.scc.calculator.client.screen.SccCraftingTerminalScreen;
 import de.scc.calculator.client.screen.SccStorageConnectorScreen;
 import de.scc.calculator.client.screen.SccRedstoneEmitterScreen;
@@ -16,6 +18,7 @@ import de.scc.calculator.client.screen.SecurityTerminalScreen;
 import de.scc.calculator.client.screen.ConstructorScreen;
 import de.scc.calculator.client.screen.DestructorScreen;
 import de.scc.calculator.client.screen.ItemCollectorScreen;
+import de.scc.calculator.client.screen.StellarDistributorScreen;
 import de.scc.calculator.client.screen.EnergizingSocketScreen;
 import de.scc.calculator.client.screen.BreakingCalculatorScreen;
 import de.scc.calculator.client.screen.CalculatorMonitorScreen;
@@ -26,6 +29,8 @@ import de.scc.calculator.network.ChiselCalculatorRegistry;
 import de.scc.calculator.network.MonitorBlocks;
 import de.scc.calculator.network.ControllerRegistry;
 import de.scc.calculator.network.DesignBrushItem;
+import de.scc.calculator.network.GuideItem;
+import de.scc.calculator.network.WrenchItem;
 import de.scc.calculator.registry.SccItems;
 import de.scc.calculator.client.renderer.SccCableBusRenderer;
 import de.scc.calculator.client.renderer.SccFacadeRenderer;
@@ -50,6 +55,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.MenuAccess;
+import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
@@ -76,8 +82,19 @@ public final class SccClientRegistry {
     private static final Logger LOGGER = LoggerFactory.getLogger("SCC-ClientRegistry");
     private static final List<KeyMapping> REGISTERED_KEYS = new ArrayList<>();
 
+    public static KeyMapping OPEN_CALCULATOR_KEY;
     public static KeyMapping OPEN_STORAGE_PANEL_KEY;
     public static KeyMapping OPEN_ANALYSIS_STATUS_KEY;
+    public static KeyMapping OPEN_SETTINGS_KEY;
+    public static KeyMapping WRENCH_MENU;
+    public static KeyMapping SEARCH_KEY;
+    public static KeyMapping WIRELESS_KEY;
+    public static KeyMapping WIRELESS_CRAFTING_KEY;
+    public static KeyMapping TOGGLE_ANIMATIONS_KEY;
+    public static KeyMapping TOGGLE_SOUNDS_KEY;
+    public static KeyMapping TOGGLE_MAGNET_KEY;
+    public static KeyMapping LOCK_SLOT_KEY;
+    public static KeyMapping HOLE_KEY;
 
     private SccClientRegistry() {
     }
@@ -86,6 +103,11 @@ public final class SccClientRegistry {
         LOGGER.info("Registrando telas (MenuScreens) do SCC...");
 
         registerScreen(SccMenus.TERMINAL.get(), SccTerminalScreen::new);
+        // Both terminal screens extend SccNetworkTerminalScreen and show the
+        // job/order action result in their header; StorageOverviewScreen keeps
+        // its own copy while it is the open screen.
+        PlatformNetworkClient.registerSecondaryScreenReceivers(SccNetworkTerminalScreen::acceptActionResult);
+        registerScreen(SccMenus.RESTOCK.get(), RestockScreen::new);
         registerScreen(SccMenus.CRAFTING_TERMINAL.get(), SccCraftingTerminalScreen::new);
         registerScreen(SccMenus.STORAGE_CONNECTOR.get(), SccStorageConnectorScreen::new);
         registerScreen(SccMenus.REDSTONE_EMITTER.get(), SccRedstoneEmitterScreen::new);
@@ -97,16 +119,13 @@ public final class SccClientRegistry {
         registerScreen(SccMenus.CONSTRUCTOR.get(), ConstructorScreen::new);
         registerScreen(SccMenus.DESTRUCTOR.get(), DestructorScreen::new);
         registerScreen(SccMenus.ITEM_COLLECTOR.get(), ItemCollectorScreen::new);
+        registerScreen(SccMenus.STELLAR_DISTRIBUTOR.get(), StellarDistributorScreen::new);
         registerScreen(SccMenus.ENERGIZING_SOCKET.get(), EnergizingSocketScreen::new);
         registerScreen(BreakingCalculatorRegistry.BREAKING_MENU.get(), BreakingCalculatorScreen::new);
         registerScreen(MonitorBlocks.CALCULATOR_MONITOR_MENU.get(), CalculatorMonitorScreen::new);
         registerScreen(SccMenus.QUARRY.get(), StarQuarryScreen::new);
         registerScreen(ControllerRegistry.CONTROLLER_MENU.get(), CalculatorControllerScreen::new);
         registerScreen(ChiselCalculatorRegistry.CHISEL_CALCULATOR_MENU.get(), ChiselCalculatorScreen::new);
-        PlatformNetworkClient.registerSecondaryScreenReceivers(
-                SccTerminalScreen::accept, SccTerminalScreen::acceptActionResult);
-        PlatformNetworkClient.registerSecondaryOrderBookReceiver(SccTerminalScreen::acceptOrderBook);
-        PlatformNetworkClient.registerSecondaryCraftJobReceiver(SccTerminalScreen::acceptCraftJobs);
     }
 
     /** Pick-block de peças do Cable Bus, preservando o estado da fachada. */
@@ -172,6 +191,13 @@ public final class SccClientRegistry {
 
         String category = "key.categories." + SuperCoolCalculator.MOD_ID;
 
+        // Original SccKeyMappings.OPEN (default C): opens the calculator.
+        OPEN_CALCULATOR_KEY = registerKey(
+                "key.scc.open",
+                GLFW.GLFW_KEY_C,
+                category
+        );
+
         OPEN_STORAGE_PANEL_KEY = registerKey(
                 "key." + SuperCoolCalculator.MOD_ID + ".open_storage_panel",
                 GLFW.GLFW_KEY_C,
@@ -183,6 +209,73 @@ public final class SccClientRegistry {
                 GLFW.GLFW_KEY_V,
                 category
         );
+
+        OPEN_SETTINGS_KEY = registerKey(
+                "key.scc.settings",
+                GLFW.GLFW_KEY_F7,
+                category
+        );
+
+        // Original default (SccKeyMappings.WRENCH_MENU): hold V for the radial.
+        WRENCH_MENU = registerKey(
+                "key.scc.wrench_menu",
+                GLFW.GLFW_KEY_V,
+                category
+        );
+
+        // Original SccKeyMappings.SEARCH: unbound; opens the item picker.
+        SEARCH_KEY = registerKey("key.scc.search", InputConstants.UNKNOWN.getValue(), category);
+
+        // Original SccKeyMappings.WIRELESS (default B) and WIRELESS_CRAFTING (unbound).
+        WIRELESS_KEY = registerKey("key.scc.wireless", GLFW.GLFW_KEY_B, category);
+        WIRELESS_CRAFTING_KEY = registerKey(
+                "key.scc.wireless_crafting", InputConstants.UNKNOWN.getValue(), category);
+
+        // Original SccKeyMappings.TOGGLE_ANIMATIONS/TOGGLE_SOUNDS/TOGGLE_MAGNET: unbound.
+        TOGGLE_ANIMATIONS_KEY = registerKey(
+                "key.scc.toggle_animations", InputConstants.UNKNOWN.getValue(), category);
+        TOGGLE_SOUNDS_KEY = registerKey(
+                "key.scc.toggle_sounds", InputConstants.UNKNOWN.getValue(), category);
+        TOGGLE_MAGNET_KEY = registerKey(
+                "key.scc.toggle_magnet", InputConstants.UNKNOWN.getValue(), category);
+
+        // Original SccKeyMappings.LOCK_SLOT is ALT+K (UNIVERSAL context). Fabric's
+        // KeyMapping has no modifier or conflict context, so K is registered and
+        // the ALT check happens in HotbarLocks/PlatformClientEvents.
+        LOCK_SLOT_KEY = registerKey("key.scc.lock_slot", GLFW.GLFW_KEY_K, category);
+
+        // Original SccKeyMappings.HOLE (GUI context, default Delete).
+        HOLE_KEY = registerKey("key.scc.hole", GLFW.GLFW_KEY_DELETE, category);
+
+        // Original SccKeyMappings.POCKET is not registered: PocketWheelScreen is
+        // part of the gear subsystem, which is not ported (PocketWheelScreen.java:109-149).
+
+        // Original JobToast.Keys (RegisterKeyMappingsEvent).
+        registerKey(JobToast.KEY);
+    }
+
+    /**
+     * Item model predicates. The wrench spins briefly after every click through
+     * the {@code scc:spin} predicate read by its model overrides.
+     */
+    public static void registerItemProperties() {
+        ItemProperties.register(SccItems.WRENCH.get(), SuperCoolCalculator.id("spin"),
+                (stack, level, entity, seed) -> {
+                    if (level == null) return 0.0F;
+                    long elapsed = level.getGameTime() - WrenchItem.spinTick;
+                    if (elapsed < 0L || elapsed >= 12L) return 0.0F;
+                    return switch ((int) (elapsed / 3L)) {
+                        case 0 -> 0.25F;
+                        case 1 -> 0.5F;
+                        case 2 -> 0.75F;
+                        default -> 0.0F;
+                    };
+                });
+
+        // The SCC Manual flips open while its guide screen is shown
+        // (original SccClientSetup.registerFlip: scc:open -> GuideItem.flip).
+        ItemProperties.register(SccItems.GUIDE.get(), SuperCoolCalculator.id("open"),
+                (stack, level, entity, seed) -> GuideItem.flip);
     }
 
     public static void registerColorProviders() {
@@ -220,6 +313,13 @@ public final class SccClientRegistry {
                 defaultKeyCode,
                 category
         );
+        KeyBindingHelper.registerKeyBinding(mapping);
+        REGISTERED_KEYS.add(mapping);
+        return mapping;
+    }
+
+    /** Registers an already-built mapping (original event-subscriber keys such as JobToast.KEY). */
+    public static KeyMapping registerKey(KeyMapping mapping) {
         KeyBindingHelper.registerKeyBinding(mapping);
         REGISTERED_KEYS.add(mapping);
         return mapping;

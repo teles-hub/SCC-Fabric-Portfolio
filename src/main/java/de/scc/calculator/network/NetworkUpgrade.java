@@ -316,6 +316,7 @@ public final class NetworkUpgrade {
                 return PROCESSING;
             }
             if ("calculation_crafter".equals(family)) return CRAFTER;
+            if ("stellar_distributor".equals(family)) return DISTRIBUTOR;
             return OTHER;
         }
 

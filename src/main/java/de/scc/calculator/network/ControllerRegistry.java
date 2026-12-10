@@ -20,7 +20,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -29,10 +28,10 @@ import java.util.Set;
  * <p>The controller is the network's power meter and (in SCC 1.6.5) the owner of
  * the network security list, the standing-order engine and the tier-upgrade job.
  * This class keeps the pieces that several controller classes need: the
- * registry holders, the power-group catalogue (the original {@code SccPowerGrid}
- * is not part of this port slice), configuration values that still live in the
- * original {@code SccServerConfig}, NBT text helpers (the original {@code SccNbt})
- * and the hook surface for subsystems that have not been ported yet.</p>
+ * registry holders, configuration values that still live in the original
+ * {@code SccServerConfig}, NBT text helpers (the original {@code SccNbt}) and
+ * the hook surface for subsystems that have not been ported yet. The power
+ * catalogue itself lives in the ported {@link SccPowerGrid}.</p>
  *
  * <p>Nothing here is wired into the mod yet: the integration owner calls
  * {@link #init()} once during common initialization and registers the screen on
@@ -68,8 +67,10 @@ public final class ControllerRegistry {
     public static final SccHolder<BlockEntityType<CalculatorControllerBlockEntity>> CONTROLLER_BE =
             PlatformRegistry.registerBlockEntity("calculator_controller",
                     CalculatorControllerBlockEntity::new, CONTROLLER_BLOCK.get());
-    public static final SccHolder<ExtendedScreenHandlerType<CalculatorControllerMenu, BlockPos>> CONTROLLER_MENU =
-            PlatformRegistry.registerBlockMenu("calculator_controller", CalculatorControllerMenu::new);
+    public static final SccHolder<ExtendedScreenHandlerType<CalculatorControllerMenu,
+            CalculatorControllerMenu.OpenData>> CONTROLLER_MENU =
+            PlatformRegistry.registerExtendedMenu("calculator_controller", CalculatorControllerMenu::read,
+                    CalculatorControllerMenu.OpenData.STREAM_CODEC);
 
     private static boolean initialized;
 
@@ -88,7 +89,15 @@ public final class ControllerRegistry {
         PlatformCapabilities.registerEnergyStorage(CONTROLLER_BE.get(), (controller, side) -> new team.reborn.energy.api.EnergyStorage() {
             @Override
             public long insert(long maxAmount, net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext transaction) {
-                return controller.energyStorage().insert(maxAmount, transaction);
+                long inserted = controller.energyStorage().insert(maxAmount, transaction);
+                // Original Buffer.receiveEnergy: external charging is a "controller"
+                // source, recorded only when the transfer really commits.
+                if (inserted > 0L) {
+                    transaction.addOuterCloseCallback(result -> {
+                        if (result.wasCommitted()) controller.ledger().fed(SccPowerGrid.SRC_CONTROLLER, inserted);
+                    });
+                }
+                return inserted;
             }
 
             @Override
@@ -141,67 +150,23 @@ public final class ControllerRegistry {
     }
 
     // ---------------------------------------------------------------------
-    // Power groups (the original SccPowerGrid catalogue, rank-ordered)
+    // Power catalogue (delegates to the ported SccPowerGrid)
     // ---------------------------------------------------------------------
-    public record PowerGroup(String id, boolean sheddable, int rank) { }
-
-    private static final List<PowerGroup> POWER_GROUPS = List.of(
-            new PowerGroup("cables", false, 0),
-            new PowerGroup("storage", false, 0),
-            new PowerGroup("terminals", false, 0),
-            new PowerGroup("wireless", false, 0),
-            new PowerGroup("logistics", false, 0),
-            new PowerGroup("other", false, 0),
-            new PowerGroup("harvesters", true, 10),
-            new PowerGroup("distributor", true, 20),
-            new PowerGroup("charging", true, 30),
-            new PowerGroup("export", true, 35),
-            new PowerGroup("forge", true, 40),
-            new PowerGroup("accelerators", true, 50),
-            new PowerGroup("machines", true, 60),
-            new PowerGroup("crafters", true, 70)
-    );
-
-    /** Sheddable groups in the order the ledger may switch them off (original defaultOrder). */
+    /** Sheddable groups in the order the ledger may switch them off (SccPowerGrid.defaultOrder). */
     public static List<String> defaultPowerOrder() {
-        return POWER_GROUPS.stream().filter(PowerGroup::sheddable)
-                .sorted(Comparator.comparingInt(PowerGroup::rank))
-                .map(PowerGroup::id).toList();
+        return SccPowerGrid.defaultOrder();
     }
 
     /** Every group id the ledger accepts from NBT, including non-sheddable ones. */
     public static Set<String> powerGroupIds() {
         Set<String> result = new java.util.LinkedHashSet<>();
-        for (PowerGroup group : POWER_GROUPS) result.add(group.id());
+        for (SccPowerGrid.Group group : SccPowerGrid.groups()) result.add(group.id());
         return Set.copyOf(result);
     }
 
-    /** Mirrors SccPowerGrid.groupOf for the classes that exist in this port. */
+    /** SccPowerGrid.groupOf over the devices that exist in this port. */
     public static String powerGroupOf(@Nullable BlockEntity entity) {
-        if (entity == null) return "other";
-        if (entity instanceof SccCableBlockEntity || entity instanceof SccCableBusBlockEntity) return "cables";
-        if (entity instanceof SccStorageConnectorBlockEntity) return "storage";
-        if (entity instanceof SccNetworkAntennaBlockEntity
-                || entity instanceof SccWirelessTransmitterBlockEntity
-                || entity instanceof SccWirelessReceiverBlockEntity) return "wireless";
-        if (entity instanceof SccTerminalBlockEntity
-                || entity instanceof SccCraftingTerminalBlockEntity
-                || entity instanceof CalculatorMonitorBlockEntity
-                || entity instanceof StorageMonitorBlockEntity
-                || entity instanceof CraftingMonitorBlockEntity
-                || entity instanceof SecurityTerminalBlockEntity
-                || entity instanceof SccRedstoneEmitterBlockEntity) return "terminals";
-        if (entity instanceof SccCalculationCrafterBlockEntity) return "crafters";
-        if (entity instanceof JobAcceleratorBlockEntity) return "accelerators";
-        if (entity instanceof ProcessingCalculatorBlockEntity
-                || entity instanceof BreakingCalculatorBlockEntity) return "machines";
-        if (entity instanceof TransferCalculatorBlockEntity
-                || entity instanceof InterfaceBlockEntity
-                || entity instanceof ConstructorBlockEntity
-                || entity instanceof DestructorBlockEntity
-                || entity instanceof ItemCollectorBlockEntity
-                || entity instanceof SccRequesterBlockEntity) return "logistics";
-        return "other";
+        return entity == null ? SccPowerGrid.OTHER : SccPowerGrid.groupOf(entity);
     }
 
     // ---------------------------------------------------------------------
@@ -408,7 +373,11 @@ public final class ControllerRegistry {
         default void spark(Level level, BlockPos pos) { }
 
         default void notice(ServerPlayer player, Component message, boolean warning) {
-            player.displayClientMessage(message, !warning);
+            if (warning) {
+                SccNotices.warn(player, message);
+            } else {
+                SccNotices.say(player, message);
+            }
         }
     }
 

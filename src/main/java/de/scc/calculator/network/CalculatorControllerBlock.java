@@ -102,7 +102,8 @@ public class CalculatorControllerBlock extends Block implements EntityBlock, Scc
         SimpleMenuProvider provider = new SimpleMenuProvider(
                 (containerId, inventory, user) -> new CalculatorControllerMenu(containerId, inventory, pos),
                 Component.translatable("scc.gui.controller.title"));
-        PlatformMenuHelper.openBlockMenu(serverPlayer, provider, pos);
+        PlatformMenuHelper.openExtendedMenu(serverPlayer, provider,
+                CalculatorControllerMenu.OpenData.local(pos));
         return InteractionResult.CONSUME;
     }
 

@@ -1,6 +1,7 @@
 package de.scc.calculator.client.screen;
 
 import de.scc.calculator.network.ControllerRegistry;
+import de.scc.calculator.network.SccPowerGrid;
 import de.scc.calculator.network.payload.ControllerConfigPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
@@ -82,47 +83,15 @@ final class ControllerPanelSupport {
         graphics.fill(x - 1, y - 1, x + 2, y + 2, color);
     }
 
-    /** Original SccPowerGrid.groupById colour, reproduced exactly. */
+    /** Original SccPowerGrid.groupById colour, including the unknown-group fallback. */
     static int groupColour(String id) {
-        return switch (id == null ? "" : id) {
-            case "cables" -> -11115910;
-            case "storage" -> -12269408;
-            case "terminals" -> -9460993;
-            case "wireless" -> -10499592;
-            case "logistics" -> -3616548;
-            case "harvesters" -> -3118081;
-            case "distributor" -> -30080;
-            case "charging" -> -14802;
-            case "export" -> -2056128;
-            case "forge" -> -38339;
-            case "accelerators" -> -6625537;
-            case "machines" -> -2047904;
-            case "crafters" -> -4944641;
-            case "defense" -> -2074006;
-            default -> -7563610;
-        };
+        SccPowerGrid.Group group = SccPowerGrid.groupById(id == null ? "" : id);
+        return group == null ? -7563610 : group.colour();
     }
 
     /** Original SccPowerGrid.sourceById colour, including the transfer gradient. */
     static int sourceColour(String id) {
-        String source = id == null ? "" : id;
-        switch (source) {
-            case "controller": return -10695830;
-            case "transfer": return -6561654;
-            case "other": return -8412278;
-            case "stellar_cradle": return -20904;
-            case "photons": return -8054;
-            default:
-                break;
-        }
-        if (source.startsWith("transfer@") || source.startsWith("transfer#")) {
-            int offset = Math.floorMod(source.hashCode(), 7) * 14 - 42;
-            int red = Math.max(0, Math.min(255, 155 + offset));
-            int green = Math.max(0, Math.min(255, 224 + offset / 2));
-            int blue = Math.max(0, Math.min(255, 138 + offset));
-            return 0xFF000000 | red << 16 | green << 8 | blue;
-        }
-        return 0xFF000000 | -10444704 | source.hashCode() & 2039583;
+        return SccPowerGrid.sourceById(id == null ? "" : id).colour();
     }
 
     /** Colour of the controller's own power group, reused by the power panel. */

@@ -19,6 +19,15 @@ import java.util.List;
  * consumes the durable escrow and records a write-ahead receipt before the
  * scheduler can observe an output. Outputs are read from the machine and only
  * removed after the scheduler durably stored them.</p>
+ *
+ * <p>Custom book recipes can also require fluids. They are moved from the
+ * network fluid stores into the machine fluid storage in one Transfer API
+ * transaction before the push is marked; the machine content is subtracted
+ * first so a retried dispatch does not feed the same fluid twice. Chemical
+ * inputs are stored in the book but rejected while the port has no machine-side
+ * chemical capability. A crash between the fluid commit and the ledger save can
+ * still re-feed fluid the machine already consumed, the same durability window
+ * the item escrow has.</p>
  */
 public final class ProcessingCalculatorProcessor implements SccMachineProcessor {
     public static final ProcessingCalculatorProcessor INSTANCE = new ProcessingCalculatorProcessor();
@@ -127,7 +136,11 @@ public final class ProcessingCalculatorProcessor implements SccMachineProcessor 
         ItemStack taken = machine.extractMatching(key::matches,
                 (int) Math.min(entry.productAmount(), Integer.MAX_VALUE));
         if (taken.isEmpty()) return false;
-        if (!ledger.markAcknowledged(operationId)) return false;
+        if (!ledger.markAcknowledged(operationId)) {
+            // Never lose the product when the durable acknowledgement cannot be written.
+            ProcessingCalculatorRecipes.insertAll(machine, taken, false);
+            return false;
+        }
         calculator.releaseLock();
         return true;
     }
@@ -156,6 +169,11 @@ public final class ProcessingCalculatorProcessor implements SccMachineProcessor 
                     ledger.markFailed(operation.operationId(), "calculator_machine_full");
                     return DispatchResult.unknown("calculator_machine_full");
                 }
+            }
+            if (!ProcessingCalculatorRecipes.feedFluids(calculator.networkView(),
+                    calculator.machineFluidHandler(), outcome.plan().fluids(), false)) {
+                ledger.markFailed(operation.operationId(), "calculator_fluid_rejected");
+                return DispatchResult.unknown("calculator_fluid_rejected");
             }
             if (!ledger.markPushed(operation.operationId())) {
                 return DispatchResult.unknown("calculator_push_not_persisted");

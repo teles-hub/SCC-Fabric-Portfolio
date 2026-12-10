@@ -1,6 +1,8 @@
 package de.scc.calculator.network;
 
 import de.scc.calculator.calc.StackKey;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.fabricmc.fabric.api.transfer.v1.item.InventoryStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
@@ -60,6 +62,12 @@ public class ProcessingCalculatorMachineBlockEntity extends ProcessingCalculator
             storage = InventoryStorage.of(container, side);
         }
         return storage == null ? null : new ProcessingCalculatorMachine(storage);
+    }
+
+    /** Fluid storage of the machine in front, the port equivalent of the original {@code fluidHandler()}. */
+    @Nullable public Storage<FluidVariant> machineFluidHandler() {
+        if (level == null || !level.hasChunkAt(machinePos())) return null;
+        return FluidStorage.SIDED.find(level, machinePos(), facing().getOpposite());
     }
 
     public void detect() {

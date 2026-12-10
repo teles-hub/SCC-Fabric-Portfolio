@@ -11,6 +11,8 @@ import java.util.Set;
 public final class ItemGraph {
     private final RecipeBook book;
     private final Map<String, List<Child>> children = new HashMap<>();
+    private final Map<String, List<StackKey>> keyOptions = new HashMap<>();
+    private final Map<String, List<StackKey>> refinedFiltered = new HashMap<>();
 
     public record Child(StackKey item, int count, boolean consumed, String key) {
     }
@@ -43,6 +45,8 @@ public final class ItemGraph {
                 continue;
             }
             String slot = slotKey(recipe.id(), index);
+            keyOptions.putIfAbsent(RecipeUtil.keyOf(options), options);
+            keyOptions.putIfAbsent(slot, options);
             StackKey chosen = choose(options, preferred, slot);
             if (chosen == null) {
                 continue;
@@ -83,6 +87,107 @@ public final class ItemGraph {
 
     private static String slotKey(String recipeId, int index) {
         return (recipeId == null ? "?" : recipeId) + "#" + index;
+    }
+
+    /** All ingredient options registered for a graph key. */
+    public List<StackKey> optionsOf(String key) {
+        List<StackKey> options = keyOptions.get(key);
+        return options == null ? List.of() : options;
+    }
+
+    /**
+     * Options for a key after dropping entries another option already refines:
+     * an entry is refined when a recipe producing it also consumes a sibling
+     * option while needing something else, and that sibling itself has a recipe
+     * that uses both.
+     */
+    public List<StackKey> baseOptionsOf(String key) {
+        List<StackKey> options = keyOptions.get(key);
+        return options == null ? List.of() : baseOptions(key, options);
+    }
+
+    private List<StackKey> baseOptions(String key, List<StackKey> options) {
+        if (options.size() < 2) {
+            return options;
+        }
+        List<StackKey> cached = refinedFiltered.get(key);
+        if (cached != null) {
+            return cached;
+        }
+
+        Set<StackKey> all = new LinkedHashSet<>(options);
+        List<StackKey> kept = new ArrayList<>(options.size());
+        boolean hasVanilla = false;
+        boolean keptVanilla = false;
+        for (StackKey option : options) {
+            boolean vanilla = RecipeUtil.isVanilla(option.item());
+            if (vanilla) {
+                hasVanilla = true;
+            }
+            if (!refinedFrom(option, all)) {
+                kept.add(option);
+                if (vanilla) {
+                    keptVanilla = true;
+                }
+            }
+        }
+
+        List<StackKey> result = !kept.isEmpty() && (!hasVanilla || keptVanilla)
+                ? List.copyOf(kept) : options;
+        refinedFiltered.put(key, result);
+        return result;
+    }
+
+    private boolean refinedFrom(StackKey option, Set<StackKey> all) {
+        for (SccRecipe recipe : book.recipesFor(option)) {
+            StackKey partner = null;
+            boolean hasOther = false;
+            for (SccRecipe.Input input : recipe.inputs()) {
+                if (!input.consumed()) {
+                    continue;
+                }
+                boolean found = false;
+                for (StackKey candidate : input.options()) {
+                    if (!candidate.equals(option) && all.contains(candidate)) {
+                        partner = candidate;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    hasOther = true;
+                }
+            }
+            if (partner != null && hasOther && !refinedWith(partner, option)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean refinedWith(StackKey partner, StackKey option) {
+        for (SccRecipe recipe : book.recipesFor(partner)) {
+            boolean usesOption = false;
+            boolean usesOther = false;
+            for (SccRecipe.Input input : recipe.inputs()) {
+                if (!input.consumed()) {
+                    continue;
+                }
+                if (input.options().contains(option)) {
+                    usesOption = true;
+                } else {
+                    usesOther = true;
+                }
+            }
+            if (usesOption && usesOther) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public RecipeBook book() {
+        return book;
     }
 
     public Set<StackKey> allItems() {

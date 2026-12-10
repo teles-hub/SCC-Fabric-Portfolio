@@ -795,7 +795,7 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
     }
 
     private void tell(String key, Object... arguments) {
-        player.displayClientMessage(Component.translatable(key, arguments), false);
+        SccNotices.say(player, Component.translatable(key, arguments));
     }
 
     private void addPlayerInventory(Inventory inventory) {
@@ -814,9 +814,11 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
     @Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         if (slotId >= 46 && slotId < 55) return;
-        if (slotId == 0 && button == 1 && clickType == ClickType.PICKUP
-                && getCarried().isEmpty() && slots.get(0).hasItem()) {
-            quickMoveStack(player, 0);
+        // Every way of taking the result goes straight to the connected storage:
+        // the crafted item must never need a free player-inventory slot.
+        if (slotId == 0 && slots.get(0).hasItem()
+                && (clickType == ClickType.PICKUP || clickType == ClickType.QUICK_MOVE)) {
+            deliverResultToNetwork(player, clickType == ClickType.QUICK_MOVE ? 64 : 1);
             noteEdit();
             return;
         }
@@ -834,6 +836,80 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
         }
     }
 
+    /**
+     * Hands the crafting result to the connected storage instead of the player.
+     *
+     * <p>Each iteration is one craft. The result is only taken out of its slot
+     * after a simulated insert proved that the whole stack fits, so a full
+     * destination leaves ingredients and result untouched. A real insert that
+     * still fails keeps the remaining stack in the grid or result slot: nothing
+     * is ever duplicated or deleted.</p>
+     *
+     * @return number of crafts delivered to storage
+     */
+    private int deliverResultToNetwork(Player player, int maxCrafts) {
+        if (player.level().isClientSide || maxCrafts <= 0) return 0;
+        SccNetworkView view = network();
+        if (view.truncated()) {
+            tell("screen.scc.terminal.job_network_unavailable");
+            return 0;
+        }
+        int delivered = 0;
+        boolean full = false;
+        while (delivered < maxCrafts) {
+            ItemStack current = slots.get(0).getItem();
+            if (current.isEmpty()) break;
+            // Simulate first: a full destination must not consume ingredients.
+            if (!view.insert(current.copy(), true).isEmpty()) {
+                full = true;
+                break;
+            }
+            ItemStack taken = slots.get(0).remove(current.getCount());
+            if (taken.isEmpty()) break;
+            ItemStack remainder = view.insert(taken.copy(), false);
+            shiftCrafting = true;
+            try {
+                slots.get(0).onTake(player, taken);
+            } finally {
+                shiftCrafting = false;
+            }
+            if (!remainder.isEmpty()) {
+                // Storage changed between simulation and commit. The craft was
+                // consumed, so keep the undelivered part instead of dropping it.
+                returnToGrid(remainder);
+                full = true;
+                break;
+            }
+            delivered++;
+        }
+        if (full) tell("screen.scc.network.deposit.full");
+        // A single take refills the grid like the vanilla result slot does; a
+        // shift batch keeps the original behaviour and refills on the next tick.
+        if (maxCrafts == 1) refillFromNetwork();
+        updateResult();
+        broadcastChanges();
+        return delivered;
+    }
+
+    /** Keeps a crafted stack that storage could not take in the persistent grid. */
+    private void returnToGrid(ItemStack stack) {
+        for (int slot = 0; slot < 9 && !stack.isEmpty(); slot++) {
+            ItemStack existing = grid.getItem(slot);
+            if (existing.isEmpty()) {
+                grid.setItem(slot, stack.copy());
+                stack.setCount(0);
+            } else if (ItemStack.isSameItemSameComponents(existing, stack)) {
+                int room = Math.min(existing.getMaxStackSize() - existing.getCount(), stack.getCount());
+                if (room > 0) {
+                    existing.grow(room);
+                    stack.shrink(room);
+                    grid.setItem(slot, existing);
+                }
+            }
+        }
+        if (!stack.isEmpty()) result.setItem(0, stack.copy());
+    }
+
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
         if (index < 0 || index >= 46 || index >= slots.size()) return ItemStack.EMPTY;
@@ -842,38 +918,7 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
 
         if (index == 0) {
             if (player.level().isClientSide) return ItemStack.EMPTY;
-            ItemStack crafted = ItemStack.EMPTY;
-            int max = source.getItem().getMaxStackSize();
-            int total = 0;
-            shiftCrafting = true;
-            try {
-                for (int craft = 0; craft < 64; craft++) {
-                    ItemStack current = slots.get(0).getItem();
-                    if (current.isEmpty() || total + current.getCount() > max
-                            || (!crafted.isEmpty()
-                            && !ItemStack.isSameItemSameComponents(crafted, current))) break;
-                    ItemStack taken = slots.get(0).remove(current.getCount());
-                    if (taken.isEmpty()) break;
-                    total += taken.getCount();
-                    if (crafted.isEmpty()) crafted = taken.copy();
-                    else crafted.grow(taken.getCount());
-                    slots.get(0).onTake(player, taken);
-                }
-            } finally {
-                shiftCrafting = false;
-            }
-            if (!crafted.isEmpty()) {
-                // Route shift-clicked results through the network first so a
-                // connected chest/storage receives the craft output directly;
-                // only the remainder falls back to the player inventory.
-                SccNetworkView view = network();
-                ItemStack remainder = view.truncated() ? crafted : view.insert(crafted.copy(), false);
-                if (!remainder.isEmpty() && !player.getInventory().add(remainder)) {
-                    player.drop(remainder, false);
-                }
-            }
-            updateResult();
-            broadcastChanges();
+            deliverResultToNetwork(player, 64);
             return ItemStack.EMPTY;
         }
 

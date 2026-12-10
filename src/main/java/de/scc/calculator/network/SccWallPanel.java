@@ -52,14 +52,14 @@ public final class SccWallPanel {
         };
     }
 
-    private static VoxelShape plate(Direction direction) {
+    public static VoxelShape plate(Direction direction) {
         return switch (direction) {
             case SOUTH -> SOUTH; case WEST -> WEST; case EAST -> EAST;
             case UP -> UP; case DOWN -> DOWN; default -> NORTH;
         };
     }
 
-    private static VoxelShape neck(Direction direction) {
+    public static VoxelShape neck(Direction direction) {
         return switch (direction) {
             case SOUTH -> NECK_SOUTH; case WEST -> NECK_WEST; case EAST -> NECK_EAST;
             case UP -> NECK_UP; case DOWN -> NECK_DOWN; default -> NECK_NORTH;

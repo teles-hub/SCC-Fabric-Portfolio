@@ -1,13 +1,17 @@
 package de.scc.calculator.network;
 
 import de.scc.calculator.SccLog;
+import de.scc.calculator.SccServerConfig;
 import de.scc.calculator.calc.StackKey;
+import de.scc.calculator.network.payload.StockHistoryPayload;
+import de.scc.calculator.platform.PlatformNetwork;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.LongArrayTag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -43,8 +47,6 @@ public final class StockHistory extends SavedData {
     public static final long UNKNOWN = Long.MIN_VALUE;
     public static final long NO_RATE = Long.MIN_VALUE;
     public static int SAMPLE_TICKS = 6000;
-    /** Replaces SccServerConfig.stockHistory. */
-    public static volatile boolean enabled = true;
 
     private final Map<String, Net> nets = new HashMap<>();
     @Nullable private static StockHistory cached;
@@ -55,7 +57,7 @@ public final class StockHistory extends SavedData {
     private static final int MIN_TICKS = 4;
     private static final Map<UUID, Long> LAST = new HashMap<>();
 
-    /** Terminal reply transport (original StockHistoryPayload is not ported). */
+    /** Terminal reply transport, wired to {@link StockHistoryPayload} below. */
     @FunctionalInterface
     public interface ReplySink {
         void reply(ServerPlayer player, String key, long count, long rate,
@@ -71,6 +73,17 @@ public final class StockHistory extends SavedData {
             cached = null;
             LAST.clear();
         });
+        // Original terminalOf(): the open terminal menu names the dimension and position.
+        viewSource = player -> {
+            if (!(player.containerMenu instanceof SccTerminalView menu)) return null;
+            ServerLevel level = WirelessAccess.networkLevel(player, menu.pos());
+            if (level == null || !level.hasChunkAt(menu.pos())) return null;
+            return SccNetworkCache.view(level, menu.pos());
+        };
+        // Original reply(): send the sampled series back to the requesting player.
+        replySink = (player, key, count, rate, sampleTicks, fine, coarse) ->
+                PlatformNetwork.sendToPlayer(player,
+                        new StockHistoryPayload(key, count, rate, sampleTicks, fine, coarse));
     }
 
     private StockHistory() { }
@@ -141,7 +154,7 @@ public final class StockHistory extends SavedData {
         long now = level.getGameTime();
         int window = discoverTicks();
         if (Math.floorMod(now + controller.getBlockPos().hashCode(), window) != 0) return;
-        if (!enabled) return;
+        if (!SccServerConfig.get().stockHistory) return;
         List<CalculatorControllerBlockEntity> controllers = ControllerRegistry.controllers(view);
         if (!controllers.isEmpty() && controllers.get(0) != controller) return;
         MinecraftServer server = level.getServer();
@@ -264,33 +277,37 @@ public final class StockHistory extends SavedData {
         if (last != null && now - last >= 0L && now - last < MIN_TICKS) return;
         LAST.put(player.getUUID(), now);
         StackKey key = StackKey.decode(keyEncoded);
-        SccNetworkView view = enabled ? viewSource.apply(player) : null;
-        if (key == null || view == null) {
-            ReplySink sink = replySink;
-            if (sink != null) sink.reply(player, keyEncoded, -1L, NO_RATE, Math.max(1, SAMPLE_TICKS), new long[0], new long[0]);
-            return;
-        }
-        List<CalculatorControllerBlockEntity> controllers = ControllerRegistry.controllers(view);
-        if (controllers.isEmpty() || player.getServer() == null) return;
-        StockHistory history = get(player.getServer());
-        Net net = history.net(idOf(controllers.get(0)), now);
-        Map<StackKey, Long> contents = view.itemContents();
-        long count = countOf(view, contents, key);
-        Series series = net.series.get(key);
-        if (series == null) {
-            series = new Series();
-            backfill(net, series, count);
-            series.startAt = now;
-            series.startCount = count;
-            net.clock = now;
-            net.series.put(key, series);
-            history.setDirty();
-        }
-        ReplySink sink = replySink;
-        if (sink != null) {
-            sink.reply(player, keyEncoded, count, rate(net, series, count, now),
+        SccNetworkView view = SccServerConfig.get().stockHistory ? viewSource.apply(player) : null;
+        List<CalculatorControllerBlockEntity> controllers =
+                view == null ? List.of() : ControllerRegistry.controllers(view);
+        if (key != null && view != null && !controllers.isEmpty()) {
+            MinecraftServer server = player.getServer();
+            if (server == null) return;
+            StockHistory history = get(server);
+            Net net = history.net(idOf(controllers.get(0)), now);
+            Map<StackKey, Long> contents = view.itemContents();
+            long count = countOf(view, contents, key);
+            Series series = net.series.get(key);
+            if (series == null) {
+                series = new Series();
+                backfill(net, series, count);
+                series.startAt = now;
+                series.startCount = count;
+                net.clock = now;
+                net.series.put(key, series);
+                history.setDirty();
+            }
+            reply(player, keyEncoded, count, rate(net, series, count, now),
                     Math.max(1, SAMPLE_TICKS), series.fine.clone(), series.coarse.clone());
+        } else {
+            reply(player, keyEncoded, -1L, NO_RATE, Math.max(1, SAMPLE_TICKS), new long[0], new long[0]);
         }
+    }
+
+    private static void reply(ServerPlayer player, String key, long count, long rate,
+                              int sampleTicks, long[] fine, long[] coarse) {
+        ReplySink sink = replySink;
+        if (sink != null) sink.reply(player, key, count, rate, sampleTicks, fine, coarse);
     }
 
     static long rate(Net net, Series series, long count, long now) {

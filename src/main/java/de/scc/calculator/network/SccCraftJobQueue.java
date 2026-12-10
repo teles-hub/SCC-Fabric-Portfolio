@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 
 /**
  * Persistent, bounded queue of server-authoritative SCC craft plans.
@@ -39,6 +40,8 @@ public final class SccCraftJobQueue {
 
     private final List<Job> jobs = new ArrayList<>();
     private long nextId = 1L;
+    /** Terminal-side listener, notified once when a job becomes COMPLETED or FAILED. */
+    private Consumer<Job> finishedListener;
     /**
      * Immutable ingredient plans are shared across every state transition of a
      * job, so the structural validation only has to run once per plan instead
@@ -49,6 +52,20 @@ public final class SccCraftJobQueue {
 
     public synchronized List<Job> jobs() {
         return List.copyOf(jobs);
+    }
+
+    /**
+     * Registers the terminal-side notifier for jobs that reached a terminal
+     * state on their own. Cancellation is deliberately silent, like the
+     * original owner notification.
+     */
+    public synchronized void onFinished(Consumer<Job> listener) {
+        this.finishedListener = listener;
+    }
+
+    private void publishFinished(Job job) {
+        Consumer<Job> listener = finishedListener;
+        if (listener != null) listener.accept(job);
     }
 
     public synchronized List<Job> latest(int limit) {
@@ -212,7 +229,7 @@ public final class SccCraftJobQueue {
                 || !validOperationId(operationId) || !operationId.equals(escrow.operationId())
                 || !Status.RUNNING.key().equals(job.status())) return false;
         Escrow next = escrow.withPhase(EscrowPhase.OUTPUT_CONFIRMED);
-        jobs.set(index, job.withEscrow(next, gameTime, ""));
+        jobs.set(index, job.withEscrow(next, gameTime, "").withStepCompleted(stepIndex));
         return true;
     }
 
@@ -232,8 +249,10 @@ public final class SccCraftJobQueue {
                 || !Status.RUNNING.key().equals(job.status())) return false;
         int completed = job.completedSteps() + 1;
         Status nextStatus = completed == job.stepCount() ? Status.COMPLETED : Status.RUNNING;
-        jobs.set(index, job.withEscrowAndState(escrow.withPhase(EscrowPhase.CONSUMED),
-                nextStatus, completed, gameTime, ""));
+        Job updated = job.withStepCompleted(stepIndex).withEscrowAndState(
+                escrow.withPhase(EscrowPhase.CONSUMED), nextStatus, completed, gameTime, "");
+        jobs.set(index, updated);
+        if (nextStatus == Status.COMPLETED) publishFinished(updated);
         return true;
     }
 
@@ -366,7 +385,12 @@ public final class SccCraftJobQueue {
         int index = indexOf(id);
         if (index < 0 || (jobs.get(index).escrow() != null
                 && jobs.get(index).escrow().blocksUnsafeTransition())) return false;
-        return transition(id, Status.FAILED, -1, gameTime, reason);
+        boolean failed = transition(id, Status.FAILED, -1, gameTime, reason);
+        if (failed) {
+            Job job = byId(id);
+            if (job != null) publishFinished(job);
+        }
+        return failed;
     }
 
     private boolean transition(long id, Status next, int ignoredProgress, long gameTime, String reason) {
@@ -736,6 +760,11 @@ public final class SccCraftJobQueue {
             // Keep caller values intact; valid() must reject overflow rather than clamp it.
         }
 
+        /** Output per craft, the original {@code CraftStep.outputCount} as kept by the plan totals. */
+        public long perRun() {
+            return Math.max(1L, produced / Math.max(1L, crafts));
+        }
+
         public boolean validSummary() {
             if (outputKey.length() > MAX_KEY_LENGTH || StackKey.decode(outputKey) == null
                     || !validResourceId(recipeId) || !validResourceId(recipeType)
@@ -799,18 +828,18 @@ public final class SccCraftJobQueue {
     public record Job(long id, String owner, String targetKey, long amount, String status,
                       int stepCount, int completedSteps, long crafts, List<Requirement> missing,
                       long createdAt, long updatedAt, String reason, List<PlannedStep> plannedSteps,
-                      Escrow escrow) {
+                      Escrow escrow, List<Long> doneSteps) {
         public Job(long id, String owner, String targetKey, long amount, String status,
                    int stepCount, int completedSteps, long crafts, List<Requirement> missing,
                    long createdAt, long updatedAt, String reason, List<PlannedStep> plannedSteps) {
             this(id, owner, targetKey, amount, status, stepCount, completedSteps, crafts,
-                    missing, createdAt, updatedAt, reason, plannedSteps, null);
+                    missing, createdAt, updatedAt, reason, plannedSteps, null, null);
         }
         public Job(long id, String owner, String targetKey, long amount, String status,
                    int stepCount, int completedSteps, long crafts, List<Requirement> missing,
                    long createdAt, long updatedAt, String reason) {
             this(id, owner, targetKey, amount, status, stepCount, completedSteps, crafts,
-                    missing, createdAt, updatedAt, reason, List.of(), null);
+                    missing, createdAt, updatedAt, reason, List.of(), null, null);
         }
         public Job {
             owner = owner == null ? "" : owner;
@@ -824,6 +853,60 @@ public final class SccCraftJobQueue {
             reason = cleanReason(reason);
             plannedSteps = plannedSteps == null ? List.of() : List.copyOf(plannedSteps.stream()
                     .filter(java.util.Objects::nonNull).limit(MAX_STEPS).toList());
+            doneSteps = normalizeDoneSteps(doneSteps, plannedSteps, completedSteps);
+        }
+
+        /**
+         * Per-step completed crafts, the original {@code CraftJob.done[]}. The
+         * queue is authoritative for the steps it already completed; a legacy
+         * tag without counters is reconstructed from {@code completedSteps}.
+         */
+        private static List<Long> normalizeDoneSteps(List<Long> source,
+                                                     List<PlannedStep> steps, int completed) {
+            if (steps.isEmpty()) return List.of();
+            long[] done = new long[steps.size()];
+            if (source != null) {
+                for (int i = 0; i < Math.min(steps.size(), source.size()); i++) {
+                    Long value = source.get(i);
+                    done[i] = value == null ? 0L : value;
+                }
+            } else {
+                for (int i = 0; i < completed && i < steps.size(); i++) done[i] = steps.get(i).crafts();
+            }
+            for (int i = 0; i < steps.size(); i++) {
+                long crafts = Math.max(0L, steps.get(i).crafts());
+                done[i] = i < completed ? crafts
+                        : i > completed ? 0L : Math.max(0L, Math.min(crafts, done[i]));
+            }
+            List<Long> result = new ArrayList<>(done.length);
+            for (long value : done) result.add(value);
+            return List.copyOf(result);
+        }
+
+        /** Original {@code CraftJob.doneAt}: completed crafts of one step, 0 when out of range. */
+        public long doneAt(int step) {
+            return step >= 0 && step < doneSteps.size() ? doneSteps.get(step) : 0L;
+        }
+
+        /** Original {@code CraftStep.outputCount} for one planned step. */
+        public long perRun(int step) {
+            return step >= 0 && step < plannedSteps.size() ? plannedSteps.get(step).perRun() : 0L;
+        }
+
+        /** Crafts completed across every step. */
+        public long craftsDone() {
+            long done = 0L;
+            for (long value : doneSteps) done += value;
+            return done;
+        }
+
+        /** Original {@code CraftJob.remaining}: crafts left from the current step on. */
+        public long remainingCrafts() {
+            long left = 0L;
+            for (int i = Math.max(0, completedSteps); i < plannedSteps.size(); i++) {
+                left += Math.max(0L, plannedSteps.get(i).crafts() - doneAt(i));
+            }
+            return left;
         }
 
         /** A non-empty recipe job is dispatchable only if every step was persisted. */
@@ -868,20 +951,36 @@ public final class SccCraftJobQueue {
             return new Job(id, owner, targetKey, amount, next.key(), stepCount,
                     progress < 0 ? completedSteps : progress, crafts, missing,
                     createdAt, Math.max(updatedAt, time), message == null || message.isBlank() ? reason : message,
-                    plannedSteps, escrow);
+                    plannedSteps, escrow, doneSteps);
         }
 
         private Job withEscrow(Escrow nextEscrow, long time, String message) {
             return new Job(id, owner, targetKey, amount, status, stepCount, completedSteps, crafts,
                     missing, createdAt, Math.max(updatedAt, time),
-                    message == null || message.isBlank() ? reason : cleanReason(message), plannedSteps, nextEscrow);
+                    message == null || message.isBlank() ? reason : cleanReason(message), plannedSteps, nextEscrow,
+                    doneSteps);
         }
 
         private Job withEscrowAndState(Escrow nextEscrow, Status nextStatus, int progress,
                                        long time, String message) {
             return new Job(id, owner, targetKey, amount, nextStatus.key(), stepCount, progress, crafts,
                     missing, createdAt, Math.max(updatedAt, time),
-                    message == null || message.isBlank() ? reason : cleanReason(message), plannedSteps, nextEscrow);
+                    message == null || message.isBlank() ? reason : cleanReason(message), plannedSteps, nextEscrow,
+                    doneSteps);
+        }
+
+        private Job withStepCompleted(int step) {
+            return step >= 0 && step < plannedSteps.size() ? withDoneAt(step, plannedSteps.get(step).crafts()) : this;
+        }
+
+        private Job withDoneAt(int step, long done) {
+            if (step < 0 || step >= doneSteps.size()) return this;
+            long clamped = Math.max(0L, Math.min(plannedSteps.get(step).crafts(), done));
+            if (doneSteps.get(step) == clamped) return this;
+            List<Long> next = new ArrayList<>(doneSteps);
+            next.set(step, clamped);
+            return new Job(id, owner, targetKey, amount, status, stepCount, completedSteps, crafts,
+                    missing, createdAt, updatedAt, reason, plannedSteps, escrow, next);
         }
 
         private CompoundTag write() {
@@ -911,6 +1010,9 @@ public final class SccCraftJobQueue {
                 tag.put("plan", plan);
             }
             if (escrow != null) tag.put("escrow", escrow.write());
+            long[] done = new long[doneSteps.size()];
+            for (int i = 0; i < done.length; i++) done[i] = doneSteps.get(i);
+            tag.putLongArray("done_steps", done);
             return tag;
         }
 
@@ -958,10 +1060,13 @@ public final class SccCraftJobQueue {
                 if (escrow.stepIndex() >= plannedSteps.size() || escrow.stepIndex() != expectedIndex
                         || !matchesStepDemand(plannedSteps.get(escrow.stepIndex()), escrow.materials())) return null;
             }
+            long[] savedDone = tag.getLongArray("done_steps");
+            List<Long> doneSteps = new ArrayList<>(savedDone.length);
+            for (long value : savedDone) doneSteps.add(value);
             return new Job(id, owner, target, amount, status,
                     tag.getInt("steps"), tag.getInt("done"), tag.getLong("crafts"), missing,
                     Math.max(0L, tag.getLong("created")), Math.max(0L, tag.getLong("updated")),
-                    tag.getString("reason"), plannedSteps, escrow);
+                    tag.getString("reason"), plannedSteps, escrow, doneSteps);
         }
     }
 

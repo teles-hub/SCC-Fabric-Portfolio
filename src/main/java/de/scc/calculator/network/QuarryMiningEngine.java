@@ -53,7 +53,7 @@ public final class QuarryMiningEngine implements QuarryExecutionAccess.Engine {
         }
         if (!quarry.operationReady()) return;
 
-        SccNetworkView network = SccNetworkCache.view(level, pos);
+        SccNetworkView network = quarry.network();
         if (network == null) {
             quarry.await("no_energy_network");
             return;

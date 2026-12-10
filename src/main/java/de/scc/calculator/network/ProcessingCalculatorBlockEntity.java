@@ -9,6 +9,8 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AbstractFurnaceBlock;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -81,6 +83,13 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
     protected int fuelCooldown;
     protected int moduleTicks;
     protected transient boolean powered = true;
+    /** Tick until which a logic calculator's {@code calc} node keeps this machine paused. */
+    private transient long logicHoldUntil;
+    @Nullable protected String manualMachine;
+    @Nullable protected String manualCategory;
+    @Nullable private TableStation tableStation;
+    private transient long lastFlow = -4611686018427387904L;
+    private transient String machineWait = "";
 
     public boolean powered() { return powered; }
 
@@ -95,6 +104,83 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
     public SccTier tierFromBlock() {
         return getBlockState().getBlock() instanceof ProcessingCalculatorBlock calculator
                 ? calculator.tier() : SccTier.BASIC;
+    }
+
+    public TableStation tableStation() {
+        if (tableStation == null) tableStation = new TableStation(this);
+        return tableStation;
+    }
+
+    public int stationKind() {
+        if (tableStation != null) return tableStation.kind();
+        return level != null && level.isLoaded(machinePos())
+                ? TableStation.kindOf(level.getBlockState(machinePos())) : TableStation.NONE;
+    }
+
+    public boolean isStation() {
+        return stationKind() != TableStation.NONE;
+    }
+
+    /**
+     * The queued job currently bound to this calculator, or {@code 0}.
+     *
+     * <p>The original renewed a transient {@code reservedBy}/{@code reserveTicks}
+     * lease from the scheduler. The port has no lease: the durable operation
+     * journal records the job id together with the machine position, and the
+     * Processing Calculator ledger records the operation being executed. Both
+     * are read back here instead of keeping a second, unsaved copy of the lease.</p>
+     */
+    public long heldJob() {
+        if (level == null || level.isClientSide) return 0L;
+        String operationId = activeOperationId();
+        if (operationId == null) return 0L;
+        long job = jobOf(operationId);
+        return Math.max(0L, job);
+    }
+
+    @Nullable
+    private String activeOperationId() {
+        String machineKey = worldPosition.getX() + "," + worldPosition.getY() + "," + worldPosition.getZ();
+        ProcessingCalculatorLedger ledger = ProcessingCalculatorLedger.peek(level);
+        if (ledger != null) {
+            for (ProcessingCalculatorLedger.Entry entry : ledger.entries()) {
+                if (entry.phase() == ProcessingCalculatorLedger.Phase.PREPARING
+                        && machineKey.equals(entry.machineKey())) return entry.operationId();
+            }
+        }
+        // Before the processor writes its ledger intent, the scheduler already
+        // journaled the operation for this machine position.
+        for (SccOperationJournal.Entry entry : worldJournal()) {
+            SccOperationJournal.Phase phase = SccOperationJournal.Phase.from(entry.phase());
+            if (phase == null || phase.terminal()) continue;
+            if (entry.machineX() == worldPosition.getX()
+                    && entry.machineY() == worldPosition.getY()
+                    && entry.machineZ() == worldPosition.getZ()) return entry.operationId();
+        }
+        return null;
+    }
+
+    private long jobOf(String operationId) {
+        SccNetworkView view = network();
+        if (view != null) {
+            for (BlockPos terminalPos : view.terminals()) {
+                SccTerminalBlockEntity terminal = SccTerminalBlockEntity.findAt(level, terminalPos);
+                if (terminal == null) continue;
+                for (SccCraftJobQueue.Job job : terminal.craftJobs().jobs()) {
+                    SccCraftJobQueue.Escrow escrow = job.escrow();
+                    if (escrow != null && operationId.equals(escrow.operationId())) return job.id();
+                }
+            }
+        }
+        for (SccOperationJournal.Entry entry : worldJournal()) {
+            if (operationId.equals(entry.operationId())) return entry.jobId();
+        }
+        return 0L;
+    }
+
+    private List<SccOperationJournal.Entry> worldJournal() {
+        if (level == null || level.getServer() == null) return List.of();
+        return SccWorldOperationData.get(level.getServer()).journal().entries();
     }
 
     public Direction facing() {
@@ -116,6 +202,44 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
     public boolean hasInventory() { return hasInventory; }
     public boolean hasMachine() { return !machineId.isEmpty() && !"minecraft:air".equals(machineId); }
     public String machineName() { return machineId.isEmpty() ? "nothing" : machineId; }
+
+    public boolean manualPick() {
+        return manualMachine != null && !manualMachine.isBlank()
+                || manualCategory != null && !manualCategory.isBlank();
+    }
+
+    @Nullable
+    public String manualMachine() {
+        return manualMachine != null && !manualMachine.isBlank() ? manualMachine : null;
+    }
+
+    @Nullable
+    public String manualCategory() {
+        return manualCategory != null && !manualCategory.isBlank() ? manualCategory : null;
+    }
+
+    public void setManualPick(@Nullable String machine, @Nullable String pickedCategory) {
+        String nextMachine = machine != null && !machine.isBlank() ? machine : null;
+        String nextCategory = pickedCategory != null && !pickedCategory.isBlank() ? pickedCategory : null;
+        if (nextCategory == null && nextMachine != null) nextCategory = nextMachine;
+        manualMachine = nextMachine;
+        manualCategory = nextCategory;
+        if (nextMachine == null && nextCategory == null) category = "";
+        // The original lives on the concrete calculator; the port splits it into a
+        // machine subclass, so the live inventory detection happens there.
+        if (this instanceof ProcessingCalculatorMachineBlockEntity machineBlock) machineBlock.detect();
+        setChanged();
+        sync();
+    }
+
+    /** The furnace in front has input but no fuel, so it would never make progress. */
+    public boolean unfueledFurnace() {
+        if (level == null || !level.hasChunkAt(machinePos())) return false;
+        if (!(level.getBlockEntity(machinePos()) instanceof AbstractFurnaceBlockEntity furnace)) return false;
+        BlockState state = furnace.getBlockState();
+        boolean lit = state.hasProperty(AbstractFurnaceBlock.LIT) && state.getValue(AbstractFurnaceBlock.LIT);
+        return !lit && !furnace.getItem(0).isEmpty() && furnace.getItem(1).isEmpty();
+    }
 
     public boolean autoPull() { return autoPull; }
     public boolean autoDrain() { return autoDrain; }
@@ -256,7 +380,19 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
         return value >= MAX_BATCH ? 1 : value * 2;
     }
 
+    /** Logic calculator {@code calc} node: pause the machine until the given game time. */
+    public void holdByLogic(long until) {
+        this.logicHoldUntil = until;
+    }
+
+    public boolean logicPaused() {
+        return this.level != null && this.level.getGameTime() < this.logicHoldUntil;
+    }
+
     public boolean lockedNow() {
+        if (logicPaused()) {
+            return true;
+        }
         return switch (lockMode) {
             case REDSTONE -> level != null && level.hasNeighborSignal(worldPosition);
             case EMPTY -> awaitingResult && stillWorking();
@@ -295,6 +431,45 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
         return (int) Math.max(0L, Math.min(100L, gotUnits * 100L / expectedUnits));
     }
 
+    /** {produced, expected} units of the result the active step is waiting for. */
+    public long[] resultProgress() {
+        return new long[]{gotUnits, expectedUnits};
+    }
+
+    /**
+     * The batch lock is the only waiting source in the port; the original also
+     * counted create/assembly stations, Extended Crafting tables and Draconic
+     * fusion machines, which do not exist here.
+     */
+    public boolean awaitingResult() {
+        return locksBatches() && awaitingResult;
+    }
+
+    public long lastFlow() {
+        return lastFlow;
+    }
+
+    public String machineWait() {
+        return machineWait;
+    }
+
+    /**
+     * True while a dispatched operation is still being driven at this
+     * calculator. The original polled the external machine's own running flag;
+     * in the port the durable operation ledger is the authoritative record.
+     */
+    public boolean machineRunning() {
+        if (level == null) return false;
+        ProcessingCalculatorLedger ledger = ProcessingCalculatorLedger.peek(level);
+        if (ledger == null) return false;
+        String key = worldPosition.getX() + "," + worldPosition.getY() + "," + worldPosition.getZ();
+        for (ProcessingCalculatorLedger.Entry entry : ledger.entries()) {
+            if (entry.phase() == ProcessingCalculatorLedger.Phase.PREPARING
+                    && key.equals(entry.machineKey())) return true;
+        }
+        return false;
+    }
+
     public void noteStepRecipe(@Nullable String recipeId, @Nullable net.minecraft.resources.ResourceLocation typeId) {
         if (level == null || level.isClientSide) return;
         if (recipeId != null && !recipeId.isEmpty()) stepRecipe = recipeId;
@@ -319,7 +494,9 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
 
     public void countTowardsExpected(@Nullable StackKey key, int amount) {
         if (key == null || amount <= 0 || expectedOutput.isEmpty()) return;
-        if (key.encode().equals(expectedOutput)) gotUnits += amount;
+        if (!key.encode().equals(expectedOutput)) return;
+        gotUnits += amount;
+        if (level != null) lastFlow = level.getGameTime();
     }
 
     public void releaseLock() {
@@ -376,6 +553,9 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
         tag.putString("step", stepRecipe);
         tag.putString("fuel", fuelItem);
         tag.putInt("fuelKeep", fuelKeep);
+        if (manualMachine != null) tag.putString("manualMachine", manualMachine);
+        if (manualCategory != null) tag.putString("manualCategory", manualCategory);
+        if (tableStation != null) tableStation.save(tag, registries);
     }
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
@@ -404,6 +584,9 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
         stepRecipe = tag.getString("step");
         fuelItem = tag.getString("fuel");
         fuelKeep = Math.max(1, Math.min(64, tag.contains("fuelKeep") ? tag.getInt("fuelKeep") : 8));
+        manualMachine = tag.contains("manualMachine") ? tag.getString("manualMachine") : null;
+        manualCategory = tag.contains("manualCategory") ? tag.getString("manualCategory") : null;
+        tableStation().load(tag, registries);
         cooldown = 0;
         detectCooldown = 0;
         fuelCooldown = 0;

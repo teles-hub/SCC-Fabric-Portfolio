@@ -182,7 +182,7 @@ public final class StandingOrders {
             Item smelted = SMELTED.computeIfAbsent(input.item(), item -> smelt(level, item));
             return smelted != null && smelted != Items.AIR ? StackKey.of(smelted) : null;
         }
-        // LegacyCalculators is not ported: the configured item is used as-is.
+        // LegacyCalculators is not consulted here: the configured item is used as-is.
         Item item = rule.output.startsWith("i:") ? ItemFilter.itemOf(rule.output.substring(2)) : null;
         return item == null ? null : StackKey.of(item);
     }

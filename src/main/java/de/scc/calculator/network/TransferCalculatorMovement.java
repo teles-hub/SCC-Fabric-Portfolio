@@ -112,6 +112,7 @@ final class TransferCalculatorMovement {
             if (!remaining.isEmpty()) view.insert(remaining, false);
             moved += pulled.getCount() - remaining.getCount();
         }
+        be.orderMissingExports(view, items, budget - moved);
         return moved > 0;
     }
 
@@ -218,7 +219,7 @@ final class TransferCalculatorMovement {
         return total;
     }
 
-    private static ItemStack insertInto(Storage<ItemVariant> storage, ItemStack stack, boolean simulate) {
+    static ItemStack insertInto(Storage<ItemVariant> storage, ItemStack stack, boolean simulate) {
         if (stack.isEmpty()) return ItemStack.EMPTY;
         try (Transaction transaction = SccTransactions.open()) {
             long inserted = storage.insert(ItemVariant.of(stack), stack.getCount(), transaction);

@@ -4,6 +4,7 @@ import de.scc.calculator.SuperCoolCalculator;
 import de.scc.calculator.network.CalculatorControllerBlockEntity;
 import de.scc.calculator.network.CalculatorControllerMenu;
 import de.scc.calculator.network.ControllerRegistry;
+import de.scc.calculator.network.SccNotices;
 import de.scc.calculator.network.SccSecurity;
 import de.scc.calculator.network.SecurityTerminalAcl;
 import de.scc.calculator.network.WirelessAccess;
@@ -68,7 +69,7 @@ public record ControllerConfigPayload(BlockPos pos, String op) implements Custom
             if (!allowed(controller, player, SecurityTerminalAcl.Right.ORDER)) return;
             String error = controller.applyRule(op.substring(5));
             if (error != null) {
-                player.displayClientMessage(Component.translatable("scc.msg.rules." + error), false);
+                SccNotices.warn(player, Component.translatable("scc.msg.rules." + error));
             }
         } else if (op.startsWith("power:")) {
             if (!allowed(controller, player, SecurityTerminalAcl.Right.BUILD)) return;
@@ -83,7 +84,7 @@ public record ControllerConfigPayload(BlockPos pos, String op) implements Custom
             if (!allowed(controller, player, SecurityTerminalAcl.Right.ORDER)) return;
             String error = controller.applyRecipeRule(op.substring(7), player.getGameProfile().getName());
             if (error != null) {
-                player.displayClientMessage(Component.translatable("scc.msg.rules." + error), false);
+                SccNotices.warn(player, Component.translatable("scc.msg.rules." + error));
             }
         } else if (op.startsWith("upgrade:")) {
             if (!allowed(controller, player, SecurityTerminalAcl.Right.BUILD)) return;

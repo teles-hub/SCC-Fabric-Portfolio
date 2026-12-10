@@ -4,6 +4,7 @@ import de.scc.calculator.network.payload.ControllerRemotePayload;
 import de.scc.calculator.platform.PlatformNetwork;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -56,6 +57,38 @@ public final class CalculatorControllerMenu extends AbstractContainerMenu {
     private final SccHostedNetworkPart.MenuData data;
     private int syncTimer;
 
+    /**
+     * Opening data of the controller menu: the controller position plus the
+     * remote-session flags the original {@code writeOpen} wrote. Antenna and
+     * controller dimensions stay server-side and are not sent.
+     */
+    public record OpenData(BlockPos pos, boolean remote, boolean crafting) {
+        public static final StreamCodec<RegistryFriendlyByteBuf, OpenData> STREAM_CODEC =
+                StreamCodec.of(OpenData::encode, OpenData::decode);
+
+        public OpenData {
+            if (pos == null) throw new IllegalArgumentException("Missing controller position");
+            pos = pos.immutable();
+        }
+
+        public static OpenData local(BlockPos pos) {
+            return new OpenData(pos, false, false);
+        }
+
+        private static void encode(RegistryFriendlyByteBuf buffer, OpenData data) {
+            buffer.writeBlockPos(data.pos());
+            buffer.writeBoolean(data.remote());
+            buffer.writeBoolean(data.crafting());
+        }
+
+        private static OpenData decode(RegistryFriendlyByteBuf buffer) {
+            BlockPos pos = buffer.readBlockPos();
+            boolean remote = buffer.readBoolean();
+            boolean crafting = buffer.readBoolean();
+            return new OpenData(pos, remote, crafting);
+        }
+    }
+
     public CalculatorControllerMenu(int containerId, Inventory inventory, BlockPos pos) {
         this(containerId, inventory, pos, false, false);
     }
@@ -70,22 +103,15 @@ public final class CalculatorControllerMenu extends AbstractContainerMenu {
         this.data = new SccHostedNetworkPart.MenuData(DATA_COUNT, this::addDataSlot);
     }
 
-    public static CalculatorControllerMenu read(int containerId, Inventory inventory, RegistryFriendlyByteBuf buffer) {
-        BlockPos pos = buffer.readBlockPos();
-        boolean remote = buffer.isReadable() && buffer.readBoolean();
-        boolean crafting = buffer.isReadable() && buffer.readBoolean();
-        return new CalculatorControllerMenu(containerId, inventory, pos, remote, crafting);
+    public static CalculatorControllerMenu read(int containerId, Inventory inventory, OpenData data) {
+        return data.remote()
+                ? new CalculatorControllerMenu(containerId, inventory, data.pos(), true, data.crafting())
+                : new CalculatorControllerMenu(containerId, inventory, data.pos());
     }
 
-    public static void writeOpen(RegistryFriendlyByteBuf buffer, BlockPos pos, boolean remote, boolean crafting) {
-        buffer.writeBlockPos(pos);
-        buffer.writeBoolean(remote);
-        buffer.writeBoolean(crafting);
-    }
-
-    static CalculatorControllerMenu remote(int containerId, Inventory inventory, BlockPos pos,
-                                           ResourceKey<Level> controllerDim, BlockPos antennaPos,
-                                           ResourceKey<Level> antennaDim, boolean crafting) {
+    public static CalculatorControllerMenu remote(int containerId, Inventory inventory, BlockPos pos,
+                                                  ResourceKey<Level> controllerDim, BlockPos antennaPos,
+                                                  ResourceKey<Level> antennaDim, boolean crafting) {
         CalculatorControllerMenu menu = new CalculatorControllerMenu(containerId, inventory, pos, true, crafting);
         menu.controllerDim = controllerDim;
         menu.antennaPos = antennaPos;
@@ -107,7 +133,7 @@ public final class CalculatorControllerMenu extends AbstractContainerMenu {
     }
 
     /** Keeps the controller's chunk loaded while a remote terminal watches it. */
-    static void keep(ServerLevel level, BlockPos pos) {
+    public static void keep(ServerLevel level, BlockPos pos) {
         if (!level.isInWorldBounds(pos)) return;
         ChunkPos chunk = new ChunkPos(pos);
         level.getChunkSource().addRegionTicket(KEEP, chunk, 2, chunk);

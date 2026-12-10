@@ -1,5 +1,7 @@
 package de.scc.calculator.client.screen;
 
+import de.scc.calculator.client.SccFonts;
+import de.scc.calculator.client.UiHooks;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -30,6 +32,12 @@ public abstract class SccPanelScreen extends Screen {
     private int sizeFrom;
     private int sizeWant;
     private long openedAt;
+    private boolean dragging;
+    private double grabX;
+    private double grabY;
+    private static final int SNAP = 7;
+    private static final int PIN = 13;
+    protected static final int GRAB_H = 15;
 
     protected SccPanelScreen(Component title) {
         super(title);
@@ -65,8 +73,7 @@ public abstract class SccPanelScreen extends Screen {
      * large-text option, so this only reports a smaller fitting scale.
      */
     public int wantedGuiScale() {
-        int fitting = fittingGuiScale(this.designW(), this.designH());
-        return fitting < currentGuiScale() ? fitting : 0;
+        return SccGuiScale.wanted(SccWindows.guiScale(windowKey()), this.designW(), this.designH());
     }
 
     protected int gripX() {
@@ -107,22 +114,30 @@ public abstract class SccPanelScreen extends Screen {
         }
         if (!active) return;
         if (this.sizing) {
-            float scale = (float) this.sizeWant / Math.max(1, currentGuiScale());
+            float scale = (float) this.sizeWant / Math.max(1, SccGuiScale.current());
             this.preview(graphics, Math.round(this.panelW * scale), Math.round(this.panelH * scale),
                     "x" + this.sizeWant);
         } else {
             SccGui.tooltip(graphics, this.font,
-                    Component.translatable("scc.gui.window.size", currentGuiScale(), maxGuiScale()),
+                    Component.translatable("scc.gui.window.size", SccGuiScale.current(), SccGuiScale.max()),
                     mouseX, mouseY);
         }
     }
 
     @Override
     protected final void init() {
-        // SccFonts is not ported yet; keep the vanilla font.
-        this.font = Minecraft.getInstance().font;
+        this.font = SccFonts.font();
         super.init();
         this.openedAt = Util.getMillis();
+        this.left = this.clampX(this.left);
+        this.top = this.clampY(this.top);
+        if (SccWindows.pinned(this.windowKey())) {
+            int[] offset = SccWindows.offset(this.windowKey());
+            if (offset[0] != 0 || offset[1] != 0) {
+                this.left = this.clampX(this.left + offset[0]);
+                this.top = this.clampY(this.top + offset[1]);
+            }
+        }
         this.sccInit();
     }
 
@@ -132,12 +147,16 @@ public abstract class SccPanelScreen extends Screen {
     @Override
     public final void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         SccGui.resetBatch();
-        // UiHooks.hoverX/hoverY override is not ported yet.
+        if (UiHooks.hoverX >= 0) {
+            mouseX = UiHooks.hoverX;
+            mouseY = UiHooks.hoverY;
+        }
         this.sccRender(graphics, mouseX, mouseY, partialTick);
         boolean modal = this.modalOpen();
         if (this.panelW > 0 && this.panelH > 0) {
+            this.renderPin(graphics, modal ? -10000 : mouseX, modal ? -10000 : mouseY);
             this.renderSizeGrip(graphics, modal ? -10000 : mouseX, modal ? -10000 : mouseY);
-            this.renderFade(graphics);
+            WindowFade.render(graphics, this.openedAt, this.left, this.top, this.panelW, this.panelH);
         }
     }
 
@@ -155,13 +174,32 @@ public abstract class SccPanelScreen extends Screen {
     }
 
     protected boolean sccMouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && this.overPin(mouseX, mouseY)) {
+            this.togglePin();
+            return true;
+        }
         if (button == 0 && this.panelW > 0 && this.overGrip(mouseX, mouseY)) {
             this.sizing = true;
             this.sizeFromX = mouseX;
             this.sizeFromY = mouseY;
-            this.sizeFrom = currentGuiScale();
+            this.sizeFrom = SccGuiScale.current();
             this.sizeWant = this.sizeFrom;
             return true;
+        }
+        if (this.overHeader(mouseX, mouseY)) {
+            if (button == 1) {
+                SccButton.clickSound();
+                SccWindows.reset(this.windowKey());
+                SccWindows.commit();
+                this.rebuildWidgets();
+                return true;
+            }
+            if (button == 0) {
+                this.dragging = true;
+                this.grabX = mouseX - this.left;
+                this.grabY = mouseY - this.top;
+                return true;
+            }
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
@@ -176,7 +214,11 @@ public abstract class SccPanelScreen extends Screen {
                                       double dragX, double dragY) {
         if (this.sizing && button == 0) {
             double delta = (mouseX - this.sizeFromX + (mouseY - this.sizeFromY)) / 2.0;
-            this.sizeWant = clampGuiScale(this.sizeFrom + (int) Math.round(delta / 50.0));
+            this.sizeWant = SccGuiScale.clamp(this.sizeFrom + (int) Math.round(delta / 50.0));
+            return true;
+        }
+        if (this.dragging && button == 0) {
+            this.moveTo(mouseX - this.grabX, mouseY - this.grabY);
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -190,16 +232,17 @@ public abstract class SccPanelScreen extends Screen {
     protected boolean sccMouseReleased(double mouseX, double mouseY, int button) {
         if (this.sizing && button == 0) {
             this.sizing = false;
-            if (this.sizeWant != currentGuiScale()) {
+            if (this.sizeWant != SccGuiScale.current()) {
                 SccButton.clickSound();
-                // SccWindows/SccGuiScale persistence is pending: apply the
-                // vanilla option for this session only.
-                Minecraft minecraft = Minecraft.getInstance();
-                if (minecraft.options != null) {
-                    minecraft.options.guiScale().set(this.sizeWant);
-                    minecraft.resizeDisplay();
-                }
+                SccWindows.guiScale(windowKey(), this.sizeWant);
+                SccGuiScale.apply(this.sizeWant);
+                SccWindows.commit();
             }
+            return true;
+        }
+        if (this.dragging && button == 0) {
+            this.dragging = false;
+            SccWindows.commit();
             return true;
         }
         return super.mouseReleased(mouseX, mouseY, button);
@@ -216,84 +259,82 @@ public abstract class SccPanelScreen extends Screen {
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
-    // --- Local replacements for the missing SccGuiScale/SccWindows helpers ---
-
-    private static int maxGuiScale() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.getWindow() == null ? 4
-                : Math.max(1, minecraft.getWindow().calculateScale(0, minecraft.isEnforceUnicode()));
+    @Override
+    public void removed() {
+        SccGuiScale.restore();
+        super.removed();
     }
 
-    private static int currentGuiScale() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.getWindow() == null ? 1
-                : Math.max(1, (int) Math.round(minecraft.getWindow().getGuiScale()));
+    /** True over the draggable title/header strip. */
+    protected boolean overHeader(double mouseX, double mouseY) {
+        return mouseX >= this.left && mouseX < this.left + this.panelW
+                && mouseY >= this.top && mouseY < this.top + GRAB_H;
     }
 
-    private static int clampGuiScale(int scale) {
-        return Math.max(1, Math.min(maxGuiScale(), scale));
+    protected int pinX() {
+        return this.left + this.panelW - PIN - 2;
     }
 
-    private static int fittingGuiScale(int width, int height) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.getWindow() != null && width > 0 && height > 0) {
-            int screenWidth = minecraft.getWindow().getWidth();
-            int screenHeight = minecraft.getWindow().getHeight();
-            if (screenWidth > 0 && screenHeight > 0) {
-                for (int scale = maxGuiScale(); scale > 1; scale--) {
-                    if (screenWidth / scale >= width && screenHeight / scale >= height) {
-                        return scale;
-                    }
-                }
-                return 1;
-            }
-            return maxGuiScale();
+    protected int pinY() {
+        return this.top + 1;
+    }
+
+    private boolean overPin(double mouseX, double mouseY) {
+        return mouseX >= this.pinX() && mouseX < this.pinX() + PIN
+                && mouseY >= this.pinY() && mouseY < this.pinY() + PIN;
+    }
+
+    private void togglePin() {
+        SccButton.clickSound();
+        String key = this.windowKey();
+        SccWindows.pin(key, !SccWindows.pinned(key));
+        SccWindows.commit();
+        this.rebuildWidgets();
+    }
+
+    protected void renderPin(GuiGraphics graphics, int mouseX, int mouseY) {
+        boolean pinned = SccWindows.pinned(this.windowKey());
+        boolean over = this.overPin(mouseX, mouseY);
+        if (!pinned && !this.dragging && !this.overHeader(mouseX, mouseY)) return;
+        if (over) {
+            graphics.fill(this.pinX() - 1, this.pinY() - 1,
+                    this.pinX() + PIN + 1, this.pinY() + PIN + 1, SccGui.ROW_HOVER);
         }
-        return maxGuiScale();
-    }
-
-    // --- Window fade/sweep, inline port of WindowFade (windowFade defaults to true) ---
-
-    private void renderFade(GuiGraphics graphics) {
-        if (this.openedAt <= 0L) return;
-        long elapsed = Util.getMillis() - this.openedAt;
-        if (elapsed < 0L) return;
-        this.fadeSweep(graphics, elapsed);
-        if (elapsed >= 160L) return;
-        float remaining = 1.0F - (float) elapsed / 160.0F;
-        float squared = remaining * remaining;
-        int rgb = SccGui.BG & 0xFFFFFF;
-        int band = Math.max(1, this.panelH / 8);
-        for (int index = 0; index < 8; index++) {
-            int y0 = this.top + index * band;
-            int y1 = index == 7 ? this.top + this.panelH : y0 + band;
-            if (y1 <= y0) continue;
-            float threshold = index / 16.0F;
-            float alpha = Mth.clamp((squared - threshold) / (1.0F - threshold), 0.0F, 1.0F);
-            int color = Math.round(alpha * 235.0F);
-            if (color > 2) {
-                graphics.fill(this.left, y0, this.left + this.panelW, y1, color << 24 | rgb);
-            }
+        int color = pinned ? SccGui.ACCENT : (over ? SccGui.TEXT : SccGui.MUTED);
+        SccGui.glyph(graphics, "pin_big", this.pinX(), this.pinY(), PIN, PIN, color);
+        if (over) {
+            SccGui.tooltip(graphics, this.font,
+                    Component.translatable(pinned ? "scc.gui.window.unpin" : "scc.gui.window.pin"),
+                    mouseX, mouseY);
         }
     }
 
-    private void fadeSweep(GuiGraphics graphics, long elapsed) {
-        long start = 80L;
-        if (elapsed < start || elapsed >= start + 420L) return;
-        float progress = (float) (elapsed - start) / 420.0F;
-        int width = Math.max(12, this.panelW / 4);
-        int x0 = this.left + Math.round((this.panelW + width) * progress) - width;
-        int rgb = SccGui.ACCENT & 0xFFFFFF;
-        float fade = 1.0F - progress;
-        for (int index = 0; index < width; index++) {
-            int x = x0 + index;
-            if (x < this.left || x >= this.left + this.panelW) continue;
-            float local = (float) index / width * fade;
-            int alpha = Math.round(local * 230.0F);
-            if (alpha > 4) {
-                graphics.fill(x, this.top, x + 1, this.top + 1, alpha << 24 | rgb);
-                graphics.fill(x, this.top + 1, x + 1, this.top + 2, alpha / 3 << 24 | rgb);
-            }
+    private int clampX(int x) {
+        return Math.max(0, Math.min(Math.max(0, this.width - this.panelW), x));
+    }
+
+    private int clampY(int y) {
+        return Math.max(0, Math.min(Math.max(0, this.height - this.panelH), y));
+    }
+
+    private static int snap(int value, int middle, int max) {
+        if (Math.abs(value - middle) <= SNAP) return middle;
+        if (value <= SNAP) return 0;
+        return value >= max - SNAP ? max : value;
+    }
+
+    private void moveTo(double x, double y) {
+        int middleX = (this.width - this.panelW) / 2;
+        int middleY = (this.height - this.panelH) / 2;
+        int nextX = this.clampX(snap((int) Math.round(x), middleX, Math.max(0, this.width - this.panelW)));
+        int nextY = this.clampY(snap((int) Math.round(y), middleY, Math.max(0, this.height - this.panelH)));
+        int[] offset = SccWindows.offset(this.windowKey());
+        if (offset[0] != nextX - middleX || offset[1] != nextY - middleY
+                || !SccWindows.pinned(this.windowKey())) {
+            SccWindows.set(this.windowKey(), nextX - middleX, nextY - middleY);
+            SccWindows.pin(this.windowKey(), true);
+            this.rebuildWidgets();
         }
     }
+
 }

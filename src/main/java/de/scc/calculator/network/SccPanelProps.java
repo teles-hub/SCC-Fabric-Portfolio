@@ -33,5 +33,15 @@ public final class SccPanelProps {
         return state;
     }
 
+    /** Panel depth in pixels: monitors and connectors are one pixel thicker than a plain wall panel. */
+    public static int thickness(BlockState state) {
+        Block block = state.getBlock();
+        return !(block instanceof SccStorageConnectorBlock)
+                && !(block instanceof CraftingMonitorBlock)
+                && !(block instanceof CalculatorMonitorBlock)
+                && !(block instanceof StorageMonitorBlock)
+                ? 2 : 3;
+    }
+
     public static Direction drawnFacing(Direction facing) { return facing.getOpposite(); }
 }

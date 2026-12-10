@@ -62,7 +62,9 @@ public final class StorageOverviewScreen extends Screen {
     public static void acceptActionResult(NetworkActionResultPayload payload) {
         Minecraft client = Minecraft.getInstance();
         if (client.screen instanceof StorageOverviewScreen screen && screen.pos.equals(payload.pos())) {
-            screen.notice = Component.translatable("screen.scc.network.deposit." + payload.status(), payload.amount());
+            String prefix = payload.status().startsWith("order_") || payload.status().startsWith("job_")
+                    ? "screen.scc.terminal." : "screen.scc.network.deposit.";
+            screen.notice = Component.translatable(prefix + payload.status(), payload.amount());
             screen.noticeTicks = 100;
         }
     }

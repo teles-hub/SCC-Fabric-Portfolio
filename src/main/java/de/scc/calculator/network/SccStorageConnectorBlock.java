@@ -44,7 +44,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /** Directional external-storage bridge with Fabric Transfer API endpoints. */
-public final class SccStorageConnectorBlock extends Block implements EntityBlock, SimpleWaterloggedBlock, SccFacadeFaces {
+public final class SccStorageConnectorBlock extends Block implements EntityBlock, SimpleWaterloggedBlock, SccFacadeFaces, CablePart {
     public static final MapCodec<SccStorageConnectorBlock> CODEC = simpleCodec(SccStorageConnectorBlock::new);
     public static final DirectionProperty FACING = BlockStateProperties.FACING;
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
@@ -62,18 +62,27 @@ public final class SccStorageConnectorBlock extends Block implements EntityBlock
     public static final BooleanProperty UP = SccCableBlock.UP;
     public static final BooleanProperty DOWN = SccCableBlock.DOWN;
     private static final Direction[] DIRECTIONS = Direction.values();
+    /** Plate flush with the storage-facing side, indexed by {@link Direction#get3DDataValue()}. */
+    private static final VoxelShape[] PLATES = {
+            Block.box(1, 0, 1, 15, 3, 15),     // DOWN
+            Block.box(1, 13, 1, 15, 16, 15),   // UP
+            Block.box(1, 1, 0, 15, 15, 3),     // NORTH
+            Block.box(1, 1, 13, 15, 15, 16),   // SOUTH
+            Block.box(0, 1, 1, 3, 15, 15),     // WEST
+            Block.box(13, 1, 1, 16, 15, 15)    // EAST
+    };
     /**
      * Faithful port of the original connector geometry: a plate flush with the
      * storage-facing side plus the plug body reaching toward the block centre.
      * Indexed by {@link Direction#get3DDataValue()}.
      */
     private static final VoxelShape[] BASES = {
-            Shapes.or(Block.box(1, 0, 1, 15, 3, 15), Block.box(5, 3, 5, 11, 11, 11)),   // DOWN
-            Shapes.or(Block.box(1, 13, 1, 15, 16, 15), Block.box(5, 5, 5, 11, 13, 11)), // UP
-            Shapes.or(Block.box(1, 1, 0, 15, 15, 3), Block.box(5, 5, 3, 11, 11, 11)),   // NORTH
-            Shapes.or(Block.box(1, 1, 13, 15, 15, 16), Block.box(5, 5, 5, 11, 11, 13)), // SOUTH
-            Shapes.or(Block.box(0, 1, 1, 3, 15, 15), Block.box(3, 5, 5, 11, 11, 11)),   // WEST
-            Shapes.or(Block.box(13, 1, 1, 16, 15, 15), Block.box(5, 5, 5, 13, 11, 11))  // EAST
+            Shapes.or(PLATES[0], Block.box(5, 3, 5, 11, 11, 11)),   // DOWN
+            Shapes.or(PLATES[1], Block.box(5, 5, 5, 11, 13, 11)),   // UP
+            Shapes.or(PLATES[2], Block.box(5, 5, 3, 11, 11, 11)),   // NORTH
+            Shapes.or(PLATES[3], Block.box(5, 5, 5, 11, 11, 13)),   // SOUTH
+            Shapes.or(PLATES[4], Block.box(3, 5, 5, 11, 11, 11)),   // WEST
+            Shapes.or(PLATES[5], Block.box(5, 5, 5, 13, 11, 11))    // EAST
     };
     private static final VoxelShape[] ARMS = {
             Block.box(6, 0, 6, 10, 3, 10), Block.box(6, 13, 6, 10, 16, 10),
@@ -244,6 +253,11 @@ public final class SccStorageConnectorBlock extends Block implements EntityBlock
 
     @Override protected VoxelShape getOcclusionShape(BlockState state, BlockGetter world, BlockPos pos) {
         return SccFacadeShell.occlusion(state, super.getOcclusionShape(state, world, pos));
+    }
+
+    /** Plate flush with the storage-facing side, without the plug body. */
+    public static VoxelShape plate(Direction direction) {
+        return PLATES[direction.get3DDataValue()];
     }
 
     public static BooleanProperty propertyFor(Direction direction) {

@@ -137,8 +137,8 @@ public final class SccNetworkAntennaBlock extends Block implements EntityBlock, 
         }
         if (stack.getItem() instanceof WirelessTerminalItem) {
             WirelessAccess.link(stack, pos, level.dimension());
-            player.displayClientMessage(Component.translatable("scc.msg.wireless.linked",
-                    pos.getX(), pos.getY(), pos.getZ()), true);
+            SccNotices.say(player, Component.translatable("scc.msg.wireless.linked",
+                    pos.getX(), pos.getY(), pos.getZ()));
             return ItemInteractionResult.SUCCESS;
         }
         // One upgrade per press: a held right button repeats every four ticks, and in
@@ -146,19 +146,19 @@ public final class SccNetworkAntennaBlock extends Block implements EntityBlock, 
         // the whole upgrade track out before the player could open the interface.
         if (stack.is(SccItems.RANGE_UPGRADE.get())) {
             if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
-            if (!antenna.addRangeUpgrade()) player.displayClientMessage(Component.translatable("scc.msg.antenna.full"), true);
+            if (!antenna.addRangeUpgrade()) SccNotices.say(player, Component.translatable("scc.msg.antenna.full"));
             else { consume(stack, player); tellStatus(player, antenna); }
             return ItemInteractionResult.SUCCESS;
         }
         if (stack.is(SccItems.INFINITE_RANGE_UPGRADE.get())) {
             if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
-            if (!antenna.addInfiniteUpgrade()) player.displayClientMessage(Component.translatable("scc.msg.antenna.full"), true);
+            if (!antenna.addInfiniteUpgrade()) SccNotices.say(player, Component.translatable("scc.msg.antenna.full"));
             else { consume(stack, player); tellStatus(player, antenna); }
             return ItemInteractionResult.SUCCESS;
         }
         if (stack.is(SccItems.DIMENSIONAL_UPGRADE.get())) {
             if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
-            if (!antenna.addDimensionalUpgrade()) player.displayClientMessage(Component.translatable("scc.msg.antenna.full"), true);
+            if (!antenna.addDimensionalUpgrade()) SccNotices.say(player, Component.translatable("scc.msg.antenna.full"));
             else { consume(stack, player); tellStatus(player, antenna); }
             return ItemInteractionResult.SUCCESS;
         }
@@ -209,7 +209,7 @@ public final class SccNetworkAntennaBlock extends Block implements EntityBlock, 
                 : antenna.infinite()
                     ? Component.translatable("scc.msg.antenna.dimension").getString()
                     : Integer.toString(antenna.range());
-        player.displayClientMessage(Component.translatable("scc.msg.antenna.info", antenna.rangeUpgrades(), range), false);
+        SccNotices.say(player, Component.translatable("scc.msg.antenna.info", antenna.rangeUpgrades(), range));
     }
 
     private static void consume(ItemStack stack, Player player) {

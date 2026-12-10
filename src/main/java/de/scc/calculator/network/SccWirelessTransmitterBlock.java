@@ -139,7 +139,7 @@ public final class SccWirelessTransmitterBlock extends Block implements EntityBl
             if (stack.is(SccItems.RANGE_UPGRADE.get())) {
                 if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
                 if (!transmitter.addRangeUpgrade()) {
-                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"), true);
+                    SccNotices.say(player, net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"));
                 } else {
                     consume(stack, player);
                 }
@@ -148,7 +148,7 @@ public final class SccWirelessTransmitterBlock extends Block implements EntityBl
             if (stack.is(SccItems.INFINITE_RANGE_UPGRADE.get())) {
                 if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
                 if (!transmitter.addInfiniteUpgrade()) {
-                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"), true);
+                    SccNotices.say(player, net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"));
                 } else {
                     consume(stack, player);
                 }
@@ -157,7 +157,7 @@ public final class SccWirelessTransmitterBlock extends Block implements EntityBl
             if (stack.is(SccItems.DIMENSIONAL_UPGRADE.get())) {
                 if (!SccUpgradeGuard.beginUse(player)) return ItemInteractionResult.SUCCESS;
                 if (!transmitter.addDimensionalUpgrade()) {
-                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"), true);
+                    SccNotices.say(player, net.minecraft.network.chat.Component.translatable("scc.msg.antenna.full"));
                 } else {
                     consume(stack, player);
                 }
@@ -174,11 +174,11 @@ public final class SccWirelessTransmitterBlock extends Block implements EntityBl
                     GlobalPos target = GlobalPos.of(level.dimension(), pos);
                     if (target.equals(current)) {
                         directory.clearDefault(player.getUUID());
-                        player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.transmitter.default.off"), true);
+                        SccNotices.say(player, net.minecraft.network.chat.Component.translatable("scc.msg.transmitter.default.off"));
                     } else {
                         directory.setDefault(player.getUUID(), target);
-                        player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                                "scc.msg.transmitter.default.on", pos.getX(), pos.getY(), pos.getZ()), true);
+                        SccNotices.say(player, net.minecraft.network.chat.Component.translatable(
+                                "scc.msg.transmitter.default.on", pos.getX(), pos.getY(), pos.getZ()));
                     }
                     return ItemInteractionResult.SUCCESS;
                 }

@@ -2,6 +2,7 @@ package de.scc.calculator.platform.storage;
 
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.fabricmc.fabric.api.transfer.v1.storage.base.SingleSlotStorage;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -43,6 +44,11 @@ public class SccItemStackHandler implements SccItemHandler {
 
     public Storage<ItemVariant> asStorage() {
         return this.storage;
+    }
+
+    /** Single-slot view, e.g. for a {@code ContainerItemContext} that must write back into the slot. */
+    public SingleSlotStorage<ItemVariant> getSlot(int slot) {
+        return this.storage.getSlot(slot);
     }
 
     @Override

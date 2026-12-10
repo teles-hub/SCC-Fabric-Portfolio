@@ -16,9 +16,8 @@ import java.util.UUID;
  *
  * <p>Reconstructs SCC 1.6.5 {@code SccSecurity} on top of the ACL that already
  * lives on the Security Terminal: {@code may/mayId/mayManage/check/checkBreak/
- * mayJoin}, the reach check, and the parse/show helpers. {@code SccNotices} is
- * replaced by plain player messages and FTB team lookups stay with the ACL's
- * scoreboard-team path.</p>
+ * mayJoin}, the reach check, and the parse/show helpers. FTB team lookups stay
+ * with the ACL's scoreboard-team path.</p>
  */
 public final class SccSecurity {
     private static final double REACH = 12.0;
@@ -91,8 +90,8 @@ public final class SccSecurity {
     public static boolean check(@Nullable Player player, @Nullable SccNetworkView view, Right right) {
         if (may(player, view, right)) return true;
         if (player != null) {
-            player.displayClientMessage(Component.translatable("scc.msg.security.denied",
-                    Component.translatable("scc.right." + right.id())), false);
+            SccNotices.say(player, Component.translatable("scc.msg.security.denied",
+                    Component.translatable("scc.right." + right.id())));
         }
         return false;
     }
@@ -102,7 +101,7 @@ public final class SccSecurity {
         if (!ControllerRegistry.securityEnabled()) return true;
         if (entity instanceof CalculatorControllerBlockEntity controller) {
             if (mayManage(player, controller)) return true;
-            player.displayClientMessage(Component.translatable("scc.msg.security.controller"), false);
+            SccNotices.say(player, Component.translatable("scc.msg.security.controller"));
             return false;
         }
         return check(player, networkOf(entity), Right.BUILD);

@@ -55,7 +55,7 @@ public final class QuarryMarkerBlock extends Block {
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
                                                Player player, BlockHitResult hit) {
         if (!(level instanceof ServerLevel)) return InteractionResult.SUCCESS;
-        player.displayClientMessage(Component.translatable("scc.msg.quarry.marker.legacy"), false);
+        SccNotices.say(player, Component.translatable("scc.msg.quarry.marker.legacy"));
         return InteractionResult.CONSUME;
     }
 }

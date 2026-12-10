@@ -39,8 +39,8 @@ import java.util.Map;
  * Fabric block implementation for the six SCC storage families.
  *
  * <p>The SCC 1.6.5 block used the same FILL state, fill-level calculation,
- * device properties and block-entity loot payload. Its GUI interaction is
- * intentionally not wired yet because StorageConnectorMenu is still pending.</p>
+ * device properties and block-entity loot payload. Its GUI interaction opens
+ * the ported {@link SccStorageConnectorMenu} from {@code useWithoutItem}.</p>
  */
 public final class FabricSccStorageBlock extends Block implements EntityBlock, SccStorageBlock {
     public static final IntegerProperty FILL = IntegerProperty.create("fill", 0, 4);

@@ -54,7 +54,7 @@ import java.util.UUID;
  * provider is unavailable. Drops use vanilla loot tables before any optional
  * compatibility hook is applied.</p>
  */
-public final class StarQuarryBlockEntity extends BlockEntity implements MenuProvider, NetworkNode {
+public final class StarQuarryBlockEntity extends BlockEntity implements MenuProvider, NetworkNode, SccPowerGrid.Consumer {
     public static final int CARD_SLOTS = 6;
     public static final int BUFFER_SLOTS = 9;
     public static final int FIELDS = 6;
@@ -379,13 +379,41 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
         setChanged();
     }
 
-    public boolean consumeEnergy(SccNetworkView network, long cost) {
-        long drawn = QuarryPowerAccess.draw(network, cost, false);
+    /** Original StarQuarry power group: machines. */
+    @Override
+    public String powerGroup() {
+        return SccPowerGrid.MACHINES;
+    }
+
+    public boolean consumeEnergy(SccNetworkView network, long cost) {        long drawn = QuarryPowerAccess.draw(network, cost, false);
         if (drawn <= 0L) return false;
         energy = Math.min(Integer.MAX_VALUE, energy + (int) Math.min(drawn, Integer.MAX_VALUE));
         lastCost = (int) Math.min(drawn, Integer.MAX_VALUE);
         setChanged();
         return true;
+    }
+
+    /**
+     * Live network for this quarry.
+     *
+     * <p>The quarry's own cell is always the scan origin, but a storage
+     * connector that sits against the quarry exposes no network port on its
+     * storage face, so the adjacent cable component would stay invisible.
+     * Rooting the view at an adjacent recognised node keeps that network
+     * reachable - the same fallback the Interface uses. A quarry that is
+     * already part of an online component keeps its own view untouched.</p>
+     */
+    public SccNetworkView network() {
+        if (level == null) return SccNetworkView.empty(null, worldPosition);
+        SccNetworkView view = SccNetworkCache.view(level, worldPosition);
+        if (view.online()) return view;
+        for (Direction direction : Direction.values()) {
+            BlockPos neighbour = worldPosition.relative(direction);
+            if (!level.hasChunkAt(neighbour) || !SccNetworkScanner.isNode(level, neighbour)) continue;
+            SccNetworkView adjacent = SccNetworkCache.view(level, neighbour);
+            if (adjacent.online()) return adjacent;
+        }
+        return view;
     }
 
     /**

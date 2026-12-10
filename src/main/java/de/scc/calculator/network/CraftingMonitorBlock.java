@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
@@ -111,6 +112,8 @@ public final class CraftingMonitorBlock extends Block implements EntityBlock, Si
         CraftingMonitorBlockEntity master = (CraftingMonitorBlockEntity) MonitorWalls.master(monitor);
         if (player.isShiftKeyDown()) {
             MonitorSlotGesture.cycle(master, level, pos, player);
+        } else if (player instanceof ServerPlayer serverPlayer) {
+            JobDetails.openMonitor(serverPlayer, master);
         } else {
             master.report(player);
         }

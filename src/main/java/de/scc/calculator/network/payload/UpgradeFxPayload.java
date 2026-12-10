@@ -1,7 +1,6 @@
 package de.scc.calculator.network.payload;
 
 import de.scc.calculator.SuperCoolCalculator;
-import de.scc.calculator.network.SccTier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -22,11 +21,11 @@ public record UpgradeFxPayload(BlockPos pos, int from, int to) implements Custom
 
     private static UpgradeFxPayload decode(RegistryFriendlyByteBuf buffer) {
         BlockPos pos = buffer.readBlockPos();
+        // from/to are packed RGB colours (SccTier.color()), not tier ordinals.
         int from = buffer.readVarInt();
         int to = buffer.readVarInt();
-        int tiers = SccTier.values().length;
-        if (from < 0 || from >= tiers || to < 0 || to >= tiers) {
-            throw new IllegalArgumentException("Invalid SCC upgrade effect tier");
+        if ((from & ~0xFFFFFF) != 0 || (to & ~0xFFFFFF) != 0) {
+            throw new IllegalArgumentException("Invalid SCC upgrade effect colour");
         }
         return new UpgradeFxPayload(pos, from, to);
     }

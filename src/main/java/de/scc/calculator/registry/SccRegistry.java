@@ -150,8 +150,8 @@ public final class SccRegistry {
         // classpath of every harness test; the core set is the floor. Every
         // holder is still validated for binding and uniqueness below, and the
         // real-mod totals are asserted by the registry contract tests.
-        if (registeredItems.size() < 74) {
-            throw new IllegalStateException("SCC item registry invariant failed: expected at least 36 storage BlockItems + 21 network BlockItems (7 quarry) + Substance + Facade + 3 upgrades + 2 wireless terminals + Survey Tool + 7 cards + Star Shard + Red Dwarf Ember");
+        if (registeredItems.size() < 75) {
+            throw new IllegalStateException("SCC item registry invariant failed: expected at least 36 storage BlockItems + 21 network BlockItems (7 quarry) + Substance + Facade + 3 upgrades + 2 wireless terminals + Survey Tool + 7 cards + Star Shard + Red Dwarf Ember + Wrench + Network Tool + Guide");
         }
         Set<ResourceLocation> itemIds = new HashSet<>();
         for (var item : registeredItems) {
@@ -181,7 +181,11 @@ public final class SccRegistry {
                 || !SccItems.RANGE_UPGRADE.isBound() || !SccItems.INFINITE_RANGE_UPGRADE.isBound()
                 || !SccItems.DIMENSIONAL_UPGRADE.isBound()
                 || !SccItems.STAR_SHARD.isBound() || !SccItems.RED_DWARF_EMBER.isBound()
+                || !SccItems.WRENCH.isBound()
+                || !SccItems.NETWORK_TOOL.isBound()
+                || !SccItems.GUIDE.isBound()
                 || !SccMenus.TERMINAL.isBound() || !SccMenus.CRAFTING_TERMINAL.isBound()
+                || !SccMenus.RESTOCK.isBound()
                 || !SccMenus.REDSTONE_EMITTER.isBound() || !SccMenus.STORAGE_CONNECTOR.isBound()
                 || !SccMenus.ANTENNA.isBound() || !MAIN_TAB.isBound()
                 || !SccMenus.REQUESTER.isBound()

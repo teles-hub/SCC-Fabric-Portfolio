@@ -1,7 +1,7 @@
 package de.scc.calculator.network;
 
 import de.scc.calculator.compat.accessories.SccAccessoriesCompat;
-import net.fabricmc.loader.api.FabricLoader;
+import de.scc.calculator.platform.PlatformUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -89,7 +89,7 @@ public final class WirelessAccess {
         }
         // Accessories is optional at the mod boundary but is shipped by Cobbleverse 1.8.0.
         // Isolate API linkage in SccAccessoriesCompat so SCC still loads without Accessories.
-        if (FabricLoader.getInstance().isModLoaded("accessories")) {
+        if (PlatformUtils.isModLoaded("accessories")) {
             return SccAccessoriesCompat.findEquipped(player, effective);
         }
         return ItemStack.EMPTY;
@@ -124,7 +124,7 @@ public final class WirelessAccess {
     public static boolean refuseOwnTerminal(Player player, ItemStack stack,
                                             @Nullable BlockPos pos, @Nullable ResourceKey<Level> dimension) {
         if (!keepsWindowOpen(player, stack, pos, dimension)) return false;
-        player.displayClientMessage(Component.translatable("scc.msg.wireless.inuse"), true);
+        SccNotices.say(player, Component.translatable("scc.msg.wireless.inuse"));
         return true;
     }
 
@@ -245,18 +245,18 @@ public final class WirelessAccess {
         BlockPos pos = linkedPos(stack);
         ResourceKey<Level> dimension = linkedDim(stack);
         if (pos == null || dimension == null) {
-            player.displayClientMessage(Component.translatable("scc.msg.wireless.unlinked"), true);
+            SccNotices.say(player, Component.translatable("scc.msg.wireless.unlinked"));
             return false;
         }
         // Opening a portable terminal is an explicit request for the linked
         // antenna; unlike passive validation it may load that single chunk.
         SccNetworkAntennaBlockEntity antenna = antenna(player, stack, true);
         if (antenna == null) {
-            player.displayClientMessage(Component.translatable("scc.msg.wireless.noantenna"), true);
+            SccNotices.say(player, Component.translatable("scc.msg.wireless.noantenna"));
             return false;
         }
         if (!inRange(player, antenna, dimension)) {
-            player.displayClientMessage(Component.translatable("scc.msg.wireless.outofrange", antenna.range()), true);
+            SccNotices.say(player, Component.translatable("scc.msg.wireless.outofrange", antenna.range()));
             return false;
         }
         if (!allowsAccess(player, pos, dimension)) {
@@ -291,10 +291,25 @@ public final class WirelessAccess {
     public static boolean openFromInventory(ServerPlayer player) {
         ItemStack terminal = findTerminal(player);
         if (terminal.isEmpty()) {
-            player.displayClientMessage(Component.translatable("scc.msg.wireless.none"), true);
+            SccNotices.say(player, Component.translatable("scc.msg.wireless.none"));
             return false;
         }
         return open(player, terminal);
+    }
+
+    /** Original {@code openFromInventory(player, crafting)}: prefer the requested terminal kind. */
+    public static void openFromInventory(ServerPlayer player, boolean crafting) {
+        ItemStack terminal = findTerminal(player, crafting);
+        if (terminal.isEmpty()) {
+            terminal = findAny(player);
+        }
+
+        if (terminal.isEmpty()) {
+            SccNotices.say(player, Component.translatable("scc.msg.wireless.none"));
+        } else {
+            boolean isCrafting = terminal.getItem() instanceof WirelessTerminalItem item && item.crafting();
+            open(player, terminal, isCrafting);
+        }
     }
 
     public static boolean stillValid(Player player, BlockPos pos,

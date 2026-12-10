@@ -68,11 +68,38 @@ public final class SccServerRecipePlanner {
 
         Prepared prepared = prepare(level, terminalPos);
         if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
+        return planLinesPrepared(prepared, order.lines(), owner);
+    }
 
+    /**
+     * Plans several target lines after scanning the recipe book once. The
+     * order-book plan batch uses this instead of preparing per line; the
+     * saved-list path shares the same bounded loop.
+     */
+    public static BatchOutcome planLines(ServerLevel level, BlockPos terminalPos,
+                                         List<OrderBook.Line> lines, UUID owner) {
+        if (level == null || terminalPos == null || owner == null || lines == null || lines.isEmpty()) {
+            return BatchOutcome.failure("order_plan_invalid");
+        }
+        if (level.isClientSide || !level.hasChunkAt(terminalPos)
+                || !(level.getBlockEntity(terminalPos) instanceof SccTerminalBlockEntity)) {
+            return BatchOutcome.failure("order_plan_unavailable");
+        }
+        if (lines.size() > OrderBook.MAX_BATCH) {
+            return BatchOutcome.failure("order_plan_limit");
+        }
+        Prepared prepared = prepare(level, terminalPos);
+        if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
+        return planLinesPrepared(prepared, lines, owner);
+    }
+
+    /** Shared bounded loop: one recipe-book snapshot, one job per validated target. */
+    private static BatchOutcome planLinesPrepared(Prepared prepared, List<OrderBook.Line> lines, UUID owner) {
+        SccTerminalBlockEntity terminal = prepared.terminal();
         int created = 0;
         int skipped = 0;
         int failed = 0;
-        for (OrderBook.Line line : order.lines()) {
+        for (OrderBook.Line line : lines) {
             if (terminal.craftJobs().hasActiveTarget(line.key())) {
                 skipped++;
                 continue;
@@ -189,6 +216,7 @@ public final class SccServerRecipePlanner {
         if (plan.graph == null) {
             RecipeBook book = plan.scan.book();
             addCustomRecipes(level, SccNetworkCache.view(level, plan.terminalPos), book);
+            de.scc.calculator.compat.ironfurnaces.IronFurnaceCatalysts.add(book);
             de.scc.calculator.compat.chisel.Chisels.add(book, level);
             book.sort();
             if (book.isEmpty()) return plan.finish("reserve_failed");
@@ -292,6 +320,7 @@ public final class SccServerRecipePlanner {
             if (++chunks >= MAX_SCAN_CHUNKS) return Prepared.failure("job_recipe_limit");
         }
         addCustomRecipes(level, view, book);
+        de.scc.calculator.compat.ironfurnaces.IronFurnaceCatalysts.add(book);
         de.scc.calculator.compat.chisel.Chisels.add(book, level);
         book.sort();
         if (book.isEmpty()) return Prepared.failure("job_no_recipes");
@@ -401,9 +430,13 @@ public final class SccServerRecipePlanner {
                 if (!seen.add(calculator)) continue;
                 if (!calculator.patternModule() || !calculator.hasInventory()) continue;
                 for (int slot = 0; slot < calculator.slots(); slot++) {
-                    CustomProcessingCalculatorBlockEntity.CustomRecipe recipe = calculator.recipe(slot);
+                    CustomRecipe recipe = calculator.recipe(slot);
                     if (recipe == null || !recipe.usable()) continue;
-                    book.add(customSccRecipe(calculator, slot, recipe));
+                    SccRecipe converted = customSccRecipe(calculator, slot, recipe);
+                    book.add(converted);
+                    for (Map.Entry<String, Long> note : recipe.chemicalNotes().entrySet()) {
+                        book.addChemicalInput(converted.id(), note.getKey(), note.getValue(), List.of());
+                    }
                 }
             }
         }
@@ -423,18 +456,15 @@ public final class SccServerRecipePlanner {
     }
 
     /**
-     * Same shape the original {@code CustomRecipe.toSccRecipe} produced: the
-     * calculator's own category is the recipe type and its revision-bearing id
-     * identifies the owner, so dispatch can resolve it back to this book.
+     * The original {@code CustomRecipe.toSccRecipe}: the calculator's own
+     * category is the recipe type and its revision-bearing id identifies the
+     * owner, so dispatch can resolve it back to this book. Fluids and consumed
+     * substance fluids become recipe fluids; chemical inputs are registered
+     * separately as chemical notes.
      */
     private static SccRecipe customSccRecipe(CustomProcessingCalculatorBlockEntity calculator, int slot,
-                                             CustomProcessingCalculatorBlockEntity.CustomRecipe recipe) {
-        List<SccRecipe.Input> inputs = new ArrayList<>(recipe.inputs().size());
-        for (CustomProcessingCalculatorBlockEntity.CustomRecipe.Entry entry : recipe.inputs()) {
-            inputs.add(new SccRecipe.Input(List.of(entry.key()), entry.count(), true));
-        }
-        return new SccRecipe(calculator.recipeId(slot), calculator.customCategory(), "Custom",
-                recipe.output(), recipe.outputCount(), inputs);
+                                             CustomRecipe recipe) {
+        return recipe.toSccRecipe(calculator.customCategory(), calculator.recipeId(slot));
     }
 
     /**

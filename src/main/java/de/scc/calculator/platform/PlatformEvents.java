@@ -1,17 +1,25 @@
 package de.scc.calculator.platform;
 
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import de.scc.calculator.SccConfig;
 import de.scc.calculator.network.GravityLift;
+import de.scc.calculator.network.MagnetPickup;
 import de.scc.calculator.network.ModuleSlots;
 import de.scc.calculator.network.OrbitalOres;
+import de.scc.calculator.network.RestockTicker;
 import de.scc.calculator.network.SccNetworkCache;
 import de.scc.calculator.network.SccCraftingTerminalNetwork;
 import de.scc.calculator.network.SccCableBusBlock;
 import de.scc.calculator.network.SccHostedNetworkPart;
 import de.scc.calculator.network.StarQuarryBlockEntity;
+import de.scc.calculator.network.payload.GuideOpenPayload;
 import de.scc.calculator.registry.SccNetworkBlocks;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
@@ -50,6 +58,7 @@ public final class PlatformEvents {
             PlatformNetwork.clearPlayerSession(handler.player.getUUID());
             SccCraftingTerminalNetwork.clearPlayer(handler.player.getUUID());
             GravityLift.clear(handler.player.getUUID());
+            MagnetPickup.forget(handler.player);
         });
         // Vanilla 1.21.1 has no NeoForge-style BlockEntity.onLoad callback.
         // Invalidate network topology at chunk lifecycle boundaries instead.
@@ -70,7 +79,11 @@ public final class PlatformEvents {
             return InteractionResult.CONSUME;
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            // No global server tick hook: per-block server tickers are registered with the blocks.
+            // Fabric has no per-player tick event; the original PlayerTickEvent.Post
+            // becomes one restock pass per online player per server tick.
+            for (net.minecraft.server.level.ServerPlayer player : server.getPlayerList().getPlayers()) {
+                RestockTicker.tick(player);
+            }
         });
         ServerTickEvents.END_WORLD_TICK.register(world -> {
             // No global world tick hook: BlockEntity tickers own their own work.
@@ -90,7 +103,30 @@ public final class PlatformEvents {
             return true;
         });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            // No /scc command is implemented; interaction is via blocks, screens and payloads.
+            // Minimal trigger for the guide payload: original /scc guide [chapter] [head].
+            dispatcher.register(Commands.literal("scc")
+                    .then(Commands.literal("guide")
+                            .executes(context -> guide(context.getSource(), "", ""))
+                            .then(Commands.argument("chapter", StringArgumentType.word())
+                                    .executes(context -> guide(context.getSource(),
+                                            StringArgumentType.getString(context, "chapter"), ""))
+                                    .then(Commands.argument("head", StringArgumentType.word())
+                                            .executes(context -> guide(context.getSource(),
+                                                    StringArgumentType.getString(context, "chapter"),
+                                                    StringArgumentType.getString(context, "head")))))));
         });
+    }
+
+    /** Original {@code SccCommands.guide}: truncates both anchors to the payload's 64 chars. */
+    private static int guide(CommandSourceStack source, String chapter, String head) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("Only players can open the SCC Manual."));
+            return 0;
+        }
+        PlatformNetwork.sendToPlayer(player, new GuideOpenPayload(
+                chapter.length() > 64 ? chapter.substring(0, 64) : chapter,
+                head.length() > 64 ? head.substring(0, 64) : head));
+        return 1;
     }
 }

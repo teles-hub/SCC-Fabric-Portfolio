@@ -47,6 +47,8 @@ public final class SccBalance {
      * Registry keys are strings so this balance class stays independent of the
      * Minecraft classpath (the tier/registry contract tests compile it alone).</p>
      */
+
+
     public record OrbitalValues(boolean useWorldgen, int fePerHaul,
                                 Map<SccTier, Integer> ticks,
                                 Map<SccTier, Double> exponents,

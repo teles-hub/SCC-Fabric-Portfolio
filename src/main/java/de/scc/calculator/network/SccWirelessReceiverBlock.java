@@ -126,7 +126,7 @@ public final class SccWirelessReceiverBlock extends Block implements EntityBlock
                         net.minecraft.world.level.block.entity.BlockEntity candidate = target.getBlockEntity(defaultPos.pos());
                         if (!(candidate instanceof SccWirelessTransmitterBlockEntity transmitter)) {
                             SccWirelessDirectory.get(level.getServer()).clearDefault(player.getUUID());
-                            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.transmitter.default.gone"), true);
+                            SccNotices.warn(player, net.minecraft.network.chat.Component.translatable("scc.msg.transmitter.default.gone"));
                             return;
                         }
                         if (transmitter.owner() != null && !player.getUUID().equals(transmitter.owner())) {

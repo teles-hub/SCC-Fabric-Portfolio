@@ -1,5 +1,6 @@
 package de.scc.calculator.registry;
 
+import de.scc.calculator.network.RestockMenu;
 import de.scc.calculator.network.SccTerminalMenu;
 import de.scc.calculator.network.StarQuarryMenu;
 import de.scc.calculator.network.SccCraftingTerminalMenu;
@@ -14,10 +15,12 @@ import de.scc.calculator.network.ConstructorMenu;
 import de.scc.calculator.network.DestructorMenu;
 import de.scc.calculator.network.ItemCollectorMenu;
 import de.scc.calculator.network.EnergizingSocketMenu;
+import de.scc.calculator.network.StellarDistributorMenu;
 import de.scc.calculator.network.TerminalMenuOpenData;
 import de.scc.calculator.platform.registry.PlatformRegistry;
 import de.scc.calculator.platform.registry.SccHolder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.inventory.MenuType;
 import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerType;
 
 /** Mensagens e menus reais do SCC, inclusive terminais remotos e antena. */
@@ -51,6 +54,12 @@ public final class SccMenus {
             PlatformRegistry.registerBlockMenu("item_collector", ItemCollectorMenu::new);
     public static final SccHolder<ExtendedScreenHandlerType<EnergizingSocketMenu, BlockPos>> ENERGIZING_SOCKET =
             PlatformRegistry.registerBlockMenu("energizing_socket", EnergizingSocketMenu::new);
+    public static final SccHolder<ExtendedScreenHandlerType<StellarDistributorMenu, BlockPos>> STELLAR_DISTRIBUTOR =
+            PlatformRegistry.registerBlockMenu("stellar_distributor", StellarDistributorMenu::new);
+
+    /** Portable wireless terminal restock editor (no extra open data). */
+    public static final SccHolder<MenuType<RestockMenu>> RESTOCK =
+            PlatformRegistry.registerSimpleMenu("restock", RestockMenu::new);
 
     private SccMenus() { }
 

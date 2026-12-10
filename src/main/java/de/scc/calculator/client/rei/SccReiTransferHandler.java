@@ -2,17 +2,24 @@ package de.scc.calculator.client.rei;
 
 import de.scc.calculator.calc.RecipeUtil;
 import de.scc.calculator.calc.StackKey;
+import de.scc.calculator.client.JeiTransfer;
 import de.scc.calculator.client.PlatformNetworkClient;
 import de.scc.calculator.network.SccCraftingTerminalMenu;
+import de.scc.calculator.network.SccRequesterMenu;
+import de.scc.calculator.network.SccTerminalMenu;
 import de.scc.calculator.network.payload.CraftingGridTransferPayload;
+import de.scc.calculator.platform.storage.SccFluidStack;
 import me.shedaniel.rei.api.client.registry.transfer.TransferHandler;
 import me.shedaniel.rei.api.common.display.Display;
 import me.shedaniel.rei.api.common.display.SimpleGridMenuDisplay;
 import me.shedaniel.rei.api.common.entry.EntryIngredient;
 import me.shedaniel.rei.api.common.entry.EntryStack;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -46,6 +53,11 @@ import java.util.Optional;
  * class is only loaded by the REI entrypoint and never references REI
  * implementation classes, keeping LumyREI/REI version drift out of SCC's
  * common path.</p>
+ *
+ * <p>For the network terminal and the requester (the menus the original JEI
+ * universal handler covered) the viewed recipe is offered to
+ * {@link JeiTransfer} instead: the screen pre-fills the order dialog or the
+ * first empty requester row on its next tick.</p>
  */
 final class SccReiTransferHandler implements TransferHandler {
     private static final String EMPTY = "";
@@ -60,7 +72,16 @@ final class SccReiTransferHandler implements TransferHandler {
 
     @Override
     public ApplicabilityResult checkApplicable(Context context) {
-        if (context == null || !(context.getMenu() instanceof SccCraftingTerminalMenu)) {
+        if (context == null) {
+            return ApplicabilityResult.createNotApplicable();
+        }
+        AbstractContainerMenu menu = context.getMenu();
+        if (menu instanceof SccTerminalMenu || menu instanceof SccRequesterMenu) {
+            return context.getDisplay() == null
+                    ? ApplicabilityResult.createNotApplicable()
+                    : ApplicabilityResult.createApplicable();
+        }
+        if (!(menu instanceof SccCraftingTerminalMenu)) {
             return ApplicabilityResult.createNotApplicable();
         }
         Display display = context.getDisplay();
@@ -84,7 +105,19 @@ final class SccReiTransferHandler implements TransferHandler {
 
     @Override
     public Result handle(Context context) {
-        if (context == null || !(context.getMenu() instanceof SccCraftingTerminalMenu menu)) {
+        if (context == null) {
+            return Result.createNotApplicable();
+        }
+        AbstractContainerMenu menu = context.getMenu();
+        if (menu instanceof SccTerminalMenu || menu instanceof SccRequesterMenu) {
+            if (!context.isActuallyCrafting()) {
+                return Result.createSuccessful();
+            }
+            return offer(menu, context.getDisplay())
+                    ? Result.createSuccessful()
+                    : Result.createNotApplicable();
+        }
+        if (!(menu instanceof SccCraftingTerminalMenu craftingMenu)) {
             return Result.createNotApplicable();
         }
         Display display = context.getDisplay();
@@ -94,7 +127,7 @@ final class SccReiTransferHandler implements TransferHandler {
         }
 
         RecipeHolder<CraftingRecipe> holder = recipeOf(client, display);
-        List<List<String>> candidates = patternsFor(display, menu, holder);
+        List<List<String>> candidates = patternsFor(display, craftingMenu, holder);
         if (candidates.isEmpty()) {
             return context.isActuallyCrafting()
                     ? Result.createFailed(Component.translatable("scc.msg.craft.norecipe"))
@@ -121,13 +154,88 @@ final class SccReiTransferHandler implements TransferHandler {
             if (recipeId.isBlank() || recipeId.length() > CraftingGridTransferPayload.MAX_RECIPE_ID_LENGTH) {
                 continue;
             }
-            PlatformNetworkClient.transferCraftingRecipe(menu.pos(), menu.containerId,
+            PlatformNetworkClient.transferCraftingRecipe(craftingMenu.pos(), craftingMenu.containerId,
                     holder.id().toString(), pattern);
             // REI only returns to the terminal when a successful, blocking
             // result explicitly asks to return to the previous screen.
             return Result.createSuccessful().blocksFurtherHandling(true);
         }
         return Result.createFailed(Component.translatable("scc.msg.craft.norecipe"));
+    }
+
+    /** Offers the viewed recipe to the terminal/requester pre-fill queue. */
+    private static boolean offer(AbstractContainerMenu menu, @Nullable Display display) {
+        if (display == null) {
+            return false;
+        }
+
+        List<ItemStack> outputs = new ArrayList<>();
+        List<ItemStack> outputSubstances = new ArrayList<>();
+        List<EntryIngredient> outputEntries = outputEntries(display);
+        if (outputEntries != null) {
+            for (EntryIngredient entry : outputEntries) {
+                EntryStack<?> stack = firstEntry(entry);
+                if (stack == null) continue;
+                ItemStack item = itemOf(stack);
+                if (item != null && !item.isEmpty()) {
+                    outputs.add(item.copy());
+                    continue;
+                }
+                SccFluidStack fluid = fluidOf(stack);
+                if (!fluid.isEmpty()) {
+                    ItemStack substance = JeiTransfer.substanceOf(fluid);
+                    if (!substance.isEmpty()) outputSubstances.add(substance);
+                }
+            }
+        }
+
+        List<ItemStack> inputs = new ArrayList<>();
+        List<SccFluidStack> fluids = new ArrayList<>();
+        List<EntryIngredient> inputEntries = inputEntries(display);
+        if (inputEntries != null) {
+            for (EntryIngredient entry : inputEntries) {
+                EntryStack<?> stack = firstEntry(entry);
+                if (stack == null) {
+                    inputs.add(ItemStack.EMPTY);
+                    continue;
+                }
+                ItemStack item = itemOf(stack);
+                if (item != null && !item.isEmpty()) {
+                    inputs.add(item.copy());
+                    continue;
+                }
+                SccFluidStack fluid = fluidOf(stack);
+                if (!fluid.isEmpty()) fluids.add(fluid);
+                else inputs.add(ItemStack.EMPTY);
+            }
+        }
+
+        outputs.addAll(outputSubstances);
+        JeiTransfer.offer(new JeiTransfer.Recipe(
+                menu.containerId, outputs, inputs, fluids, Screen.hasShiftDown()));
+        return true;
+    }
+
+    @Nullable
+    private static EntryStack<?> firstEntry(@Nullable EntryIngredient ingredient) {
+        if (ingredient == null) return null;
+        for (EntryStack<?> stack : ingredient) {
+            if (stack != null && !stack.isEmpty()) return stack;
+        }
+        return null;
+    }
+
+    private static SccFluidStack fluidOf(EntryStack<?> stack) {
+        try {
+            Object value = stack.getValue();
+            if (value instanceof dev.architectury.fluid.FluidStack fluid && !fluid.isEmpty()) {
+                return SccFluidStack.fromVariant(
+                        FluidVariant.of(fluid.getFluid(), fluid.getPatch()), fluid.getAmount());
+            }
+        } catch (RuntimeException ignored) {
+            // A viewer entry with a broken value must not break the transfer.
+        }
+        return SccFluidStack.EMPTY;
     }
 
     /**

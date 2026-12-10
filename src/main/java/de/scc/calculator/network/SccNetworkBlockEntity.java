@@ -28,6 +28,7 @@ public abstract class SccNetworkBlockEntity extends BlockEntity implements SccHo
     private boolean onCable;
     @Nullable private ResourceLocation facadeId;
     @Nullable private Block facadeBlock;
+    private String label = "";
 
     protected SccNetworkBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -99,6 +100,7 @@ public abstract class SccNetworkBlockEntity extends BlockEntity implements SccHo
         super.saveAdditional(tag, registries);
         if (onCable) tag.putBoolean("OnCable", true);
         if (facadeId != null) tag.putString("Facade", facadeId.toString());
+        if (!label.isEmpty()) tag.putString("SccLabel", label);
     }
 
     @Override
@@ -108,10 +110,24 @@ public abstract class SccNetworkBlockEntity extends BlockEntity implements SccHo
         facadeId = ResourceLocation.tryParse(tag.getString("Facade"));
         facadeBlock = facadeId == null ? null : BuiltInRegistries.BLOCK.get(facadeId);
         if (facadeBlock == Blocks.AIR) facadeBlock = null;
+        label = tag.getString("SccLabel");
     }
 
     /** Parts conduct by default; endpoint-specific ports may override this. */
     public boolean conducts() { return true; }
+
+    /** Player-visible name of this part, shown by the machine overview. */
+    public String label() { return label; }
+
+    public void setLabel(String value) {
+        String next = value == null ? "" : value.strip();
+        if (next.length() > 48) next = next.substring(0, 48);
+        if (!next.equals(label)) {
+            label = next;
+            setChanged();
+            sync();
+        }
+    }
 
     @Override
     public void setLevel(Level level) {

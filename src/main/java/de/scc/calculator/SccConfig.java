@@ -3,7 +3,9 @@ package de.scc.calculator;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.io.IOException;
 import java.io.Reader;
@@ -63,6 +65,14 @@ public final class SccConfig {
             "sophisticatedcore:number_of_upgrade_slots"
     );
 
+    private static final List<String> DEFAULT_TRAITS = List.of(
+            "productivefarming:growth",
+            "productivefarming:yield",
+            "productivefarming:resistance",
+            "productivefarming:mutability",
+            "draconicevolution"
+    );
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final String CONFIG_FILE = "config.json";
     private static volatile SccConfig instance = new SccConfig(DEFAULT_VARIANTS, DEFAULT_IGNORED);
@@ -79,6 +89,9 @@ public final class SccConfig {
     public volatile List<String> nonConsumedItems = new ArrayList<>(List.of(
             "*:*_press", "*:*_mold", "*:*_die", "*:*_template", "*:*_pattern", "*:*_stencil"
     ));
+    public volatile List<String> hiddenCraftables = new ArrayList<>();
+    public volatile boolean useJei = true;
+    public volatile boolean useEmi = true;
     public volatile boolean preferSameModRecipes = true;
     public volatile List<String> preferredRecipeNamespaces = new ArrayList<>();
     public volatile boolean autoAnalyse = true;
@@ -89,8 +102,15 @@ public final class SccConfig {
     public volatile int analysisMillisPerFrame = 12;
     /** Percent multiplier applied to every SCC energy cost (100 = normal). */
     public volatile int powerFactor = 100;
+    /** Do bred seeds count as the plain item in recipes (weakest first)? */
+    public volatile boolean bredSeedsAsIngredients = true;
     /** How many tier-upgrade particles the client draws. */
     public volatile UpgradeParticles upgradeParticles = UpgradeParticles.ON;
+    /** Star Forge/Sky Harvester animation and sound switches (original starAnimations/starSounds). */
+    public volatile boolean starAnimations = true;
+    public volatile boolean starSounds = true;
+    /** Hotbar slots protected from the pick feature, bit 0 = slot 1 (original pickLockedSlots). */
+    public volatile int pickLockedSlots = 0;
 
     // Breaking Calculator, indexed by SccTier ordinal (BASIC..SINGULARITY).
     public volatile int[] breakingBlocks = {1, 1, 1, 4, 8, 16};
@@ -104,6 +124,16 @@ public final class SccConfig {
     public volatile String design = "dark";
     public volatile List<String> blockDesigns = new ArrayList<>();
     public volatile long designAtlasBase = -1L;
+    /** Window/GUI preferences preserved from the original config (SccWindows/SccGuiScale/SccFonts). */
+    public volatile boolean windowFade = true;
+    public volatile String font = "minecraft";
+    public volatile boolean largeText = false;
+    public volatile Map<String, String> windowPos = new LinkedHashMap<>();
+    public volatile List<String> windowPinned = new ArrayList<>();
+    public volatile Map<String, Double> windowGui = new LinkedHashMap<>();
+    public volatile boolean lightPackMigrated = false;
+    /** Corner used by SccNotice: top_left, top_right, bottom_left or bottom_right. */
+    public volatile String noticePosition = "top_left";
 
     /** Particle level for the tier-upgrade animation, read by the client. */
     public enum UpgradeParticles {
@@ -117,13 +147,38 @@ public final class SccConfig {
     public volatile String terminalSort = "count";
     public volatile String terminalCategory = "all";
     public volatile boolean focusSearchOnOpen = false;
+    /** Pinned terminal bar entries; null means the built-in default order. */
+    public volatile List<String> terminalBar = null;
+    public volatile String terminalFilterAvail = "";
+    public volatile boolean terminalFilterFluids = false;
+    public volatile boolean terminalFilterChemicals = false;
+    public volatile String terminalFilterMod = "";
+    public volatile boolean showCraftable = true;
+    public volatile boolean onlyAvailableCraftable = true;
+    public volatile boolean jeiSearchSync = false;
+    public volatile boolean terminalRecentRow = true;
+
+    // Autocraft notices and job feedback retained from the original SccConfig.
+    public volatile String autocraftNotices = "all";
+    public volatile boolean storageWarnings = true;
+    public volatile boolean jobToast = true;
+    public volatile boolean jobSound = true;
+    public volatile float jobSoundVolume = 0.6F;
+
+    // Sound switches and the per-sound mute list (original SccConfig.java:95-129).
+    public volatile boolean sounds = true;
+    public volatile boolean networkHum = false;
+    public volatile List<String> mutedSounds = new ArrayList<>();
 
     private volatile List<String> variantComponents;
     private volatile List<String> ignoredComponents;
+    private volatile List<String> traitComponents;
     private volatile Set<String> variantExact;
     private volatile Set<String> variantNamespaces;
     private volatile Set<String> ignoredExact;
     private volatile Set<String> ignoredNamespaces;
+    private volatile Set<String> traitExact;
+    private volatile Set<String> traitNamespaces;
     private volatile List<java.util.regex.Pattern> blockedRecipePatterns;
     private volatile List<java.util.regex.Pattern> blockedItemPatterns;
     private volatile List<String> blockedRecipePatternValues;
@@ -138,6 +193,7 @@ public final class SccConfig {
     public SccConfig(Collection<String> variantComponents, Collection<String> ignoredComponents) {
         this.variantComponents = cleanList(variantComponents);
         this.ignoredComponents = cleanList(ignoredComponents);
+        this.traitComponents = cleanList(DEFAULT_TRAITS);
     }
 
     public static SccConfig get() {
@@ -208,6 +264,9 @@ public final class SccConfig {
         next.blockedItems = copyList(blockedItems);
         next.blockedRecipeTypes = copyList(blockedRecipeTypes);
         next.nonConsumedItems = copyList(nonConsumedItems);
+        next.hiddenCraftables = copyList(hiddenCraftables);
+        next.useJei = useJei;
+        next.useEmi = useEmi;
         next.preferSameModRecipes = preferSameModRecipes;
         next.preferredRecipeNamespaces = copyList(preferredRecipeNamespaces);
         next.autoAnalyse = autoAnalyse;
@@ -217,16 +276,46 @@ public final class SccConfig {
         next.analysisMillisWhenOpen = analysisMillisWhenOpen;
         next.analysisMillisPerFrame = analysisMillisPerFrame;
         next.powerFactor = powerFactor;
+        next.bredSeedsAsIngredients = bredSeedsAsIngredients;
+        next.traitComponents = copyList(traitComponents);
         next.upgradeParticles = upgradeParticles;
+        next.starAnimations = starAnimations;
+        next.starSounds = starSounds;
+        next.pickLockedSlots = pickLockedSlots;
         next.design = design;
         next.blockDesigns = copyList(blockDesigns);
         next.designAtlasBase = designAtlasBase;
+        next.windowFade = windowFade;
+        next.font = font;
+        next.largeText = largeText;
+        next.windowPos = new LinkedHashMap<>(windowPos);
+        next.windowPinned = new ArrayList<>(windowPinned);
+        next.windowGui = new LinkedHashMap<>(windowGui);
+        next.lightPackMigrated = lightPackMigrated;
+        next.noticePosition = noticePosition;
         next.rememberSearch = rememberSearch;
         next.lastSearch = lastSearch;
         next.searchHistory = copyList(searchHistory);
         next.terminalSort = terminalSort;
         next.terminalCategory = terminalCategory;
         next.focusSearchOnOpen = focusSearchOnOpen;
+        next.terminalBar = terminalBar == null ? null : copyList(terminalBar);
+        next.terminalFilterAvail = terminalFilterAvail;
+        next.terminalFilterFluids = terminalFilterFluids;
+        next.terminalFilterChemicals = terminalFilterChemicals;
+        next.terminalFilterMod = terminalFilterMod;
+        next.showCraftable = showCraftable;
+        next.onlyAvailableCraftable = onlyAvailableCraftable;
+        next.jeiSearchSync = jeiSearchSync;
+        next.terminalRecentRow = terminalRecentRow;
+        next.autocraftNotices = autocraftNotices;
+        next.storageWarnings = storageWarnings;
+        next.jobToast = jobToast;
+        next.jobSound = jobSound;
+        next.jobSoundVolume = jobSoundVolume;
+        next.sounds = sounds;
+        next.networkHum = networkHum;
+        next.mutedSounds = copyList(mutedSounds);
         return next;
     }
 
@@ -244,6 +333,9 @@ public final class SccConfig {
         config.blockedRecipeTypes = listOrDefault(data.blockedRecipeTypes, List.of("minecraft:campfire_cooking"));
         config.nonConsumedItems = listOrDefault(data.nonConsumedItems, List.of(
                 "*:*_press", "*:*_mold", "*:*_die", "*:*_template", "*:*_pattern", "*:*_stencil"));
+        config.hiddenCraftables = listOrEmpty(data.hiddenCraftables);
+        config.useJei = data.useJei;
+        config.useEmi = data.useEmi;
         config.preferSameModRecipes = data.preferSameModRecipes;
         config.preferredRecipeNamespaces = listOrEmpty(data.preferredRecipeNamespaces);
         config.autoAnalyse = data.autoAnalyse;
@@ -254,15 +346,47 @@ public final class SccConfig {
         config.terminalSort = data.terminalSort == null ? "count" : data.terminalSort;
         config.terminalCategory = data.terminalCategory == null ? "all" : data.terminalCategory;
         config.focusSearchOnOpen = data.focusSearchOnOpen;
+        config.terminalBar = data.terminalBar == null ? null : new ArrayList<>(cleanList(data.terminalBar));
+        config.terminalFilterAvail = data.terminalFilterAvail == null ? "" : data.terminalFilterAvail;
+        config.terminalFilterFluids = data.terminalFilterFluids;
+        config.terminalFilterChemicals = data.terminalFilterChemicals;
+        config.terminalFilterMod = data.terminalFilterMod == null ? "" : data.terminalFilterMod;
+        config.showCraftable = data.showCraftable == null || data.showCraftable;
+        config.onlyAvailableCraftable = data.onlyAvailableCraftable == null || data.onlyAvailableCraftable;
+        config.jeiSearchSync = data.jeiSearchSync;
+        config.terminalRecentRow = data.terminalRecentRow == null || data.terminalRecentRow;
+        config.autocraftNotices = "errors".equals(data.autocraftNotices) || "off".equals(data.autocraftNotices) ? data.autocraftNotices : "all";
+        config.storageWarnings = data.storageWarnings == null || data.storageWarnings;
+        config.jobToast = data.jobToast == null || data.jobToast;
+        config.jobSound = data.jobSound == null || data.jobSound;
+        config.jobSoundVolume = data.jobSoundVolume == null ? 0.6F : data.jobSoundVolume;
+        config.sounds = data.sounds == null || data.sounds;
+        config.networkHum = data.networkHum;
+        config.mutedSounds = listOrEmpty(data.mutedSounds);
         config.analysisMillisPerTick = clamp(data.analysisMillisPerTick, 1, 50, 4);
         config.analysisMillisWhenMenu = clamp(data.analysisMillisWhenMenu, 1, 100, 15);
         config.analysisMillisWhenOpen = clamp(data.analysisMillisWhenOpen, 1, 100, 12);
         config.analysisMillisPerFrame = clamp(data.analysisMillisPerFrame, 1, 100, 12);
         config.powerFactor = data.powerFactor == null ? 100 : clamp(data.powerFactor, 0, 10_000, 100);
+        config.bredSeedsAsIngredients = data.bredSeedsAsIngredients;
+        config.traitComponents = listOrDefault(data.traitComponents, DEFAULT_TRAITS);
         config.upgradeParticles = data.upgradeParticles == null ? UpgradeParticles.ON : data.upgradeParticles;
+        config.starAnimations = data.starAnimations;
+        config.starSounds = data.starSounds;
+        config.pickLockedSlots = data.pickLockedSlots;
         config.design = data.design == null ? "dark" : data.design;
         config.blockDesigns = listOrEmpty(data.blockDesigns);
         config.designAtlasBase = data.designAtlasBase;
+        config.windowFade = data.windowFade;
+        config.font = data.font == null ? "minecraft" : data.font;
+        config.largeText = data.largeText;
+        config.windowPos = data.windowPos == null ? new LinkedHashMap<>() : new LinkedHashMap<>(data.windowPos);
+        config.windowPinned = data.windowPinned == null ? new ArrayList<>() : new ArrayList<>(data.windowPinned);
+        config.windowGui = data.windowGui == null ? new LinkedHashMap<>() : new LinkedHashMap<>(data.windowGui);
+        config.lightPackMigrated = data.lightPackMigrated;
+        config.noticePosition = data.noticePosition == null
+                || !Set.of("top_left", "top_right", "bottom_left", "bottom_right").contains(data.noticePosition)
+                ? "top_left" : data.noticePosition;
         return config;
     }
 
@@ -293,6 +417,9 @@ public final class SccConfig {
         List<String> blockedRecipeTypes = new ArrayList<>(List.of("minecraft:campfire_cooking"));
         List<String> nonConsumedItems = new ArrayList<>(List.of(
                 "*:*_press", "*:*_mold", "*:*_die", "*:*_template", "*:*_pattern", "*:*_stencil"));
+        List<String> hiddenCraftables = new ArrayList<>();
+        boolean useJei = true;
+        boolean useEmi = true;
         boolean preferSameModRecipes = true;
         List<String> preferredRecipeNamespaces = new ArrayList<>();
         boolean autoAnalyse = true;
@@ -302,16 +429,46 @@ public final class SccConfig {
         int analysisMillisWhenOpen = 12;
         int analysisMillisPerFrame = 12;
         Integer powerFactor = 100;
+        boolean bredSeedsAsIngredients = true;
+        List<String> traitComponents = new ArrayList<>(DEFAULT_TRAITS);
         UpgradeParticles upgradeParticles = UpgradeParticles.ON;
+        boolean starAnimations = true;
+        boolean starSounds = true;
+        int pickLockedSlots = 0;
         String design = "dark";
         List<String> blockDesigns = new ArrayList<>();
         long designAtlasBase = -1L;
+        boolean windowFade = true;
+        String font = "minecraft";
+        boolean largeText = false;
+        Map<String, String> windowPos = new LinkedHashMap<>();
+        List<String> windowPinned = new ArrayList<>();
+        Map<String, Double> windowGui = new LinkedHashMap<>();
+        boolean lightPackMigrated = false;
+        String noticePosition = "top_left";
         boolean rememberSearch = true;
         String lastSearch = "";
         List<String> searchHistory = new ArrayList<>();
         String terminalSort = "count";
         String terminalCategory = "all";
         boolean focusSearchOnOpen = false;
+        List<String> terminalBar = null;
+        String terminalFilterAvail = "";
+        boolean terminalFilterFluids = false;
+        boolean terminalFilterChemicals = false;
+        String terminalFilterMod = "";
+        Boolean showCraftable = true;
+        Boolean onlyAvailableCraftable = true;
+        boolean jeiSearchSync = false;
+        Boolean terminalRecentRow = true;
+        String autocraftNotices = "all";
+        Boolean storageWarnings = true;
+        Boolean jobToast = true;
+        Boolean jobSound = true;
+        Float jobSoundVolume = 0.6F;
+        Boolean sounds = true;
+        boolean networkHum = false;
+        List<String> mutedSounds = new ArrayList<>();
         List<String> variantComponents = new ArrayList<>(DEFAULT_VARIANTS);
         List<String> ignoredComponents = new ArrayList<>(DEFAULT_IGNORED);
 
@@ -326,6 +483,9 @@ public final class SccConfig {
             data.blockedItems = copyList(config.blockedItems);
             data.blockedRecipeTypes = copyList(config.blockedRecipeTypes);
             data.nonConsumedItems = copyList(config.nonConsumedItems);
+            data.hiddenCraftables = copyList(config.hiddenCraftables);
+            data.useJei = config.useJei;
+            data.useEmi = config.useEmi;
             data.preferSameModRecipes = config.preferSameModRecipes;
             data.preferredRecipeNamespaces = copyList(config.preferredRecipeNamespaces);
             data.autoAnalyse = config.autoAnalyse;
@@ -335,16 +495,46 @@ public final class SccConfig {
             data.analysisMillisWhenOpen = config.analysisMillisWhenOpen;
             data.analysisMillisPerFrame = config.analysisMillisPerFrame;
             data.powerFactor = config.powerFactor;
+            data.bredSeedsAsIngredients = config.bredSeedsAsIngredients;
+            data.traitComponents = copyList(config.traitComponents);
             data.upgradeParticles = config.upgradeParticles;
+            data.starAnimations = config.starAnimations;
+            data.starSounds = config.starSounds;
+            data.pickLockedSlots = config.pickLockedSlots;
             data.design = config.design;
             data.blockDesigns = copyList(config.blockDesigns);
             data.designAtlasBase = config.designAtlasBase;
+            data.windowFade = config.windowFade;
+            data.font = config.font;
+            data.largeText = config.largeText;
+            data.windowPos = new LinkedHashMap<>(config.windowPos);
+            data.windowPinned = new ArrayList<>(config.windowPinned);
+            data.windowGui = new LinkedHashMap<>(config.windowGui);
+            data.lightPackMigrated = config.lightPackMigrated;
+            data.noticePosition = config.noticePosition;
             data.rememberSearch = config.rememberSearch;
             data.lastSearch = config.lastSearch;
             data.searchHistory = copyList(config.searchHistory);
             data.terminalSort = config.terminalSort;
             data.terminalCategory = config.terminalCategory;
             data.focusSearchOnOpen = config.focusSearchOnOpen;
+            data.terminalBar = config.terminalBar == null ? null : copyList(config.terminalBar);
+            data.terminalFilterAvail = config.terminalFilterAvail;
+            data.terminalFilterFluids = config.terminalFilterFluids;
+            data.terminalFilterChemicals = config.terminalFilterChemicals;
+            data.terminalFilterMod = config.terminalFilterMod;
+            data.showCraftable = config.showCraftable;
+            data.onlyAvailableCraftable = config.onlyAvailableCraftable;
+            data.jeiSearchSync = config.jeiSearchSync;
+            data.terminalRecentRow = config.terminalRecentRow;
+            data.autocraftNotices = config.autocraftNotices;
+            data.storageWarnings = config.storageWarnings;
+            data.jobToast = config.jobToast;
+            data.jobSound = config.jobSound;
+            data.jobSoundVolume = config.jobSoundVolume;
+            data.sounds = config.sounds;
+            data.networkHum = config.networkHum;
+            data.mutedSounds = copyList(config.mutedSounds);
             data.variantComponents = copyList(config.variantComponents);
             data.ignoredComponents = copyList(config.ignoredComponents);
             return data;
@@ -385,6 +575,18 @@ public final class SccConfig {
         }
         int separator = componentId.indexOf(':');
         return separator > 0 && ignoredNamespaces.contains(componentId.substring(0, separator));
+    }
+
+    public boolean isTraitComponent(String componentId) {
+        if (componentId == null) {
+            return false;
+        }
+        buildTraitCache();
+        if (traitExact.contains(componentId)) {
+            return true;
+        }
+        int separator = componentId.indexOf(':');
+        return separator > 0 && traitNamespaces.contains(componentId.substring(0, separator));
     }
 
 
@@ -458,6 +660,47 @@ public final class SccConfig {
         return blockedItems != null && !blockedItems.isEmpty();
     }
 
+    public boolean isHiddenCraftable(Item item) {
+        if (item == null) {
+            return false;
+        }
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+        List<String> hidden = hiddenCraftables;
+        return id != null && hidden != null && hidden.contains(id.toString());
+    }
+
+    public boolean isMuted(String sound) {
+        List<String> muted = mutedSounds;
+        return muted != null && muted.contains(sound);
+    }
+
+    public void setMuted(String sound, boolean muted) {
+        List<String> list = mutedSounds;
+        if (list == null) {
+            list = new ArrayList<>();
+            mutedSounds = list;
+        }
+        list.remove(sound);
+        if (muted) {
+            list.add(sound);
+        }
+    }
+
+    public void unhideCraftable(String itemId) {
+        List<String> hidden = hiddenCraftables;
+        if (itemId != null && hidden != null && hidden.remove(itemId)) {
+            save();
+        }
+    }
+
+    public void clearHiddenCraftables() {
+        List<String> hidden = hiddenCraftables;
+        if (hidden != null && !hidden.isEmpty()) {
+            hidden.clear();
+            save();
+        }
+    }
+
     private boolean matches(List<String> source, boolean recipePatterns, String value) {
         if (value == null || source == null || source.isEmpty()) return false;
         List<String> values = cleanList(source);
@@ -505,6 +748,10 @@ public final class SccConfig {
         return ignoredComponents;
     }
 
+    public List<String> traitComponents() {
+        return traitComponents;
+    }
+
     private void buildVariantCache() {
         if (variantExact != null) {
             return;
@@ -543,6 +790,26 @@ public final class SccConfig {
         }
         ignoredExact = Set.copyOf(exact);
         ignoredNamespaces = Set.copyOf(namespaces);
+    }
+
+    private void buildTraitCache() {
+        if (traitExact != null) {
+            return;
+        }
+        Set<String> exact = new LinkedHashSet<>();
+        Set<String> namespaces = new LinkedHashSet<>();
+        for (String raw : cleanList(traitComponents)) {
+            String value = raw.trim();
+            if (value.endsWith(":*")) {
+                namespaces.add(value.substring(0, value.length() - 2));
+            } else if (value.contains(":")) {
+                exact.add(value);
+            } else {
+                namespaces.add(value);
+            }
+        }
+        traitExact = Set.copyOf(exact);
+        traitNamespaces = Set.copyOf(namespaces);
     }
 
     private static List<String> cleanList(Collection<String> values) {

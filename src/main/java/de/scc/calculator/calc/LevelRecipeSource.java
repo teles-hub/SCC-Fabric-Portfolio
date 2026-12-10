@@ -95,6 +95,7 @@ public final class LevelRecipeSource implements RecipeSource {
             snapshotContributionsDone = true;
             try {
                 SccExtraRecipes.add(book);
+                de.scc.calculator.compat.ironfurnaces.IronFurnaceCatalysts.add(book);
                 de.scc.calculator.compat.chisel.Chisels.add(book, level);
             } catch (Throwable ignored) {
                 // Synthetic integration is isolated from the vanilla recipe index.
@@ -286,6 +287,7 @@ public final class LevelRecipeSource implements RecipeSource {
                     contributionsDone = true;
                     try {
                         SccExtraRecipes.add(book);
+                        de.scc.calculator.compat.ironfurnaces.IronFurnaceCatalysts.add(book);
                         de.scc.calculator.compat.chisel.Chisels.add(book, level);
                     } catch (Throwable ignored) {
                         // Synthetic integration is isolated from the vanilla recipe index.

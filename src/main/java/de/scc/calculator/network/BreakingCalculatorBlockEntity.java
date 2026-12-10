@@ -44,7 +44,7 @@ import java.util.Map;
 /**
  * Breaking Calculator block entity, ported from SCC 1.6.5. It keeps the
  * original filter/plan/escrow logic; platform differences are limited to the
- * Fabric item/energy/network APIs and to the sandbox "always powered" policy.
+ * Fabric item/energy/network APIs.
  */
 public class BreakingCalculatorBlockEntity extends SccNetworkBlockEntity {
     public static final int FILTER_SLOTS = 27;
@@ -307,15 +307,23 @@ public class BreakingCalculatorBlockEntity extends SccNetworkBlockEntity {
 
     private boolean charge(ItemStack stack) {
         if (stack.isEmpty()) return true;
-        EnergyStorage storage = EnergyStorage.ITEM.find(stack, ContainerItemContext.withConstant(stack));
+        // The context must be the real tool slot: the item energy storage writes the
+        // charged variant back through it, which a constant context cannot do.
+        EnergyStorage storage = EnergyStorage.ITEM.find(stack,
+                ContainerItemContext.ofSingleSlot(tool.getSlot(0)));
         if (storage == null || !storage.supportsInsertion()) return true;
         long missing = storage.getCapacity() - storage.getAmount();
         if (missing > 0L) {
-            try (Transaction transaction = SccTransactions.open()) {
-                long inserted = storage.insert(missing, transaction);
-                if (inserted > 0L) {
-                    transaction.commit();
-                    setChanged();
+            SccNetworkView view = network();
+            long available = SccPowerGrid.draw(view, SccPowerGrid.MACHINES, missing, true);
+            if (available > 0L) {
+                try (Transaction transaction = SccTransactions.open()) {
+                    long inserted = storage.insert(available, transaction);
+                    // The draw nests in this transaction, so a short draw rolls back together.
+                    if (inserted > 0L && SccPowerGrid.draw(view, SccPowerGrid.MACHINES, inserted, false) >= inserted) {
+                        transaction.commit();
+                        setChanged();
+                    }
                 }
             }
         }
@@ -408,8 +416,13 @@ public class BreakingCalculatorBlockEntity extends SccNetworkBlockEntity {
                     Math.max(1L, (long) Math.ceil(calculator.currentRate())));
             calculator.carry = 0;
             if (count > 0) {
-                calculator.work(level, pos, count);
-                calculator.setWorking("working".equals(calculator.status()), 1);
+                if (!SccPowerGrid.powered(calculator.network(), SccPowerGrid.MACHINES)) {
+                    calculator.setStatus("shed");
+                    calculator.setWorking(false, 1);
+                } else {
+                    calculator.work(level, pos, count);
+                    calculator.setWorking("working".equals(calculator.status()), 1);
+                }
             }
             return;
         }
@@ -420,8 +433,13 @@ public class BreakingCalculatorBlockEntity extends SccNetworkBlockEntity {
             if (calculator.cooldown-- > 0) return;
             calculator.cooldown = baseCooldown;
         }
-        calculator.work(level, pos, calculator.carry > 0 ? calculator.carry : calculator.blocksPerOperation());
-        calculator.setWorking("working".equals(calculator.status()), calculator.cooldown);
+        if (!SccPowerGrid.powered(calculator.network(), SccPowerGrid.MACHINES)) {
+            calculator.setStatus("shed");
+            calculator.setWorking(false, calculator.cooldown);
+        } else {
+            calculator.work(level, pos, calculator.carry > 0 ? calculator.carry : calculator.blocksPerOperation());
+            calculator.setWorking("working".equals(calculator.status()), calculator.cooldown);
+        }
     }
 
     private void setWorking(boolean active, int ignored) {

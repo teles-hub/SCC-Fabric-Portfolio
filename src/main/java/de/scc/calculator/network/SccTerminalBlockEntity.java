@@ -1,6 +1,7 @@
 package de.scc.calculator.network;
 
 import de.scc.calculator.calc.StackKey;
+import de.scc.calculator.network.payload.JobToastPayload;
 import de.scc.calculator.network.payload.UpgradePreviewPayload;
 import de.scc.calculator.registry.SccBlockEntities;
 
@@ -65,6 +66,27 @@ public class SccTerminalBlockEntity extends SccNetworkBlockEntity implements Men
     /** Constructor retained for specialized terminal BlockEntities sharing this state model. */
     protected SccTerminalBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
+        craftJobs.onFinished(this::announceFinished);
+    }
+
+    /**
+     * Port of the original terminal {@code notifyOwner}: a job that completed or
+     * failed toasts its owner when online. The original also sent a chat notice
+     * and honoured a quiet flag; the queue job has neither.
+     */
+    private void announceFinished(SccCraftJobQueue.Job job) {
+        if (job == null || SccCraftJobQueue.Status.CANCELLED.key().equals(job.status())) return;
+        Level current = level;
+        if (current == null || current.getServer() == null) return;
+        UUID owner;
+        try {
+            owner = UUID.fromString(job.owner());
+        } catch (RuntimeException invalid) {
+            return;
+        }
+        ServerPlayer player = current.getServer().getPlayerList().getPlayer(owner);
+        // The queue notifies inside its lock; defer the network send to the server thread's next task.
+        if (player != null) current.getServer().execute(() -> JobToastPayload.send(player, this, job));
     }
 
     /**
@@ -95,6 +117,22 @@ public class SccTerminalBlockEntity extends SccNetworkBlockEntity implements Men
 
     public SccOperationJournal operationJournal() {
         return operationJournal;
+    }
+
+    /** The live network around this terminal; an empty view when it is not in a level. */
+    public SccNetworkView network() {
+        return level == null
+                ? SccNetworkView.empty(null, worldPosition)
+                : SccNetworkCache.view(level, worldPosition);
+    }
+
+    /**
+     * Drops the cached network view so the next terminal listing is rebuilt from
+     * live stores. The original rebuilt its listing cache here; the Fabric port
+     * builds listings on demand and only the short-lived topology view is cached.
+     */
+    public void refresh() {
+        if (level != null && !level.isClientSide) SccNetworkCache.invalidate(level, worldPosition);
     }
 
     // ---- Network tier upgrade ------------------------------------------------
@@ -170,7 +208,7 @@ public class SccTerminalBlockEntity extends SccNetworkBlockEntity implements Men
         upgradeWaiting = "";
         setChanged();
         if (player != null) {
-            player.displayClientMessage(Component.translatable("scc.msg.upgrade.net.stopped"), false);
+            SccNotices.say(player, Component.translatable("scc.msg.upgrade.net.stopped"));
         }
     }
 
@@ -273,8 +311,11 @@ public class SccTerminalBlockEntity extends SccNetworkBlockEntity implements Men
         ServerPlayer player = upgradeBy != null && level != null && level.getServer() != null
                 ? level.getServer().getPlayerList().getPlayer(upgradeBy) : null;
         if (player != null) {
-            player.displayClientMessage(UpgradeResult.message(upgradeResult),
-                    !UpgradeResult.DONE.equals(kind));
+            if (UpgradeResult.DONE.equals(kind)) {
+                SccNotices.say(player, UpgradeResult.message(upgradeResult));
+            } else {
+                SccNotices.warn(player, UpgradeResult.message(upgradeResult));
+            }
         }
         upgradeTarget = null;
         upgradeChosen.clear();

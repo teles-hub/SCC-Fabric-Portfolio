@@ -5,6 +5,7 @@ import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.compat.cobblemon.CobblemonPot;
 import de.scc.calculator.compat.cobblemon.SccCobblemonCampfirePotProcessor;
 import de.scc.calculator.compat.cobblecuisine.CobbleCuisineMixer;
+import de.scc.calculator.compat.cobblecuisine.SccCobbleCuisineMixerProcessor;
 import de.scc.calculator.platform.storage.SccItemHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -57,13 +58,20 @@ public final class SccMachineAdapters {
                 return CobblemonPot.items(level, pos, recipeId, inputs, output);
             }
         });
-        // Discovery-only integration. CobbleCuisine's Mixer does not expose
-        // an idempotent operation API, so this adapter deliberately has no
-        // inventory bridge or SccMachineProcessor.
+        // The Mixer has no SCC-aware operation API of its own; the processor
+        // supplies idempotency through SccCobbleCuisineMixerLedger. Its generic
+        // item bridge stays intentionally absent so no caller can move items
+        // outside a validated operation.
         register(ResourceLocation.parse("scc:cobblecuisine_mixer"), new Adapter() {
             @Override
             public ResourceLocation machineAlias(Level level, BlockPos pos) {
                 return CobbleCuisineMixer.machineAlias(level, pos);
+            }
+
+            @Override
+            public SccMachineProcessor processor(Level level, BlockPos pos) {
+                return CobbleCuisineMixer.machineAlias(level, pos) == null
+                        ? null : SccCobbleCuisineMixerProcessor.INSTANCE;
             }
 
             @Override

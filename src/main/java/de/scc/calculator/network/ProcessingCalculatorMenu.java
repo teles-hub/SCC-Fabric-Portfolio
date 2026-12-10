@@ -1,6 +1,8 @@
 package de.scc.calculator.network;
 
+import de.scc.calculator.calc.StackKey;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -18,7 +20,7 @@ import net.minecraft.world.level.Level;
  * entity may not have received yet travel through vanilla data slots.</p>
  */
 public final class ProcessingCalculatorMenu extends AbstractContainerMenu implements ModuleSlots.Menu {
-    public static final int INV_Y = 140;
+    public static final int INV_Y = 174;
     public static final int ACTION_LOCK = 1;
     public static final int ACTION_AUTOPULL = 2;
     public static final int ACTION_AUTODRAIN = 3;
@@ -28,11 +30,42 @@ public final class ProcessingCalculatorMenu extends AbstractContainerMenu implem
     public static final int ACTION_DETECT = 7;
     public static final int ACTION_MODULE_BASE = 100;
     public static final int ACTION_CLEAR_PORTS = 110;
+    public static final int ACTION_ORDER_TIMEOUT = 116;
+    public static final int ACTION_ORDER_TIMEOUT_BACK = 117;
+    public static final int ACTION_REVERSE = 118;
+    /** Custom recipe editor: toggle whether the calculator owns its recipe book. */
+    public static final int ACTION_OWN_BOOK = 130;
+    /** Custom recipe editor: toggle whether JEI recipes are also accepted. */
+    public static final int ACTION_ALSO_JEI = 131;
+    public static final int ACTION_ALL_CYCLE = 120;
+    public static final int ACTION_ALL_OFF = 121;
+    public static final int ACTION_AUTO_SIDES = 122;
     public static final int ACTION_SIDE_BASE = 200;
     public static final int ACTION_RES_BASE = 300;
+    public static final int ACTION_RES_BACK_BASE = 320;
     public static final int ACTION_RES_ALL = 400;
     public static final int ACTION_RES_OFF = 410;
     public static final int ACTION_RES_AUTO = 420;
+    /** Original ranges reused: step fuel keep down/up. */
+    public static final int ACTION_FUEL_MINUS = 1000;
+    public static final int ACTION_FUEL_PLUS = 2000;
+    /** Original range reused: step priority down/up. */
+    public static final int ACTION_PRIO_MINUS = 4000;
+    public static final int ACTION_PRIO_PLUS = 5000;
+    /** Original range reused: set the batch multiplier to the offset. */
+    public static final int ACTION_BATCH_SET = 500000;
+    /** Original range reused: choose the fuel item by registry id (0 clears). */
+    public static final int ACTION_FUEL_ITEM = 1000000;
+    /** Delete one custom recipe slot. */
+    public static final int ACTION_CUSTOM_DELETE_BASE = 600000;
+    /** Table station: cycle the enchanting slot mode. */
+    public static final int ACTION_STATION_SLOT = 112;
+    /** Table station: step the keep amount / level limit down. */
+    public static final int ACTION_STATION_MINUS = 7000;
+    /** Table station: step the keep amount / level limit up. */
+    public static final int ACTION_STATION_PLUS = 8000;
+    /** Table station item pick: {@code slot << 16 | (registry id + 1)}; id 0 clears. */
+    public static final int ACTION_STATION_ITEM_BASE = 650000;
 
     public static final int DATA_TIER = 0;
     public static final int DATA_MACHINE = 1;
@@ -56,7 +89,11 @@ public final class ProcessingCalculatorMenu extends AbstractContainerMenu implem
     public static final int DATA_SIDE_MODE = 20;
     public static final int DATA_RESOURCE_MANUAL = 26;
     public static final int DATA_PRESENT = 27;
-    public static final int DATA_COUNT = 28;
+    public static final int DATA_REVERSE = 28;
+    public static final int DATA_TIMEOUT = 29;
+    public static final int DATA_FUEL_KEEP = 30;
+    public static final int DATA_FUEL_ITEM = 31;
+    public static final int DATA_COUNT = 33;
 
     private final BlockPos pos;
     private final Player player;
@@ -148,6 +185,19 @@ public final class ProcessingCalculatorMenu extends AbstractContainerMenu implem
         return (data(DATA_RESOURCE_MANUAL) & (1 << resource)) != 0;
     }
 
+    public boolean reverseInsert() { return data(DATA_REVERSE) != 0; }
+    public int orderTimeout() { return data(DATA_TIMEOUT); }
+    public int fuelKeep() { return data(DATA_FUEL_KEEP); }
+
+    /** Registry id + 1 of the chosen fuel item, or 0 when none is chosen. */
+    public int fuelItemId() { return joined(DATA_FUEL_ITEM); }
+
+    public ItemStack fuelStack() {
+        int id = fuelItemId() - 1;
+        return id < 0 ? ItemStack.EMPTY
+                : new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.byId(id));
+    }
+
     private int joined(int index) {
         return (data(index + 1) << 16) | (data(index) & 0xFFFF);
     }
@@ -202,13 +252,19 @@ public final class ProcessingCalculatorMenu extends AbstractContainerMenu implem
             }
             int manual = 0;
             for (int resource = 1; resource <= 3; resource++) {
-                if (advanced.resourceManual(resource)) manual |= 1 << resource;
+                if (advanced.resourceManual(resource - 1)) manual |= 1 << resource;
             }
             data[DATA_RESOURCE_MANUAL].set(manual);
         } else {
             for (int side = 0; side < 6; side++) data[DATA_SIDE_MODE + side].set(0);
             data[DATA_RESOURCE_MANUAL].set(0);
         }
+        data[DATA_REVERSE].set(calculator.reverseInsert ? 1 : 0);
+        data[DATA_TIMEOUT].set(calculator.orderTimeout);
+        data[DATA_FUEL_KEEP].set(calculator.fuelKeep);
+        StackKey fuel = StackKey.decode(calculator.fuelItem);
+        split(DATA_FUEL_ITEM, fuel == null ? 0
+                : net.minecraft.core.registries.BuiltInRegistries.ITEM.getId(fuel.item()) + 1);
     }
 
     private static long energyOf(ProcessingCalculatorBlockEntity calculator) {
@@ -236,6 +292,73 @@ public final class ProcessingCalculatorMenu extends AbstractContainerMenu implem
             machine.detect();
             return true;
         }
+        if (id == ACTION_REVERSE) { calculator.setReverseInsert(!calculator.reverseInsert()); return true; }
+        if (id == ACTION_OWN_BOOK && calculator instanceof CustomProcessingCalculatorBlockEntity custom) {
+            custom.setOwnBook(!custom.ownBook());
+            return true;
+        }
+        if (id == ACTION_ALSO_JEI && calculator instanceof CustomProcessingCalculatorBlockEntity custom) {
+            custom.setAlsoJei(!custom.alsoJei());
+            return true;
+        }
+        if (id == ACTION_ORDER_TIMEOUT || id == ACTION_ORDER_TIMEOUT_BACK) {
+            calculator.setOrderTimeout(OrderTimeouts.next(calculator.orderTimeout(), id == ACTION_ORDER_TIMEOUT_BACK));
+            return true;
+        }
+        if (id > ACTION_BATCH_SET && id <= ACTION_BATCH_SET + ProcessingCalculatorBlockEntity.MAX_BATCH) {
+            calculator.setBatchMultiplier(id - ACTION_BATCH_SET);
+            return true;
+        }
+        if (id >= ACTION_PRIO_MINUS && id < ACTION_PRIO_MINUS + 128) {
+            calculator.setPriority(calculator.priority() - Math.max(1, id - ACTION_PRIO_MINUS));
+            return true;
+        }
+        if (id >= ACTION_PRIO_PLUS && id < ACTION_PRIO_PLUS + 128) {
+            calculator.setPriority(calculator.priority() + Math.max(1, id - ACTION_PRIO_PLUS));
+            return true;
+        }
+        if (id >= ACTION_FUEL_MINUS && id < ACTION_FUEL_MINUS + 128) {
+            calculator.setFuelKeep(calculator.fuelKeep - Math.max(1, id - ACTION_FUEL_MINUS));
+            return true;
+        }
+        if (id >= ACTION_FUEL_PLUS && id < ACTION_FUEL_PLUS + 128) {
+            calculator.setFuelKeep(calculator.fuelKeep + Math.max(1, id - ACTION_FUEL_PLUS));
+            return true;
+        }
+        if (id >= ACTION_FUEL_ITEM) {
+            int itemId = id - ACTION_FUEL_ITEM;
+            net.minecraft.world.item.Item item = itemId <= 0 ? null
+                    : net.minecraft.core.registries.BuiltInRegistries.ITEM.byId(itemId);
+            calculator.setFuelItem(item == null || item == net.minecraft.world.item.Items.AIR
+                    ? null : StackKey.of(item));
+            return true;
+        }
+        if (id >= ACTION_CUSTOM_DELETE_BASE
+                && id < ACTION_CUSTOM_DELETE_BASE + CustomProcessingCalculatorBlockEntity.MAX_SLOTS
+                && calculator instanceof CustomProcessingCalculatorBlockEntity custom) {
+            custom.setRecipe(id - ACTION_CUSTOM_DELETE_BASE, null);
+            return true;
+        }
+        if (id == ACTION_STATION_SLOT) { calculator.tableStation().cycleSlot(); return true; }
+        if (id >= ACTION_STATION_MINUS && id < ACTION_STATION_MINUS + 128) {
+            calculator.tableStation().adjust(-Math.max(1, id - ACTION_STATION_MINUS));
+            return true;
+        }
+        if (id >= ACTION_STATION_PLUS && id < ACTION_STATION_PLUS + 128) {
+            calculator.tableStation().adjust(Math.max(1, id - ACTION_STATION_PLUS));
+            return true;
+        }
+        if (id >= ACTION_STATION_ITEM_BASE && id < ACTION_STATION_ITEM_BASE + 2 * 0x10000) {
+            int packed = id - ACTION_STATION_ITEM_BASE;
+            int slot = packed >>> 16;
+            if (slot > 1) return true;
+            int itemId = (packed & 0xFFFF) - 1;
+            net.minecraft.world.item.Item item = itemId < 0 ? null
+                    : net.minecraft.core.registries.BuiltInRegistries.ITEM.byId(itemId);
+            calculator.tableStation().setItem(slot, item == null || item == net.minecraft.world.item.Items.AIR
+                    ? null : StackKey.of(item));
+            return true;
+        }
         if (id >= ACTION_MODULE_BASE && id < ACTION_MODULE_BASE + 3) {
             // Compatibility path for screens that still send the old button id:
             // install the slot's real item through ModuleSlots, or remove it.
@@ -251,25 +374,43 @@ public final class ProcessingCalculatorMenu extends AbstractContainerMenu implem
         }
         if (calculator instanceof AdvancedProcessingCalculatorBlockEntity advanced) {
             if (id == ACTION_CLEAR_PORTS) { advanced.clearPorts(); return true; }
+            if (id == ACTION_ALL_CYCLE) { advanced.cycleAll(); return true; }
+            if (id == ACTION_ALL_OFF) { advanced.setAll(false); return true; }
+            if (id == ACTION_AUTO_SIDES) {
+                int sides = 0;
+                for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
+                    if (advanced.modeOf(side) != AdvancedProcessingCalculatorBlockEntity.MODE_OFF) sides++;
+                }
+                if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+                    serverPlayer.displayClientMessage(Component.translatable(sides > 0
+                            ? "scc.msg.sides.auto" : "scc.msg.sides.auto.none", sides), true);
+                }
+                return true;
+            }
             if (id >= ACTION_SIDE_BASE && id < ACTION_SIDE_BASE + 6) {
                 advanced.cycleMode(net.minecraft.core.Direction.values()[id - ACTION_SIDE_BASE]);
                 return true;
             }
             if (id >= ACTION_RES_BASE && id < ACTION_RES_BASE + 18) {
                 int packed = id - ACTION_RES_BASE;
-                advanced.cycleResource(packed / 6 + 1, net.minecraft.core.Direction.values()[packed % 6], false);
+                advanced.cycleResource(packed / 6, net.minecraft.core.Direction.values()[packed % 6], false);
+                return true;
+            }
+            if (id >= ACTION_RES_BACK_BASE && id < ACTION_RES_BACK_BASE + 18) {
+                int packed = id - ACTION_RES_BACK_BASE;
+                advanced.cycleResource(packed / 6, net.minecraft.core.Direction.values()[packed % 6], true);
                 return true;
             }
             if (id >= ACTION_RES_ALL && id < ACTION_RES_ALL + 3) {
-                advanced.cycleAllResources(id - ACTION_RES_ALL + 1);
+                advanced.cycleAllResources(id - ACTION_RES_ALL);
                 return true;
             }
             if (id >= ACTION_RES_OFF && id < ACTION_RES_OFF + 3) {
-                advanced.resourcesOff(id - ACTION_RES_OFF + 1);
+                advanced.resourcesOff(id - ACTION_RES_OFF);
                 return true;
             }
             if (id >= ACTION_RES_AUTO && id < ACTION_RES_AUTO + 3) {
-                advanced.resourcesAuto(id - ACTION_RES_AUTO + 1);
+                advanced.resourcesAuto(id - ACTION_RES_AUTO);
                 return true;
             }
         }

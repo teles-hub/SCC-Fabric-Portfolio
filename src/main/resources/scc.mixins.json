@@ -5,10 +5,13 @@
   "plugin": "de.scc.calculator.SccMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ItemEntityPickupMixin",
     "PlayerBreakSpeedMixin"
   ],
   "client": [
+    "client.AbstractContainerScreenAccessor",
     "client.ItemRendererGuiModelMixin",
+    "client.SoundEngineMixin",
     "client.TextureAtlasAccessor",
     "client.TextureAtlasMixin",
     "client.SpriteContentsAccessor"

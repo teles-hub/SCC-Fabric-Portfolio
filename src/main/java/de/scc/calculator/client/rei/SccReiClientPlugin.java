@@ -1,6 +1,7 @@
 package de.scc.calculator.client.rei;
 
 import de.scc.calculator.api.SccRecipeProviders;
+import de.scc.calculator.client.screen.SccContainerScreen;
 import de.scc.calculator.client.screen.SccNetworkTerminalScreen;
 import de.scc.calculator.network.payload.TerminalSnapshotPayload;
 import dev.architectury.event.CompoundEventResult;
@@ -49,6 +50,13 @@ public final class SccReiClientPlugin implements REIClientPlugin {
 
     @Override
     public void registerScreens(ScreenRegistry registry) {
+        // Extra SCC panel areas must not be covered by REI's overlay (JEI equivalent: SccGuiAreas).
+        registry.exclusionZones().register(SccContainerScreen.class, new SccReiGuiAreas());
+        // Terminal panel bounds (JEI equivalent: SccScreenBounds).
+        registry.registerDecider(new SccReiScreenBounds());
+        // Ghost-slot drag targets (JEI equivalent: SccGhostSlots).
+        registry.registerDraggableStackVisitor(new SccReiGhostSlots());
+
         // The terminal storage grid is virtual (drawn from a snapshot, not backed by
         // slots), so the default focused-slot provider cannot see the hovered stack.
         // Priority 0 beats REI's default -10 provider; pass() keeps every other screen intact.

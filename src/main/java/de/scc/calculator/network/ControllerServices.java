@@ -186,6 +186,7 @@ final class ControllerServices {
             }
         }
         controller.setChanged();
+        controller.network().setShed(controller.ledger.shed());
         controller.sentLedger = "";
         controller.publish();
     }

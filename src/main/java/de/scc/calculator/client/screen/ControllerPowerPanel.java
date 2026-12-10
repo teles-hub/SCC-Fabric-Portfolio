@@ -25,10 +25,9 @@ import java.util.Map;
  * {@code ControllerPowerPanel}.
  *
  * <p>The generation/consumption bars, 96-sample chart with hover tooltip, group
- * list with reorder arrows and scroll are unchanged. {@code SccPowerGrid} is
- * not part of this slice, so group/source colours come from
- * {@link ControllerPanelSupport} with the exact original values, and
- * {@code SccServerConfig.power} is read through {@link ControllerRegistry}.</p>
+ * list with reorder arrows and scroll are unchanged. Group/source colours come
+ * from the ported {@code SccPowerGrid} through {@link ControllerPanelSupport},
+ * and {@code SccServerConfig.power} is read through {@link ControllerRegistry}.</p>
  */
 final class ControllerPowerPanel implements ControllerScreenState.ControllerPanel {
     private static final int ROW = 11;

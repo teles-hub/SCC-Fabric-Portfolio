@@ -1,8 +1,6 @@
 package de.scc.calculator.network;
 
 import de.scc.calculator.SccLog;
-import de.scc.calculator.platform.storage.SccTransactions;
-import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.nbt.CompoundTag;
 import team.reborn.energy.api.EnergyStorage;
 
@@ -21,10 +19,9 @@ import java.util.Set;
  *
  * <p>Ported from SCC 1.6.5 {@code PowerLedger}. It keeps the instantaneous
  * fed/drawn counters, a 96-sample history, the shedding order and the
- * hysteresis that prevents a group from bouncing on and off. The only changes
- * are the source of the default order ({@link ControllerRegistry} because
- * {@code SccPowerGrid} is not part of this slice) and the NBT text helper
- * ({@link ControllerRegistry#putText} instead of {@code SccNbt}).</p>
+ * hysteresis that prevents a group from bouncing on and off. The order comes
+ * from the ported {@link SccPowerGrid}, and the NBT text helper is
+ * {@link ControllerRegistry#putText} instead of {@code SccNbt}.</p>
  */
 public final class PowerLedger {
     public static final int HISTORY = 96;
@@ -53,7 +50,7 @@ public final class PowerLedger {
     private int sumN;
     private long sampleStart = -1L;
     private boolean enabled = true;
-    private final List<String> order = new ArrayList<>(ControllerRegistry.defaultPowerOrder());
+    private final List<String> order = new ArrayList<>(SccPowerGrid.defaultOrder());
     private final LinkedHashSet<String> shed = new LinkedHashSet<>();
     private int shedWait;
     private int restoreWait;
@@ -111,7 +108,7 @@ public final class PowerLedger {
 
     public void resetOrder() {
         order.clear();
-        order.addAll(ControllerRegistry.defaultPowerOrder());
+        order.addAll(SccPowerGrid.defaultOrder());
     }
 
     // ---- Network energy aggregate -------------------------------------------
@@ -145,29 +142,11 @@ public final class PowerLedger {
     }
 
     static long draw(SccNetworkView view, long amount, boolean simulate) {
-        if (amount <= 0L) return 0L;
-        long moved = 0L;
-        try (Transaction transaction = SccTransactions.open()) {
-            for (EnergyStorage part : energyParts(view)) {
-                if (moved >= amount) break;
-                moved += part.extract(amount - moved, transaction);
-            }
-            if (!simulate && moved > 0L) transaction.commit();
-        }
-        return moved;
+        return view == null ? 0L : view.drawEnergy(amount, simulate);
     }
 
     static long insert(SccNetworkView view, long amount, boolean simulate) {
-        if (amount <= 0L) return 0L;
-        long moved = 0L;
-        try (Transaction transaction = SccTransactions.open()) {
-            for (EnergyStorage part : energyParts(view)) {
-                if (moved >= amount) break;
-                moved += part.insert(amount - moved, transaction);
-            }
-            if (!simulate && moved > 0L) transaction.commit();
-        }
-        return moved;
+        return view == null ? 0L : view.giveEnergy(amount, simulate);
     }
 
     private static long saturatedAdd(long left, long right) {
@@ -387,12 +366,12 @@ public final class PowerLedger {
         CompoundTag book = tag.getCompound("powerbook");
         enabled = !book.contains("on") || book.getBoolean("on");
 
-        Set<String> known = new HashSet<>(ControllerRegistry.defaultPowerOrder());
+        Set<String> known = new HashSet<>(SccPowerGrid.defaultOrder());
         List<String> restored = new ArrayList<>();
         for (String group : book.getString("order").split(",")) {
             if (known.contains(group) && !restored.contains(group)) restored.add(group);
         }
-        for (String group : ControllerRegistry.defaultPowerOrder()) {
+        for (String group : SccPowerGrid.defaultOrder()) {
             if (!restored.contains(group)) restored.add(group);
         }
         order.clear();

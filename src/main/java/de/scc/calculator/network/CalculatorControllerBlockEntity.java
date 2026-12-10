@@ -260,7 +260,7 @@ public class CalculatorControllerBlockEntity extends SccNetworkBlockEntity imple
             online = true;
             misses = 0;
             carry = 0L;
-            closeSecond(0L, false, false);
+            closeSecond(view, 0L, false, false);
             publish();
             return;
         }
@@ -271,7 +271,7 @@ public class CalculatorControllerBlockEntity extends SccNetworkBlockEntity imple
             online = true;
             misses = 0;
             refillFromStorages(view);
-            closeSecond(0L, false, true);
+            closeSecond(view, 0L, false, true);
             publish();
             return;
         }
@@ -294,16 +294,17 @@ public class CalculatorControllerBlockEntity extends SccNetworkBlockEntity imple
             if (++misses >= GRACE) online = false;
         }
         refillFromStorages(view);
-        closeSecond(paid, paid < owed, true);
+        closeSecond(view, paid, paid < owed, true);
         publish();
     }
 
-    private void closeSecond(long drawn, boolean shortage, boolean powered) {
+    private void closeSecond(SccNetworkView view, long drawn, boolean shortage, boolean powered) {
         long gameTime = level == null ? 0L : level.getGameTime();
         ledger.second(groupCost, drawn, totalStored(), totalCapacity(), shortage, gameTime, powered);
-        // The original also pushed the shed set into NetworkView.setShed(); this
-        // port's SccNetworkView has no shed state, so PowerLedger stays the
-        // source of truth (read through ledger().shed()).
+        // Original closeSecond: only the lead controller publishes the shed set,
+        // and the view's isShed() reads it for every consumer.
+        java.util.List<CalculatorControllerBlockEntity> controllers = ControllerRegistry.controllers(view);
+        if (controllers.isEmpty() || controllers.get(0) == this) view.setShed(ledger.shed());
     }
 
     private void refillFromStorages(SccNetworkView view) {
@@ -335,7 +336,7 @@ public class CalculatorControllerBlockEntity extends SccNetworkBlockEntity imple
                     // SccPower has no controller case in this slice; the original costs it 0.
                     int cost = part instanceof CalculatorControllerBlockEntity ? 0 : SccPower.costOf(part);
                     total += cost;
-                    String group = ControllerRegistry.powerGroupOf(part);
+                    String group = SccPowerGrid.groupOf(part);
                     costs.merge(group, (long) cost, Long::sum);
                     counts.merge(group, 1, Integer::sum);
                     String name = BuiltInRegistries.BLOCK.getKey(part.getBlockState().getBlock()).toString();

@@ -9,6 +9,7 @@ import net.minecraft.nbt.LongArrayTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
@@ -24,8 +25,8 @@ import java.util.UUID;
  * ported from SCC 1.6.5 {@code StockWatch}.
  *
  * <p>{@code NetworkView.snapshot(gameTime).contents()} is replaced by
- * {@link SccNetworkView#itemContents()} and the {@code SccNotices} toast by a
- * plain player message; every limit, sample window and NBT field is unchanged.</p>
+ * {@link SccNetworkView#itemContents()}; every limit, sample window and NBT
+ * field is unchanged.</p>
  */
 public final class StockWatch {
     public static final int MAX = 32;
@@ -174,15 +175,16 @@ public final class StockWatch {
         return key == null ? Component.literal(entry.key) : key.display().getHoverName();
     }
 
-    /** Replaces SccNotices.say; the item-icon toast is not reproduced. */
     private static void tell(Level level, Entry entry, Component message, boolean good) {
         if (entry.watcher == null || level.getServer() == null) return;
         ServerPlayer player = level.getServer().getPlayerList().getPlayer(entry.watcher);
         if (player == null) return;
-        player.displayClientMessage(Component.translatable("scc.msg.watch.prefix")
+        StackKey key = entry.stack();
+        SccNotices.say(player, key == null ? ItemStack.EMPTY : key.display(), message, good);
+        player.sendSystemMessage(Component.translatable("scc.msg.watch.prefix")
                 .withStyle(ChatFormatting.DARK_AQUA)
                 .append(Component.literal(" "))
-                .append(message.copy().withStyle(good ? ChatFormatting.GREEN : ChatFormatting.GOLD)), false);
+                .append(message.copy().withStyle(good ? ChatFormatting.GREEN : ChatFormatting.GOLD)));
         SccLog.info("watch", message.getString());
     }
 

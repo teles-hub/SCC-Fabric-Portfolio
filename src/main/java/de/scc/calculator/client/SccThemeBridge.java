@@ -1,5 +1,6 @@
 package de.scc.calculator.client;
 
+import de.scc.calculator.client.screen.SccTheme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -8,16 +9,12 @@ import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Minimal bridge between {@link SccDesigns} and the current client theme.
+ * Bridge between {@link SccDesigns} and the client atlas/theme.
  *
- * <p>It provides the {@link SccDesigns.DesignBridge} contract and owns the
- * sprite-variant lookup used by
- * {@link BlockDesignClient#remap(String, TextureAtlasSprite)}. The pixel swap
- * itself is delegated to {@link DesignSwap}.</p>
- *
- * <p>Not implemented here (pending): applying a light/dark GUI theme
- * ({@code SccTheme}). {@link #applyTheme(boolean)} only records the requested
- * mode.</p>
+ * <p>It provides the {@link SccDesigns.DesignBridge} contract: the pixel swap
+ * is delegated to {@link DesignSwap} and the light/dark GUI palette to
+ * {@link SccTheme}. It also owns the sprite-variant lookup used by
+ * {@link BlockDesignClient#remap(String, TextureAtlasSprite)}.</p>
  */
 public final class SccThemeBridge implements SccDesigns.DesignBridge {
 
@@ -41,9 +38,6 @@ public final class SccThemeBridge implements SccDesigns.DesignBridge {
                 }
             };
 
-    private volatile String applied = "dark";
-    private volatile boolean light;
-
     private SccThemeBridge() {
     }
 
@@ -56,7 +50,7 @@ public final class SccThemeBridge implements SccDesigns.DesignBridge {
 
     @Override
     public String applied() {
-        return applied;
+        return DesignSwap.applied();
     }
 
     @Override
@@ -66,18 +60,16 @@ public final class SccThemeBridge implements SccDesigns.DesignBridge {
 
     @Override
     public void apply(String design) {
-        applied = design == null ? "dark" : design;
-        DesignSwap.apply(applied);
+        DesignSwap.apply(design == null ? SccDesigns.DARK : design);
     }
 
     @Override
     public void applyTheme(boolean light) {
-        this.light = light;
-        // SccTheme is not part of the port yet; the requested mode is only recorded.
+        SccTheme.apply(light);
     }
 
     public boolean light() {
-        return light;
+        return SccTheme.isLight();
     }
 
     /**

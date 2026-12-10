@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import de.scc.calculator.client.screen.StorageOverviewScreen;
 import de.scc.calculator.client.screen.SccNetworkTerminalScreen;
+import de.scc.calculator.client.screen.JobsPanel;
 import de.scc.calculator.network.payload.StorageOverviewPayload;
 import de.scc.calculator.network.payload.StorageOverviewRequestPayload;
 import de.scc.calculator.network.payload.TerminalLayoutPayload;
@@ -16,19 +17,40 @@ import de.scc.calculator.network.payload.NetworkActionResultPayload;
 import de.scc.calculator.network.payload.NetworkWithdrawRequestPayload;
 import de.scc.calculator.network.payload.NetworkFluidContainerRequestPayload;
 import de.scc.calculator.network.payload.NetworkEnergyContainerRequestPayload;
-import de.scc.calculator.network.payload.OrderBookRequestPayload;
+import de.scc.calculator.network.payload.OrderBookPayload;
 import de.scc.calculator.network.payload.OrderBookSyncPayload;
 import de.scc.calculator.network.payload.CraftJobRequestPayload;
 import de.scc.calculator.network.payload.CraftJobSyncPayload;
 import de.scc.calculator.network.payload.CraftChoicesPayload;
 import de.scc.calculator.network.payload.CraftingGridTransferPayload;
 import de.scc.calculator.network.payload.UpgradeFxPayload;
+import de.scc.calculator.network.payload.JobDetailPayload;
+import de.scc.calculator.network.payload.JobToastPayload;
+import de.scc.calculator.network.payload.NoticePayload;
 import de.scc.calculator.network.payload.UpgradePreviewPayload;
 import de.scc.calculator.network.payload.ControllerRemotePayload;
+import de.scc.calculator.network.payload.StockHistoryPayload;
+import de.scc.calculator.network.payload.RecentOrdersPayload;
+import de.scc.calculator.network.payload.LocateResultPayload;
+import de.scc.calculator.network.payload.NetCheckPayload;
+import de.scc.calculator.network.payload.NetworkToolPayload;
+import de.scc.calculator.network.payload.GuideOpenPayload;
+import de.scc.calculator.client.guide.GuideOpener;
+import de.scc.calculator.client.screen.NetCheckScreen;
+import de.scc.calculator.client.screen.NetworkToolScreen;
+import de.scc.calculator.network.SccBig;
+import de.scc.calculator.network.payload.LogicPayload;
+import de.scc.calculator.network.payload.MachineStatusPayload;
 import de.scc.calculator.network.SccCraftingTerminalMenu;
+import de.scc.calculator.network.OrderBook;
 import de.scc.calculator.calc.StackKey;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.core.BlockPos;
 
 import java.util.function.BiConsumer;
@@ -42,17 +64,16 @@ public final class PlatformNetworkClient {
     }
 
     private static boolean clientReceiversRegistered;
-    private static Consumer<StorageOverviewPayload> secondaryOverviewReceiver;
+    private static final Consumer<JobDetailPayload> JOB_DETAIL_RECEIVER = JobsPanel::receive;
+    private static final Consumer<JobToastPayload> JOB_TOAST_RECEIVER = JobToast::show;
+    private static final Consumer<NoticePayload> NOTICE_RECEIVER = PlatformNetworkClient::receiveNotice;
     private static Consumer<NetworkActionResultPayload> secondaryActionReceiver;
     private static Consumer<OrderBookSyncPayload> secondaryOrderBookReceiver;
     private static Consumer<CraftJobSyncPayload> secondaryCraftJobReceiver;
     private static Consumer<CraftChoicesPayload> secondaryCraftChoicesReceiver;
 
-    /** Allows container screens to receive the same server snapshot without coupling this transport to a screen class. */
-    public static void registerSecondaryScreenReceivers(
-            Consumer<StorageOverviewPayload> overviewReceiver,
-            Consumer<NetworkActionResultPayload> actionReceiver) {
-        secondaryOverviewReceiver = overviewReceiver;
+    /** Allows terminal screens to receive bounded action results without coupling this transport to a screen class. */
+    public static void registerSecondaryScreenReceivers(Consumer<NetworkActionResultPayload> actionReceiver) {
         secondaryActionReceiver = actionReceiver;
     }
 
@@ -72,7 +93,6 @@ public final class PlatformNetworkClient {
         if (clientReceiversRegistered) return;
         handleS2C(StorageOverviewPayload.TYPE, (payload, context) -> {
             StorageOverviewScreen.accept(payload);
-            if (secondaryOverviewReceiver != null) secondaryOverviewReceiver.accept(payload);
         });
         handleS2C(TerminalSnapshotPayload.TYPE, (payload, context) -> {
             SccNetworkTerminalScreen.accept(payload);
@@ -82,6 +102,7 @@ public final class PlatformNetworkClient {
             if (secondaryActionReceiver != null) secondaryActionReceiver.accept(payload);
         });
         handleS2C(OrderBookSyncPayload.TYPE, (payload, context) -> {
+            OrderBookClient.accept(payload.pos(), payload.data());
             if (secondaryOrderBookReceiver != null) secondaryOrderBookReceiver.accept(payload);
         });
         handleS2C(CraftJobSyncPayload.TYPE, (payload, context) -> {
@@ -99,6 +120,16 @@ public final class PlatformNetworkClient {
         handleS2C(UpgradeFxPayload.TYPE, (payload, context) -> {
             de.scc.calculator.client.UpgradeFxClient.start(payload.pos(), payload.from(), payload.to());
         });
+        handleS2C(JobToastPayload.TYPE, (payload, context) -> {
+            JOB_TOAST_RECEIVER.accept(payload);
+        });
+        handleS2C(JobDetailPayload.TYPE, (payload, context) -> {
+            JOB_DETAIL_RECEIVER.accept(payload);
+        });
+        JobsPanel.setSender(PlatformNetworkClient::sendToServer);
+        handleS2C(NoticePayload.TYPE, (payload, context) -> {
+            NOTICE_RECEIVER.accept(payload);
+        });
         handleS2C(UpgradePreviewPayload.TYPE, (payload, context) -> {
             de.scc.calculator.client.screen.SccTerminalScreen.acceptUpgradePreview(payload);
             de.scc.calculator.client.screen.CalculatorControllerScreen.receivePreview(payload);
@@ -106,7 +137,55 @@ public final class PlatformNetworkClient {
         handleS2C(ControllerRemotePayload.TYPE, (payload, context) -> {
             de.scc.calculator.client.screen.CalculatorControllerScreen.receiveRemote(payload);
         });
+        handleS2C(StockHistoryPayload.TYPE, (payload, context) -> {
+            StockHistoryClient.receive(payload);
+        });
+        handleS2C(RecentOrdersPayload.TYPE, (payload, context) -> {
+            if (payload.op() == RecentOrdersPayload.OP_LIST) {
+                RecentOrdersClient.receive(payload.keys(), payload.amounts());
+            }
+        });
+        handleS2C(LocateResultPayload.TYPE, (payload, context) -> {
+            LocateResultPayload.clientHandler.accept(payload);
+        });
+        handleS2C(NetCheckPayload.TYPE, (payload, context) -> {
+            NetCheckScreen.receive(payload);
+        });
+        handleS2C(NetworkToolPayload.TYPE, (payload, context) -> {
+            NetworkToolScreen.open(payload.text());
+        });
+        handleS2C(GuideOpenPayload.TYPE, (payload, context) -> {
+            GuideOpener.open(payload.chapter(), payload.head());
+        });
+        handleS2C(MachineStatusPayload.TYPE, (payload, context) -> {
+            MachineStatusClient.receive(payload);
+        });
+        handleS2C(LogicPayload.TYPE, (payload, context) -> {
+            LogicEditorClient.receive(payload);
+        });
+        handleS2C(SccBig.Part.TYPE, (payload, context) -> {
+            RegistryAccess registryAccess = context.player().level().registryAccess();
+            SccBig.receiveOnClient(payload, registryAccess, received -> {
+                if (received instanceof MachineStatusPayload status) {
+                    MachineStatusClient.receive(status);
+                } else if (received instanceof LogicPayload logic) {
+                    LogicEditorClient.receive(logic);
+                } else if (received instanceof JobDetailPayload detail) {
+                    JOB_DETAIL_RECEIVER.accept(detail);
+                }
+            });
+        });
         clientReceiversRegistered = true;
+    }
+
+    /** Original NoticePayload.handle: AutocraftNotices gate, item icon, corner notice and chime. */
+    private static void receiveNotice(NoticePayload payload) {
+        if (AutocraftNotices.allows(payload.text())) {
+            Item item = payload.iconId() <= 0 ? null : BuiltInRegistries.ITEM.byId(payload.iconId());
+            ItemStack icon = item != null && item != Items.AIR ? new ItemStack(item) : ItemStack.EMPTY;
+            SccNotice.show(icon, payload.text(), payload.good());
+            StorageWarnings.chime(payload.text());
+        }
     }
 
     public static void requestStorageOverview(BlockPos pos) { requestStorageOverview(pos, 0); }
@@ -144,7 +223,7 @@ public final class PlatformNetworkClient {
     }
 
     public static void requestOrderBook(BlockPos pos) {
-        sendToServer(OrderBookRequestPayload.sync(pos));
+        OrderBookClient.refresh(pos, true);
     }
 
     /** Saves the held stack as a new persisted terminal order list. */
@@ -165,19 +244,24 @@ public final class PlatformNetworkClient {
         StackKey key = StackKey.of(held);
         if (key == null) return false;
         String name = held.getHoverName().getString();
-        if (name.length() > 32) name = name.substring(0, 32);
-        sendToServer(new OrderBookRequestPayload(pos, "put", "", name, topUp,
-                java.util.List.of(new OrderBookRequestPayload.Line(key.encode(), held.getCount()))));
+        if (name.length() > OrderBook.MAX_NAME) name = name.substring(0, OrderBook.MAX_NAME);
+        OrderBookClient.send(pos, "save", OrderBookClient.encode("", name, topUp,
+                java.util.List.of(new OrderBookClient.Line(key, held.getCount()))));
         return true;
     }
 
     public static void removeOrderList(BlockPos pos, String id) {
-        sendToServer(new OrderBookRequestPayload(pos, "remove", id, "", false, java.util.List.of()));
+        CompoundTag data = new CompoundTag();
+        data.putString("id", id == null ? "" : id);
+        OrderBookClient.send(pos, "delete", data);
     }
 
     /** Creates craft jobs for the bounded recipe targets in a saved order list. */
     public static void planOrderList(BlockPos pos, String id) {
-        if (id != null && !id.isBlank()) sendToServer(OrderBookRequestPayload.plan(pos, id));
+        if (id == null || id.isBlank()) return;
+        CompoundTag data = new CompoundTag();
+        data.putString("list", id);
+        OrderBookClient.send(pos, "order", data);
     }
 
     public static void transferCraftingRecipe(BlockPos pos, int containerId, String recipeId, java.util.List<String> patternKeys) {

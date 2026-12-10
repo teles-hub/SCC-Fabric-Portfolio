@@ -4,9 +4,7 @@ import de.scc.calculator.client.PlatformNetworkClient;
 import de.scc.calculator.network.CalculatorMonitorMenu;
 import de.scc.calculator.network.payload.ReportRequestPayload;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -23,12 +21,26 @@ import java.util.List;
 /**
  * Calculator monitor screen, ported from SCC 1.6.5.
  *
- * <p>The original read the monitor BlockEntity directly on the client. In the
- * Fabric port the monitor may be a hosted Cable Bus part whose client
- * BlockEntity is only a shell, so every value comes from
- * {@link CalculatorMonitorMenu} data slots instead.</p>
+ * <p>Layout, widgets, states, tooltips and interactions follow the original.
+ * Only the following points were adapted to the Fabric port:</p>
+ * <ul>
+ *   <li>The original resolved the monitor BlockEntity directly on the client
+ *       through {@code SccParts.at(level, pos, side)} and read
+ *       {@code report()} from it. In the Fabric port a monitor can be a hosted
+ *       Cable Bus part whose client BlockEntity is only a shell, so the report
+ *       snapshot is read from {@link CalculatorMonitorMenu} data slots
+ *       ({@code hasMonitor()}/{@code report()}).</li>
+ *   <li>NeoForge's {@code PacketDistributor.sendToServer} is replaced with
+ *       {@link PlatformNetworkClient#sendToServer}.</li>
+ *   <li>The "chemicals without an item source" notice, and the click action
+ *       that listed them in {@code NetworkReportScreen}, are omitted: this
+ *       port's {@code ViewerRecipeSource} exposes no unresolved-chemical
+ *       tracking and {@code NetworkReportScreen} is not part of the port. The
+ *       click action now asks the server for the network report, which is the
+ *       available equivalent.</li>
+ * </ul>
  */
-public final class CalculatorMonitorScreen extends AbstractContainerScreen<CalculatorMonitorMenu> {
+public class CalculatorMonitorScreen extends SccContainerScreen<CalculatorMonitorMenu> {
     private static final int LIST_Y = 30;
     private static final int ROW_H = 18;
     private static final int ROWS = 9;
@@ -36,12 +48,12 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
     private static final int NOTICE_MAX = 3;
 
     private final List<Notice> notices = new ArrayList<>();
-    private final List<Notice> shownNotices = new ArrayList<>();
+    private long noticeRevision;
     private final List<Entry> entries = new ArrayList<>();
     @Nullable private SccButton reportButton;
     private String parsed = "\u0000";
     private int scroll;
-    private long noticeRevision;
+    private final List<Notice> shownNotices = new ArrayList<>();
     private long shownRevision = -1L;
 
     public CalculatorMonitorScreen(CalculatorMonitorMenu menu, Inventory inventory, Component title) {
@@ -55,19 +67,17 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
     @Override
     protected void init() {
         super.init();
-        reportButton = new SccButton(
-                Component.translatable("scc.gui.monitor.report").getString(), this::askReport)
+        reportButton = new SccButton(Component.translatable("scc.gui.monitor.report").getString(), this::askReport)
                 .bounds(leftPos + imageWidth - 116, topPos + 2, 96, 12)
                 .icon("chart")
                 .tooltip(Component.translatable("scc.gui.monitor.report.tip").getString());
     }
 
     private void askReport() {
-        if (minecraft == null || minecraft.player == null || minecraft.gameMode == null) return;
         PlatformNetworkClient.sendToServer(new ReportRequestPayload(menu.pos()));
     }
 
-    /** Re-parses the server snapshot; the client never touches the BlockEntity. */
+    /** Re-parses the report snapshot published by {@link CalculatorMonitorMenu}. */
     private void refresh() {
         String report = menu.hasMonitor() ? menu.report() : "";
         if (report.equals(parsed)) return;
@@ -101,16 +111,22 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
-        renderBg(graphics, partialTick, mouseX, mouseY);
-        graphics.pose().pushPose();
-        graphics.pose().translate(leftPos, topPos, 0);
-        renderLabels(graphics, mouseX, mouseY);
-        graphics.pose().popPose();
+    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        SccGui.panel(graphics, leftPos, topPos, imageWidth, imageHeight, SccGui.BG);
+        SccGui.header(graphics, leftPos + 1, topPos + 1, imageWidth - 2, 14);
+        SccGui.inset(graphics, leftPos + 5, topPos + LIST_Y - 2, imageWidth - 10, 165);
+    }
 
+    @Override
+    protected void sccRender(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.sccRender(graphics, mouseX, mouseY, partialTick);
         refresh();
-        if (reportButton != null) reportButton.render(graphics, font, mouseX, mouseY);
+        if (reportButton != null) {
+            reportButton.render(graphics, font, mouseX, mouseY);
+            if (reportButton.tooltip != null && reportButton.isOver(mouseX, mouseY)) {
+                SccGui.tooltip(graphics, font, reportButton.tooltip, mouseX, mouseY);
+            }
+        }
 
         if (entries.isEmpty()) {
             graphics.drawString(font, Component.translatable("scc.gui.monitor.empty").getString(),
@@ -121,7 +137,8 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
             for (Entry entry : entries) {
                 if ("busy".equals(entry.status())) busy++;
             }
-            statusDot(graphics, leftPos + 8, topPos + 19,
+
+            StarFx.statusDot(graphics, leftPos + 8, topPos + 19,
                     (busy > 0 ? SccGui.GOOD : SccGui.MUTED) & 0xFFFFFF, busy > 0);
             graphics.drawString(font, Component.translatable("scc.gui.monitor.summary",
                     entries.size(), busy).getString(), leftPos + 18, topPos + 18, SccGui.MUTED, false);
@@ -131,61 +148,45 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
                 if (index >= entries.size()) break;
                 renderRow(graphics, entries.get(index), topPos + LIST_Y + row * ROW_H, row);
             }
+
             if (entries.size() > ROWS) {
                 SccGui.verticalScrollbar(graphics, leftPos + imageWidth - 8, topPos + LIST_Y,
                         162, entries.size(), 1, ROWS, scroll);
             }
+
             renderRowTooltip(graphics, mouseX, mouseY);
             renderNotices(graphics, mouseX, mouseY);
         }
-
-        if (reportButton != null && reportButton.tooltip != null
-                && reportButton.isOver(mouseX, mouseY)) {
-            SccGui.tooltip(graphics, font, reportButton.tooltip, mouseX, mouseY);
-        }
-    }
-
-    @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        SccGui.panel(graphics, leftPos, topPos, imageWidth, imageHeight, SccGui.BG);
-        SccGui.header(graphics, leftPos + 1, topPos + 1, imageWidth - 2, 14);
-        SccGui.inset(graphics, leftPos + 5, topPos + LIST_Y - 2, imageWidth - 10, 165);
-    }
-
-    @Override
-    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        // Original: ACCENT title, clipped to the panel width.
-        SccGui.clipped(graphics, font, title.getString(), titleLabelX, titleLabelY,
-                imageWidth - 16, SccGui.ACCENT);
     }
 
     private void renderNotices(GuiGraphics graphics, int mouseX, int mouseY) {
         List<Notice> list = allNotices();
         int y = topPos + LIST_Y + 162 + 6;
-        section(graphics, leftPos + 6, y - 7, leftPos + imageWidth - 10);
+        StarFx.section(graphics, font, "", leftPos + 6, y - 7, leftPos + imageWidth - 10, frameRgb());
         if (list.isEmpty()) {
             graphics.drawString(font, Component.translatable("scc.gui.monitor.clean").getString(),
                     leftPos + 10, y + 3, SccGui.MUTED, false);
-            return;
-        }
-        for (int index = 0; index < Math.min(NOTICE_MAX, list.size()); index++) {
-            Notice notice = list.get(index);
-            int noticeY = y + index * NOTICE_H;
-            boolean over = mouseX >= leftPos + 6 && mouseX < leftPos + imageWidth - 10
-                    && mouseY >= noticeY && mouseY < noticeY + NOTICE_H;
-            if (over) {
-                graphics.fill(leftPos + 6, noticeY, leftPos + imageWidth - 10,
-                        noticeY + NOTICE_H, SccGui.ROW_HOVER);
+        } else {
+            for (int index = 0; index < Math.min(NOTICE_MAX, list.size()); index++) {
+                Notice notice = list.get(index);
+                int noticeY = y + index * NOTICE_H;
+                boolean over = mouseX >= leftPos + 6 && mouseX < leftPos + imageWidth - 10
+                        && mouseY >= noticeY && mouseY < noticeY + NOTICE_H;
+                if (over) {
+                    graphics.fill(leftPos + 6, noticeY, leftPos + imageWidth - 10,
+                            noticeY + NOTICE_H, SccGui.ROW_HOVER);
+                }
+
+                StarFx.statusDot(graphics, leftPos + 6, noticeY + 3,
+                        ("void".equals(notice.kind()) ? SccGui.BAD : SccGui.WARN) & 0xFFFFFF, false);
+                String text = "void".equals(notice.kind())
+                        ? Component.translatable("scc.gui.monitor.voiding",
+                                notice.subject(), notice.count()).getString()
+                        : Component.translatable("scc.gui.monitor.nochemical",
+                                notice.count()).getString();
+                graphics.drawString(font, font.plainSubstrByWidth(text, imageWidth - 24),
+                        leftPos + 14, noticeY + 3, SccGui.TEXT, false);
             }
-            statusDot(graphics, leftPos + 6, noticeY + 3,
-                    ("void".equals(notice.kind()) ? SccGui.BAD : SccGui.WARN) & 0xFFFFFF, false);
-            String text = "void".equals(notice.kind())
-                    ? Component.translatable("scc.gui.monitor.voiding",
-                            notice.subject(), notice.count()).getString()
-                    : Component.translatable("scc.gui.monitor.nochemical",
-                            notice.count()).getString();
-            graphics.drawString(font, font.plainSubstrByWidth(text, imageWidth - 24),
-                    leftPos + 14, noticeY + 3, SccGui.TEXT, false);
         }
     }
 
@@ -194,9 +195,6 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
             shownRevision = noticeRevision;
             shownNotices.clear();
             shownNotices.addAll(notices);
-            // The original appended a "chem" notice from
-            // ViewerRecipeSource.unresolvedCount(). The port's ViewerRecipeSource
-            // only exposes the analysis deadline, so that notice is omitted.
         }
         return shownNotices;
     }
@@ -205,19 +203,21 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
         if (row % 2 == 1) {
             graphics.fill(leftPos + 6, y, leftPos + imageWidth - 10, y + ROW_H - 1, SccGui.ROW_ALT);
         }
-        statusDot(graphics, leftPos + 7, y + 6, colorOf(entry.status()) & 0xFFFFFF,
+
+        StarFx.statusDot(graphics, leftPos + 7, y + 6, colorOf(entry.status()) & 0xFFFFFF,
                 "busy".equals(entry.status()));
         ItemStack icon = entry.icon();
         if (!icon.isEmpty()) graphics.renderItem(icon, leftPos + 14, y);
 
         int nameColor = "cold".equals(entry.status()) ? SccGui.MUTED : SccGui.TEXT;
+        String name = entry.name();
         int barX = leftPos + 152;
         int barWidth = 36;
         String percent = entry.load() + "%";
         int percentX = leftPos + imageWidth - 14 - font.width(percent);
         int nameWidth = Math.max(20, barX - (leftPos + 32) - 4);
-        SccGui.fitted(graphics, font, entry.name(), leftPos + 32, y + 5, nameWidth, nameColor);
-        glassBar(graphics, barX, y + 4, barWidth, 9,
+        SccGui.fitted(graphics, font, name, leftPos + 32, y + 5, nameWidth, nameColor);
+        StarFx.glassBar(graphics, barX, y + 4, barWidth, 9,
                 Math.max(0, Math.min(100, entry.load())) / 100.0F, loadColor(entry.load()) & 0xFFFFFF);
         graphics.drawString(font, percent, percentX, y + 5, SccGui.MUTED, false);
     }
@@ -283,8 +283,9 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    protected boolean sccMouseClicked(double mouseX, double mouseY, int button) {
         if (reportButton != null && reportButton.click(mouseX, mouseY)) return true;
+
         List<Notice> list = allNotices();
         int y = topPos + LIST_Y + 162 + 6;
         for (int index = 0; index < Math.min(NOTICE_MAX, list.size()); index++) {
@@ -295,66 +296,30 @@ public final class CalculatorMonitorScreen extends AbstractContainerScreen<Calcu
                 return true;
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+
+        return super.sccMouseClicked(mouseX, mouseY, button);
     }
 
     private void explain(Notice notice) {
-        // The original opened a report window for the "chem" notice. The port has
-        // no viewer recipe source yet, so the closest action is the full report.
-        if ("chem".equals(notice.kind())) askReport();
+        // The original listed unresolved chemical names and opened
+        // NetworkReportScreen. Neither is available in this port, so the
+        // closest equivalent is the server-built network report.
+        if ("chem".equals(notice.kind()) && minecraft != null) askReport();
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    protected boolean sccMouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         int max = Math.max(0, entries.size() - ROWS);
         if (max <= 0) return true;
+
         scroll -= (int) Math.signum(scrollY);
         scroll = Math.max(0, Math.min(scroll, max));
         return true;
     }
 
-    // ---- drawing helpers mirroring the original StarFx primitives -----------
-
-    private static void statusDot(GuiGraphics graphics, int x, int y, int color, boolean pulsing) {
-        int alpha = pulsing
-                ? (int) (160 + 95 * (0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 250.0)))
-                : 255;
-        int tinted = (alpha << 24) | (color & 0xFFFFFF);
-        graphics.fill(x, y + 1, x + 5, y + 4, tinted);
-        graphics.fill(x + 1, y, x + 4, y + 5, tinted);
-    }
-
-    private static void glassBar(GuiGraphics graphics, int x, int y, int width, int height,
-                                 float fraction, int color) {
-        graphics.fill(x, y, x + width, y + height, SccGui.BAR_BG);
-        int filled = Math.round(width * Math.max(0.0F, Math.min(1.0F, fraction)));
-        if (filled <= 0) return;
-        graphics.fill(x + 1, y + 1, x + filled, y + height - 1, color);
-        graphics.fill(x + 1, y + 1, x + filled, y + 2, lighten(color));
-        if (filled > 4) {
-            // Animated sheen; StarFx is not ported, so this is the degraded approximation.
-            float phase = (Util.getMillis() % 1800L) / 1800.0F;
-            int glint = Math.max(2, Math.min(6, filled / 4));
-            int glintX = x + 1 + Math.round((filled + glint) * phase) - glint;
-            int from = Math.max(x + 1, glintX);
-            int to = Math.min(x + filled, glintX + glint);
-            if (to > from) graphics.fill(from, y + 1, to, y + height - 1, lighten(color));
-        }
-    }
-
-    private static void section(GuiGraphics graphics, int x, int y, int right) {
-        // Original frameRgb() is tier-coloured; the monitor BE carries no tier,
-        // so the accent colour is the safe degradation.
-        graphics.fill(x, y, right, y + 1, SccGui.ACCENT);
-    }
-
-    private static int lighten(int color) {
-        int result = color & 0xFF000000;
-        for (int shift = 0; shift < 24; shift += 8) {
-            int channel = (color >> shift) & 0xFF;
-            result |= Math.min(255, Math.round(channel + (255 - channel) * 0.35F)) << shift;
-        }
-        return result;
+    @Override
+    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+        drawTitle(graphics);
     }
 
     private record Entry(ResourceLocation block, String tier, String status, int load,

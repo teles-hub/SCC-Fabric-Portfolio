@@ -4,10 +4,12 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import de.scc.calculator.SccConfig;
+import de.scc.calculator.SccLog;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -17,12 +19,17 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Immutable inventory key for an item plus its variant data components.
@@ -38,6 +45,11 @@ public final class StackKey {
     private static final Object LOCK = new Object();
     private static volatile SccConfig policy = SccConfig.get();
     private static volatile Object generation = new Object();
+    private static final Map<Item, Set<String>> SPREAD_SEEN = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> SPREAD_PARTS = new ConcurrentHashMap<>();
+    private static final AtomicInteger SPREAD_ITEMS = new AtomicInteger();
+    private static final AtomicInteger SPREAD_REPORTED_ITEMS = new AtomicInteger();
+    private static final AtomicLong SPREAD_REPORTED_AT = new AtomicLong();
 
     private final Item item;
     private final DataComponentPatch components;
@@ -124,7 +136,77 @@ public final class StackKey {
         if (!tags.isEmpty()) {
             encoded.append(canonical(compound(tags)).toString());
         }
-        return new StackKey(stack.getItem(), filtered, encoded.toString(), Set.copyOf(tags.keySet()));
+        StackKey key = new StackKey(stack.getItem(), filtered, encoded.toString(), Set.copyOf(tags.keySet()));
+        watchSpread(key);
+        return key;
+    }
+
+    /** Counts distinct variants per item and warns when one item keeps splitting. */
+    private static void watchSpread(StackKey key) {
+        try {
+            Set<String> seen = SPREAD_SEEN.computeIfAbsent(key.item, ignored -> ConcurrentHashMap.newKeySet());
+            if (!seen.add(key.encoded)) {
+                return;
+            }
+            int variants = seen.size();
+            if (variants != 64 && variants != 512) {
+                return;
+            }
+            StringBuilder involved = new StringBuilder();
+            for (String componentId : key.componentIds) {
+                if (involved.length() > 0) {
+                    involved.append(", ");
+                }
+                involved.append(componentId);
+                if (variants == 64) {
+                    SPREAD_PARTS.merge(componentId, 1, Integer::sum);
+                }
+            }
+            if (variants == 64) {
+                SPREAD_ITEMS.incrementAndGet();
+            }
+            SccLog.debug("key", BuiltInRegistries.ITEM.getKey(key.item) + " splits into " + variants
+                    + " variants. Components involved: "
+                    + (involved.length() == 0 ? "none recognised" : involved));
+            reportSpread();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Logs the variant spread at most once a minute while new items keep splitting. */
+    public static void reportSpread() {
+        int items = SPREAD_ITEMS.get();
+        if (items == 0 || items == SPREAD_REPORTED_ITEMS.get()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long reportedAt = SPREAD_REPORTED_AT.get();
+        if (reportedAt == 0L) {
+            SPREAD_REPORTED_AT.compareAndSet(0L, now);
+            return;
+        }
+        if (now - reportedAt < 60_000L || !SPREAD_REPORTED_AT.compareAndSet(reportedAt, now)) {
+            return;
+        }
+        int previous = SPREAD_REPORTED_ITEMS.getAndSet(items);
+        List<Map.Entry<String, Integer>> parts = new ArrayList<>(SPREAD_PARTS.entrySet());
+        parts.sort((left, right) -> Integer.compare(right.getValue(), left.getValue()));
+        StringBuilder summary = new StringBuilder();
+        for (int index = 0; index < Math.min(6, parts.size()); index++) {
+            if (index > 0) {
+                summary.append(", ");
+            }
+            summary.append(parts.get(index).getKey()).append(" (").append(parts.get(index).getValue()).append(')');
+        }
+        if (parts.size() > 6) {
+            summary.append(", ").append(parts.size() - 6).append(" more");
+        }
+        SccLog.info("key", items + " items have 64 or more variants each"
+                + (previous > 0 ? " (" + (items - previous) + " new)" : "")
+                + ". Components involved: " + (summary.length() == 0 ? "none recognised" : summary)
+                + ". Enchanted tools, potions and wood or bee types are genuine variants; only a component that"
+                + " changes all the time (charge, timestamp) belongs in the config under ignoredComponents."
+                + " Per-item details with logging detail 2.");
     }
 
     private static DataComponentPatch filter(DataComponentPatch source) {
@@ -243,6 +325,21 @@ public final class StackKey {
 
     public ItemStack display() {
         return stack(1);
+    }
+
+    /**
+     * This key with applied enchantments stripped. Empty enchantment data does
+     * not contribute to identity, so the component is removed rather than set
+     * to an empty value.
+     */
+    public StackKey withoutEnchantments() {
+        if (plain()) {
+            return this;
+        }
+        ItemStack stripped = stack(1);
+        stripped.remove(DataComponents.ENCHANTMENTS);
+        StackKey key = of(stripped);
+        return key == null ? this : key;
     }
 
     public boolean matches(ItemStack other) {

@@ -32,6 +32,14 @@ public final class StarQuarryMenu extends AbstractContainerMenu {
             "waiting_for_chunk", "no_energy_network", "no_energy", "protected", "engine_not_bound",
             "providers_unavailable", "estimate", "orbital", "area_complete", "filling", "error");
 
+    // Vanilla data slots only carry 16 reliable bits each, so MenuData splits
+    // the int/long counters of the screen across consecutive slots.
+    private static final int DATA_ENERGY = 0;     // 2 slots (int)
+    private static final int DATA_LAST_COST = 2;  // 2 slots (int)
+    private static final int DATA_FILLED = 4;     // 4 slots (long)
+    private static final int DATA_VOIDED = 8;     // 4 slots (long)
+    private static final int DATA_COUNT = 12;
+
     private final BlockPos pos;
     private final StarQuarryBlockEntity quarry;
     private final DataSlot runningSlot = DataSlot.standalone();
@@ -41,6 +49,7 @@ public final class StarQuarryMenu extends AbstractContainerMenu {
     private final DataSlot orbitalSlot = DataSlot.standalone();
     private final DataSlot orbitalKindsSlot = DataSlot.standalone();
     private final DataSlot[] fieldSlots = new DataSlot[6];
+    private final SccHostedNetworkPart.MenuData data;
 
     public StarQuarryMenu(int containerId, Inventory inventory, BlockPos pos) {
         super(SccMenus.QUARRY.get(), containerId);
@@ -59,6 +68,7 @@ public final class StarQuarryMenu extends AbstractContainerMenu {
             fieldSlots[i] = DataSlot.standalone();
             addDataSlot(fieldSlots[i]);
         }
+        data = new SccHostedNetworkPart.MenuData(DATA_COUNT, this::addDataSlot);
 
         for (int i = 0; i < 6; i++) {
             final int slotIndex = i;
@@ -108,6 +118,14 @@ public final class StarQuarryMenu extends AbstractContainerMenu {
     public long mined() { return minedSlot.get() & 0xFFFFFFFFL; }
     public boolean orbital() { return orbitalSlot.get() != 0; }
     public int orbitalKinds() { return Math.max(0, orbitalKindsSlot.get()); }
+    /** Energy held by the quarry, in FE. */
+    public int energy() { return data.joined(DATA_ENERGY); }
+    /** FE drawn for the last mined block; 0 before the first block. */
+    public int lastCost() { return data.joined(DATA_LAST_COST); }
+    /** The quarry's fill counter (placements and gathered drops share it). */
+    public long filled() { return data.wideValue(DATA_FILLED); }
+    /** Blocks voided by the quarry. */
+    public long voided() { return data.wideValue(DATA_VOIDED); }
 
     /** Block-derived so the screen knows the orbital period before the BE NBT reaches the client. */
     public SccTier tier() { return quarry == null ? SccTier.BASIC : quarry.tierFromBlock(); }
@@ -132,6 +150,10 @@ public final class StarQuarryMenu extends AbstractContainerMenu {
             orbitalSlot.set(quarry.orbital() ? 1 : 0);
             orbitalKindsSlot.set(quarry.orbitalKinds());
             for (int i = 0; i < fieldSlots.length; i++) fieldSlots[i].set(quarry.field(i));
+            data.split(DATA_ENERGY, quarry.energy());
+            data.split(DATA_LAST_COST, quarry.lastCost());
+            data.wide(DATA_FILLED, quarry.filled());
+            data.wide(DATA_VOIDED, quarry.voided());
         }
         super.broadcastChanges();
     }

@@ -12,33 +12,62 @@ import net.minecraft.client.gui.GuiGraphics;
  * placeholder made of flat rectangles.</p>
  */
 public final class SccUiTheme {
-    // Exact ARGB values from the original SccGui palette.
-    public static final int BG = 0xFF0E1219;           // -15855079
-    public static final int PANEL = 0xFF161C27;        // -15328217
-    public static final int HEADER_TOP = 0xFF242E3E;   // -14406082
-    public static final int HEADER_BOT = 0xFF1A2230;   // -15064528
-    public static final int HEADER_EDGE = 0xFF283246;  // -14142906
-    public static final int HEADER_LINE = 0xFF2A3346;  // -14011578
-    public static final int BORDER = 0xFF33405A;       // -13418406
-    public static final int PANEL_SHADOW = 0xFF090C11; // -16184303
-    public static final int INNER_HI = 0xFF232B3B;     // -14472389
-    public static final int INNER_LO = 0xFF0C0F15;     // -15986923
-    public static final int TEXT = 0xFFE8EDF5;         // -1511947
-    public static final int MUTED = 0xFF8D97AB;        // -7497813
-    public static final int ACCENT = 0xFF5FC9F8;       // -10499592
-    public static final int GOOD = 0xFF7BD88F;         // -8660849
-    public static final int WARN = 0xFFF2C14E;         // -868018
-    public static final int BAD = 0xFFF07178;          // -1019528
-    public static final int SLOT_FACE = 0xFF39414E;    // -13024946
-    public static final int SLOT_EDGE_LO = 0xFF20262E; // -14670290
-    public static final int SLOT_EDGE_HI = 0xFF4E5867; // -11642777
-    public static final int BTN_TOP = 0xFF2A3345;      // -14011579
-    public static final int BTN_BOT = 0xFF1B2130;      // -14999248
-    public static final int BTN_HOVER_TOP = 0xFF35405A; // -13287334
-    public static final int BTN_HOVER_BOT = 0xFF232A3A; // -14472646
-    public static final int RAISED_SHADOW = 0xFF10141C; // -15723492
+    // Live aliases of the SccGui palette: SccTheme mutates SccGui when the
+    // light/dark design changes, and refresh() copies it back here.
+    public static int BG = SccGui.BG;
+    public static int PANEL = SccGui.PANEL;
+    public static int HEADER_TOP = SccGui.HEADER_TOP;
+    public static int HEADER_BOT = SccGui.HEADER_BOT;
+    public static int HEADER_EDGE = SccGui.HEADER_EDGE;
+    public static int HEADER_LINE = SccGui.HEADER_LINE;
+    public static int BORDER = SccGui.BORDER;
+    public static int PANEL_SHADOW = SccGui.PANEL_SHADOW;
+    public static int INNER_HI = SccGui.PANEL_INNER_HI;
+    public static int INNER_LO = SccGui.PANEL_INNER_LO;
+    public static int TEXT = SccGui.TEXT;
+    public static int MUTED = SccGui.MUTED;
+    public static int ACCENT = SccGui.ACCENT;
+    public static int GOOD = SccGui.GOOD;
+    public static int WARN = SccGui.WARN;
+    public static int BAD = SccGui.BAD;
+    public static int SLOT_FACE = SccGui.SLOT_FACE;
+    public static int SLOT_EDGE_LO = SccGui.SLOT_EDGE_LO;
+    public static int SLOT_EDGE_HI = SccGui.SLOT_EDGE_HI;
+    public static int BTN_TOP = SccGui.BTN_TOP;
+    public static int BTN_BOT = SccGui.BTN_BOT;
+    public static int BTN_HOVER_TOP = SccGui.BTN_HOVER_TOP;
+    public static int BTN_HOVER_BOT = SccGui.BTN_HOVER_BOT;
+    public static int RAISED_SHADOW = SccGui.RAISED_SHADOW;
 
     private SccUiTheme() { }
+
+    /** Re-reads the palette after {@link SccTheme#apply(boolean)} switched light/dark. */
+    static void refresh() {
+        BG = SccGui.BG;
+        PANEL = SccGui.PANEL;
+        HEADER_TOP = SccGui.HEADER_TOP;
+        HEADER_BOT = SccGui.HEADER_BOT;
+        HEADER_EDGE = SccGui.HEADER_EDGE;
+        HEADER_LINE = SccGui.HEADER_LINE;
+        BORDER = SccGui.BORDER;
+        PANEL_SHADOW = SccGui.PANEL_SHADOW;
+        INNER_HI = SccGui.PANEL_INNER_HI;
+        INNER_LO = SccGui.PANEL_INNER_LO;
+        TEXT = SccGui.TEXT;
+        MUTED = SccGui.MUTED;
+        ACCENT = SccGui.ACCENT;
+        GOOD = SccGui.GOOD;
+        WARN = SccGui.WARN;
+        BAD = SccGui.BAD;
+        SLOT_FACE = SccGui.SLOT_FACE;
+        SLOT_EDGE_LO = SccGui.SLOT_EDGE_LO;
+        SLOT_EDGE_HI = SccGui.SLOT_EDGE_HI;
+        BTN_TOP = SccGui.BTN_TOP;
+        BTN_BOT = SccGui.BTN_BOT;
+        BTN_HOVER_TOP = SccGui.BTN_HOVER_TOP;
+        BTN_HOVER_BOT = SccGui.BTN_HOVER_BOT;
+        RAISED_SHADOW = SccGui.RAISED_SHADOW;
+    }
 
     /** Bevelled chassis panel matching SccGui.panel(...). */
     public static void panel(GuiGraphics g, int x, int y, int w, int h) {

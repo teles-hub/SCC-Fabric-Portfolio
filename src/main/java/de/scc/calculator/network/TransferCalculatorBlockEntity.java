@@ -1,11 +1,15 @@
 package de.scc.calculator.network;
 
+import de.scc.calculator.calc.StackKey;
+import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.fabricmc.fabric.api.transfer.v1.item.InventoryStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.fabricmc.fabric.api.transfer.v1.storage.StorageView;
+import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -17,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 import team.reborn.energy.api.EnergyStorage;
 
@@ -27,10 +32,15 @@ import java.util.Arrays;
  * network and the inventories adjacent to it.
  *
  * <p>Two 27-slot filter lists (import/export) keep the original whitelist,
- * blacklist, deny and keep-count semantics. Mode, redstone gating and per-side
- * routing are persisted. The original's chemistry/source/soul endpoints and
- * crafting-order integration are not reproduced: the port has no generic
- * capability for them, and orders belong to the port's job queue.</p>
+ * blacklist, deny, keep-count and tag semantics. Mode, redstone gating and
+ * per-side routing are persisted. A filter can also carry an aspect
+ * (fluid/chemical/source) exactly like the original: the aspect slots are
+ * excluded from plain item matching and are persisted in NBT. Chemicals and
+ * source items degrade to their original behaviour without Mekanism and
+ * Ars Nouveau (no handler is ever detected). "Craft missing" orders absent
+ * export filters through the terminal's order book ({@link FuelOrders}); the
+ * original's client export planner is not part of the port, so the order is
+ * placed directly.</p>
  */
 public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
     public static final int FILTER_SLOTS = 27;
@@ -45,8 +55,15 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
     public static final int KEEP_MAX = 9999;
 
     final ItemStack[][] filters = new ItemStack[2][FILTER_SLOTS];
+    final String[][] tags = new String[2][FILTER_SLOTS];
+    final ItemFilter[][] matchers = new ItemFilter[2][FILTER_SLOTS];
+    final int[][] tagTurn = new int[2][FILTER_SLOTS];
     final boolean[][] deny = new boolean[2][FILTER_SLOTS];
     final boolean[][] exact = new boolean[2][FILTER_SLOTS];
+    final boolean[][] asFluid = new boolean[2][FILTER_SLOTS];
+    final boolean[][] asChemical = new boolean[2][FILTER_SLOTS];
+    final String[][] chemIds = new String[2][FILTER_SLOTS];
+    final boolean[][] asSource = new boolean[2][FILTER_SLOTS];
     final int[][] keep = new int[2][FILTER_SLOTS];
     final int[] denyCount = new int[2];
     final ProcessingCalculatorSideModes sides = new ProcessingCalculatorSideModes();
@@ -56,6 +73,8 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
     boolean importBlacklist;
     boolean orderLoud;
     boolean energyMode;
+    boolean craftExports;
+    int orderCooldown;
     String status = "";
     int cooldown;
     int nextImport;
@@ -121,6 +140,13 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
             deny[list][slot] = false;
             denyCount[list]--;
         }
+        tags[list][slot] = null;
+        matchers[list][slot] = null;
+        tagTurn[list][slot] = 0;
+        asFluid[list][slot] = false;
+        asChemical[list][slot] = false;
+        asSource[list][slot] = false;
+        chemIds[list][slot] = null;
         exact[list][slot] = false;
         setChanged();
         sync();
@@ -143,6 +169,7 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
     public int indexOfFilter(int list, ItemStack stack) {
         if (stack == null || stack.isEmpty() || !validList(list)) return -1;
         for (int slot = 0; slot < FILTER_SLOTS; slot++) {
+            if (asFluid[list][slot] || asChemical[list][slot] || asSource[list][slot]) continue;
             if (matches(list, slot, stack)) return slot;
         }
         return -1;
@@ -151,6 +178,8 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
     private int indexOfSameFilter(int list, ItemStack stack) {
         if (stack == null || stack.isEmpty() || !validList(list)) return -1;
         for (int slot = 0; slot < FILTER_SLOTS; slot++) {
+            if (asFluid[list][slot] || asChemical[list][slot] || asSource[list][slot]) continue;
+            if (tags[list][slot] != null) continue;
             if (ItemStack.isSameItemSameComponents(filters[list][slot], stack)) return slot;
         }
         return -1;
@@ -175,10 +204,101 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
 
     public boolean toggleFilterExact(int list, int slot) {
         if (!valid(list, slot) || filters[list][slot].isEmpty()) return false;
+        if (tags[list][slot] != null || asFluid[list][slot] || asChemical[list][slot] || asSource[list][slot]) return false;
         exact[list][slot] = !exact[list][slot];
         setChanged();
         sync();
         return exact[list][slot];
+    }
+
+    /** 0 = plain item, 1 = fluid, 2 = chemical, 3 = source (original aspect order). */
+    public int filterAspect(int list, int slot) {
+        if (!valid(list, slot)) return 0;
+        if (asFluid[list][slot]) return 1;
+        if (asChemical[list][slot]) return 2;
+        return asSource[list][slot] ? 3 : 0;
+    }
+
+    public boolean filterIsFluid(int list, int slot) {
+        return filterAspect(list, slot) == 1;
+    }
+
+    public boolean filterIsChemical(int list, int slot) {
+        return filterAspect(list, slot) == 2;
+    }
+
+    @Nullable public String filterChemical(int list, int slot) {
+        return valid(list, slot) && asChemical[list][slot] ? chemIds[list][slot] : null;
+    }
+
+    public boolean filterIsSource(int list, int slot) {
+        return filterAspect(list, slot) == 3;
+    }
+
+    @Nullable public String filterTag(int list, int slot) {
+        return valid(list, slot) ? tags[list][slot] : null;
+    }
+
+    public void setFilterTag(int list, int slot, @Nullable String tag) {
+        wake();
+        if (!valid(list, slot) || filters[list][slot].isEmpty()) return;
+        tags[list][slot] = tag != null && !tag.isBlank() ? tag : null;
+        matchers[list][slot] = null;
+        tagTurn[list][slot] = 0;
+        if (tags[list][slot] != null) {
+            asFluid[list][slot] = false;
+            asChemical[list][slot] = false;
+            asSource[list][slot] = false;
+            chemIds[list][slot] = null;
+            exact[list][slot] = false;
+        }
+        setChanged();
+        sync();
+    }
+
+    /**
+     * Cycles the filter aspect (none -> fluid -> chemical -> source) over the
+     * aspects this stack actually provides. The original checked NeoForge
+     * capabilities; Fabric checks {@link FluidStorage#ITEM} and the port's
+     * synthetic substance item. Ars Nouveau is not part of the port, so source
+     * is never detected (exactly the original without that mod).
+     */
+    public boolean toggleFilterFluid(int list, int slot) {
+        wake();
+        if (!valid(list, slot) || tags[list][slot] != null) return false;
+        ItemStack filter = filters[list][slot];
+        Fluid fluid = fluidOf(filter);
+        String chemical = SubstanceItem.chemicalOf(filter);
+        boolean source = false;
+        if (fluid == null && chemical == null && !source) {
+            boolean had = asFluid[list][slot] || asChemical[list][slot] || asSource[list][slot];
+            asFluid[list][slot] = false;
+            asChemical[list][slot] = false;
+            asSource[list][slot] = false;
+            chemIds[list][slot] = null;
+            if (had) {
+                setChanged();
+                sync();
+            }
+            return false;
+        }
+        int current = filterAspect(list, slot);
+        boolean[] available = new boolean[]{true, fluid != null, chemical != null, source};
+        int next = 0;
+        for (int aspect = current + 1; aspect <= 3; aspect++) {
+            if (available[aspect]) {
+                next = aspect;
+                break;
+            }
+        }
+        asFluid[list][slot] = next == 1;
+        asChemical[list][slot] = next == 2;
+        asSource[list][slot] = next == 3;
+        chemIds[list][slot] = asChemical[list][slot] ? chemical : null;
+        if (next != 0) exact[list][slot] = false;
+        setChanged();
+        sync();
+        return next != 0;
     }
 
     public int keep(int list, int slot) {
@@ -209,9 +329,19 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
     private boolean hits(int list, int slot, ItemStack stack) {
         ItemStack filter = filters[list][slot];
         if (filter.isEmpty()) return false;
-        return exact[list][slot]
-                ? ItemStack.isSameItemSameComponents(filter, stack)
-                : filter.getItem() == stack.getItem();
+        String tag = tags[list][slot];
+        if (tag == null) {
+            return exact[list][slot]
+                    ? ItemStack.isSameItemSameComponents(filter, stack)
+                    : filter.getItem() == stack.getItem();
+        }
+        ItemFilter matcher = matchers[list][slot];
+        if (matcher == null) {
+            matcher = new ItemFilter();
+            matcher.set(0, ItemFilter.tagEntry(tag, null));
+            matchers[list][slot] = matcher;
+        }
+        return matcher.accepts(stack);
     }
 
     /** Original whitelist/blacklist rule: an all-empty list allows everything. */
@@ -221,7 +351,10 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
         for (int slot = 0; slot < FILTER_SLOTS; slot++) {
             if (filters[list][slot].isEmpty() || deny[list][slot]) continue;
             hasPositive = true;
-            if (matches(list, slot, stack)) return list != LIST_IMPORT || !importBlacklist;
+            if (!asSource[list][slot] && !asFluid[list][slot] && !asChemical[list][slot]
+                    && matches(list, slot, stack)) {
+                return list != LIST_IMPORT || !importBlacklist;
+            }
         }
         return !hasPositive || (list == LIST_IMPORT && importBlacklist);
     }
@@ -251,8 +384,15 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
         denyCount[to] = 0;
         for (int slot = 0; slot < FILTER_SLOTS; slot++) {
             filters[to][slot] = filters[from][slot].copy();
+            tags[to][slot] = tags[from][slot];
+            matchers[to][slot] = null;
+            tagTurn[to][slot] = 0;
             deny[to][slot] = deny[from][slot];
             if (deny[to][slot]) denyCount[to]++;
+            asFluid[to][slot] = asFluid[from][slot];
+            asChemical[to][slot] = asChemical[from][slot];
+            asSource[to][slot] = asSource[from][slot];
+            chemIds[to][slot] = chemIds[from][slot];
             exact[to][slot] = exact[from][slot];
             keep[to][slot] = keep[from][slot];
         }
@@ -286,6 +426,16 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
 
     public void toggleQuiet() {
         orderLoud = !orderLoud;
+        setChanged();
+        sync();
+    }
+
+    public boolean craftExports() { return craftExports; }
+
+    public void setCraftExports(boolean value) {
+        wake();
+        if (craftExports == value) return;
+        craftExports = value;
         setChanged();
         sync();
     }
@@ -366,10 +516,41 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, TransferCalculatorBlockEntity transfer) {
         if (level == null || level.isClientSide || transfer.isRemoved()) return;
+        if (transfer.orderCooldown > 0) transfer.orderCooldown--;
         if (transfer.cooldown-- > 0) return;
         transfer.cooldown = Math.max(1, transfer.tierFromBlock().ticksPerOperation);
         boolean moved = transfer.movement.work(level);
         transfer.applyActive(moved);
+    }
+
+    /**
+     * Original {@code orderMissing} ({@code ExportOrders.join} + {@code FuelOrders.request}).
+     * The port has no client export planner, so the missing amount is queued
+     * directly on the terminal's order book; without a terminal nothing
+     * happens, exactly like the original.
+     */
+    void orderMissingExports(SccNetworkView view, Storage<ItemVariant> items, int budget) {
+        if (!craftExports || orderCooldown > 0 || level == null || budget <= 0) return;
+        for (int slot = 0; slot < FILTER_SLOTS && orderCooldown <= 0; slot++) {
+            ItemStack filter = filters[LIST_EXPORT][slot];
+            if (filter.isEmpty() || deny[LIST_EXPORT][slot] || tags[LIST_EXPORT][slot] != null
+                    || asFluid[LIST_EXPORT][slot] || asChemical[LIST_EXPORT][slot] || asSource[LIST_EXPORT][slot]) {
+                continue;
+            }
+            StackKey key = StackKey.of(filter);
+            if (key == null || view.count(key) > 0) continue;
+            ItemStack wanted = key.display().copy();
+            if (wanted.isEmpty()) continue;
+            wanted.setCount(Math.min(budget, Math.max(1, wanted.getMaxStackSize())));
+            int room = wanted.getCount() - TransferCalculatorMovement.insertInto(items, wanted, true).getCount();
+            if (room <= 0) continue;
+            int cap = Math.min(batch(), 32 * SccTier.NEUTRON_STAR.parallelJobs);
+            if (FuelOrders.request(level, worldPosition, view, key, Math.min(room, cap),
+                    FuelOrders.withSide(FuelOrders.EXPORT_ROW, facing().ordinal()))) {
+                orderCooldown = 200;
+                setStatus("ordering");
+            }
+        }
     }
 
     void setStatus(String value) {
@@ -394,6 +575,26 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
     static boolean validList(int list) { return list == LIST_IMPORT || list == LIST_EXPORT; }
     static boolean valid(int list, int slot) { return validList(list) && slot >= 0 && slot < FILTER_SLOTS; }
 
+    /** Fluid carried by a filter stack, the Fabric equivalent of the original {@code fluidOf}. */
+    @Nullable
+    static Fluid fluidOf(ItemStack stack) {
+        Fluid substance = SubstanceItem.fluidOf(stack);
+        if (substance != null) return substance;
+        if (stack == null || stack.isEmpty()) return null;
+        try {
+            Storage<FluidVariant> storage = ContainerItemContext.withConstant(stack).find(FluidStorage.ITEM);
+            if (storage == null) return null;
+            try (Transaction transaction = Transaction.openOuter()) {
+                for (StorageView<FluidVariant> view : storage) {
+                    if (!view.isResourceBlank() && view.getAmount() > 0L) return view.getResource().getFluid();
+                }
+            }
+        } catch (Throwable ignored) {
+            // Unregistered item or no fluid component.
+        }
+        return null;
+    }
+
     // ------------------------------------------------------- machine endpoints
 
     @Nullable Storage<ItemVariant> targetItems(Level level) {
@@ -417,16 +618,7 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
     }
 
     long drawNetworkEnergy(long amount, boolean simulate) {
-        if (amount <= 0) return 0;
-        long remaining = amount;
-        for (SccStorageBlockEntity storage : networkView().storages()) {
-            if (storage.kind() != SccStorageBlock.Kind.ENERGY) continue;
-            SccEnergyStore store = storage.storage().energy();
-            if (store == null) continue;
-            remaining -= store.take(remaining, simulate);
-            if (remaining <= 0) break;
-        }
-        return amount - remaining;
+        return SccPowerGrid.draw(networkView(), SccPowerGrid.EXPORT, amount, simulate);
     }
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
@@ -436,13 +628,16 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
         tag.putBoolean("blacklist", importBlacklist);
         if (orderLoud) tag.putBoolean("orderLoud", true);
         tag.putBoolean("energy", energyMode);
+        tag.putBoolean("craftExports", craftExports);
         tag.putString("state", status);
         tag.put("sides", sides.save());
         ListTag list = new ListTag();
         for (int filterList = 0; filterList < 2; filterList++) {
             for (int slot = 0; slot < FILTER_SLOTS; slot++) {
                 if (filters[filterList][slot].isEmpty() && keep[filterList][slot] == 0
-                        && !deny[filterList][slot] && !exact[filterList][slot]) continue;
+                        && !deny[filterList][slot] && !exact[filterList][slot]
+                        && !asFluid[filterList][slot] && !asChemical[filterList][slot]
+                        && !asSource[filterList][slot] && tags[filterList][slot] == null) continue;
                 CompoundTag entry = new CompoundTag();
                 entry.putInt("list", filterList);
                 entry.putInt("slot", slot);
@@ -451,6 +646,13 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
                 }
                 entry.putBoolean("deny", deny[filterList][slot]);
                 entry.putBoolean("exact", exact[filterList][slot]);
+                entry.putBoolean("fluid", asFluid[filterList][slot]);
+                if (asChemical[filterList][slot]) {
+                    entry.putBoolean("chem", true);
+                    if (chemIds[filterList][slot] != null) entry.putString("chemId", chemIds[filterList][slot]);
+                }
+                if (asSource[filterList][slot]) entry.putBoolean("source", true);
+                if (tags[filterList][slot] != null) entry.putString("tag", tags[filterList][slot]);
                 entry.putInt("keep", keep[filterList][slot]);
                 list.add(entry);
             }
@@ -465,12 +667,20 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
         importBlacklist = tag.getBoolean("blacklist");
         orderLoud = tag.getBoolean("orderLoud");
         energyMode = tag.getBoolean("energy");
+        craftExports = tag.getBoolean("craftExports");
         status = tag.getString("state");
         sides.load(tag.getCompound("sides"));
         for (int list = 0; list < 2; list++) {
             Arrays.fill(filters[list], ItemStack.EMPTY);
+            Arrays.fill(tags[list], null);
+            Arrays.fill(matchers[list], null);
+            Arrays.fill(tagTurn[list], 0);
             Arrays.fill(deny[list], false);
             Arrays.fill(exact[list], false);
+            Arrays.fill(asFluid[list], false);
+            Arrays.fill(asChemical[list], false);
+            Arrays.fill(chemIds[list], null);
+            Arrays.fill(asSource[list], false);
             Arrays.fill(keep[list], 0);
             denyCount[list] = 0;
         }
@@ -487,8 +697,22 @@ public class TransferCalculatorBlockEntity extends SccNetworkBlockEntity {
             if (deny[filterList][slot]) denyCount[filterList]++;
             exact[filterList][slot] = entry.getBoolean("exact");
             keep[filterList][slot] = Math.max(0, Math.min(KEEP_MAX, entry.getInt("keep")));
+            if (filters[filterList][slot].isEmpty()) continue;
+            asFluid[filterList][slot] = entry.getBoolean("fluid");
+            asChemical[filterList][slot] = entry.getBoolean("chem");
+            asSource[filterList][slot] = entry.getBoolean("source");
+            String chemical = entry.getString("chemId");
+            chemIds[filterList][slot] = chemical.isEmpty() ? null : chemical;
+            if (asChemical[filterList][slot] && chemIds[filterList][slot] == null) {
+                asChemical[filterList][slot] = false;
+            }
+            String filterTag = entry.getString("tag");
+            tags[filterList][slot] = filterTag.isEmpty() ? null : filterTag;
+            matchers[filterList][slot] = null;
+            tagTurn[filterList][slot] = 0;
         }
         cooldown = 0;
+        orderCooldown = 0;
     }
 
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {

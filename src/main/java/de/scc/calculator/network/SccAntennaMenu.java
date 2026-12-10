@@ -120,19 +120,19 @@ public final class SccAntennaMenu extends AbstractContainerMenu implements Modul
         }
         ItemStack stack = linkSlot.getItem(0);
         if (stack.isEmpty()) {
-            player.displayClientMessage(Component.translatable("scc.msg.antenna.empty"), true);
+            SccNotices.say(player, Component.translatable("scc.msg.antenna.empty"));
             return true;
         }
         if (!(stack.getItem() instanceof WirelessTerminalItem)) {
-            player.displayClientMessage(Component.translatable("scc.msg.antenna.unsupported", stack.getHoverName()), true);
+            SccNotices.say(player, Component.translatable("scc.msg.antenna.unsupported", stack.getHoverName()));
             return true;
         }
         if (id == ACTION_LINK) {
             WirelessAccess.link(stack, pos, player.level().dimension());
-            player.displayClientMessage(Component.translatable("scc.msg.antenna.linked", stack.getHoverName()), true);
+            SccNotices.say(player, Component.translatable("scc.msg.antenna.linked", stack.getHoverName()));
         } else {
             WirelessAccess.unlink(stack);
-            player.displayClientMessage(Component.translatable("scc.msg.antenna.unlinked", stack.getHoverName()), true);
+            SccNotices.say(player, Component.translatable("scc.msg.antenna.unlinked", stack.getHoverName()));
         }
         broadcastChanges();
         return true;
@@ -163,7 +163,7 @@ public final class SccAntennaMenu extends AbstractContainerMenu implements Modul
             ItemStack carried = getCarried();
             if (!carried.isEmpty() && !carried.is(upgrade)) return true;
             if (antenna.upgradeRoom(slot) <= 0) {
-                player.displayClientMessage(Component.translatable("scc.msg.antenna.full"), true);
+                SccNotices.say(player, Component.translatable("scc.msg.antenna.full"));
                 return true;
             }
             boolean creative = player.getAbilities().instabuild;
@@ -186,7 +186,7 @@ public final class SccAntennaMenu extends AbstractContainerMenu implements Modul
             }
         } else {
             if (antenna.upgradeCount(slot) <= 0) {
-                player.displayClientMessage(Component.translatable("scc.msg.antenna.empty"), true);
+                SccNotices.say(player, Component.translatable("scc.msg.antenna.empty"));
                 return true;
             }
             for (int moved = 0; moved < limit && antenna.extractUpgrade(slot); moved++) {

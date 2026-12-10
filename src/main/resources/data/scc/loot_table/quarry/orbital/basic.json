@@ -108,7 +108,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "scc:star_shard",
+          "name": "minecraft:amethyst_shard",
           "weight": 2,
           "functions": [
             {

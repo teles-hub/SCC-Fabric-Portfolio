@@ -26,6 +26,8 @@ public final class ConstructorMenu extends AbstractContainerMenu {
     public static final int ACTION_EVERY = 2000;
     public static final int ACTION_FILTER_SET = 3000;
     public static final int ACTION_FILTER_CLEAR = 3100;
+    public static final int ACTION_FILTER_ITEM = 4000;
+    private static final int FILTER_STRIDE = 100_000;
 
     private static final int DATA_PRESENT = 0;
     private static final int DATA_MODE = 1;
@@ -109,6 +111,13 @@ public final class ConstructorMenu extends AbstractContainerMenu {
         return ACTION_EVERY + Math.max(0, Math.min(999, every));
     }
 
+    /** Packs one concrete item into a button id so ghost slots can set any stack. */
+    public static int filterItem(int slot, Item item) {
+        int id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getId(item);
+        return ACTION_FILTER_ITEM + Math.max(0, slot) * FILTER_STRIDE
+                + Math.max(0, Math.min(FILTER_STRIDE - 1, id));
+    }
+
     @Override
     public boolean clickMenuButton(Player clicker, int id) {
         if (clicker.level().isClientSide) return true;
@@ -133,6 +142,14 @@ public final class ConstructorMenu extends AbstractContainerMenu {
             if (held.isEmpty()) held = clicker.getOffhandItem();
             if (held.isEmpty()) return false;
             constructor.setFilterEntry(id - ACTION_FILTER_SET, ConstructorFilter.itemEntry(held.getItem()));
+            return true;
+        }
+        if (id >= ACTION_FILTER_ITEM) {
+            int packed = id - ACTION_FILTER_ITEM;
+            int slot = packed / FILTER_STRIDE;
+            Item item = net.minecraft.core.registries.BuiltInRegistries.ITEM.byId(packed % FILTER_STRIDE);
+            if (slot < 0 || slot >= ConstructorFilter.SLOTS || item == net.minecraft.world.item.Items.AIR) return false;
+            constructor.setFilterEntry(slot, ConstructorFilter.itemEntry(item));
             return true;
         }
         return false;

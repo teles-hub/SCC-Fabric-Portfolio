@@ -30,6 +30,7 @@ public final class SccTierFamilies {
         if (processing != null) return PROCESSING + processing;
         if (indexOf(SccNetworkBlocks.crafterBlocks(), block) >= 0) return "calculation_crafter";
         if (indexOf(SccNetworkBlocks.quarryBlocks(), block) >= 0) return "star_quarry";
+        if (indexOf(SccNetworkBlocks.distributorBlocks(), block) >= 0) return "stellar_distributor";
         return null;
     }
 
@@ -45,6 +46,8 @@ public final class SccTierFamilies {
         if (crafter >= 0) return SccTier.values()[crafter];
         int quarry = indexOf(SccNetworkBlocks.quarryBlocks(), block);
         if (quarry >= 0) return SccTier.values()[quarry];
+        int distributor = indexOf(SccNetworkBlocks.distributorBlocks(), block);
+        if (distributor >= 0) return SccTier.values()[distributor];
         return null;
     }
 
@@ -68,6 +71,10 @@ public final class SccTierFamilies {
         }
         if (family.equals("star_quarry")) {
             var blocks = SccNetworkBlocks.quarryBlocks();
+            return tier.ordinal() < blocks.size() ? blocks.get(tier.ordinal()).get() : null;
+        }
+        if (family.equals("stellar_distributor")) {
+            var blocks = SccNetworkBlocks.distributorBlocks();
             return tier.ordinal() < blocks.size() ? blocks.get(tier.ordinal()).get() : null;
         }
         return null;

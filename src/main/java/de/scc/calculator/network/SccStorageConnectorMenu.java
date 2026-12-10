@@ -15,7 +15,9 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
@@ -38,6 +40,12 @@ public final class SccStorageConnectorMenu extends AbstractContainerMenu {
     private static final int PRIORITY_BASE = 100;
     private static final int EXTRACT_PRIORITY_BASE = 2000;
     private static final int FLUID_ID_BASE = 10_000_000;
+    /** Sets the first free filter slot to the item with this registry id. */
+    public static final int PATTERN_ITEM_BASE = 20_000_000;
+    /** Copies the carried stack (one item) into {@code base + slot}. */
+    public static final int FILTER_SET_FROM_CARRIED_BASE = 30_000_000;
+    /** Clears the filter slot {@code base + slot}. */
+    public static final int FILTER_CLEAR_BASE = 40_000_000;
 
     // Server-published snapshot, read by the screen instead of the hosted
     // part's client BlockEntity (which is only a shell on a Cable Bus).
@@ -53,13 +61,18 @@ public final class SccStorageConnectorMenu extends AbstractContainerMenu {
     private static final int DATA_LOCKED_FLUID = 9;
     private static final int DATA_VOIDED_ITEMS = 11;
     private static final int DATA_VOIDED_FLUID = 15;
-    private static final int DATA_COUNT = 19;
+    private static final int DATA_FILL_USED = 19;
+    private static final int DATA_FILL_TOTAL = 23;
+    private static final int DATA_FILTER_EMPTY = 27;
+    private static final int DATA_COUNT = 28;
 
     private final BlockPos pos;
     private final Player player;
     private final Direction selectedSide;
     private final FilterContainer filter;
     private final SccHostedNetworkPart.MenuData data;
+    /** The original only offers the filter grid for item and fluid storage. */
+    private final boolean filterUsable;
 
     public SccStorageConnectorMenu(int containerId, Inventory inventory, BlockPos pos) {
         super(SccMenus.STORAGE_CONNECTOR.get(), containerId);
@@ -67,17 +80,26 @@ public final class SccStorageConnectorMenu extends AbstractContainerMenu {
         this.player = inventory.player;
         BlockEntity menuHost = player.level().getBlockEntity(pos);
         this.selectedSide = menuHost instanceof SccCableBusBlockEntity bus ? bus.lastMenuSide() : null;
-        this.filter = new FilterContainer(findHosted(player, pos, selectedSide));
+        SccStorageConnectorBlockEntity hosted = findHosted(player, pos, selectedSide);
+        this.filter = new FilterContainer(hosted);
+        this.filterUsable = supportsFilter(hosted);
         this.data = new SccHostedNetworkPart.MenuData(DATA_COUNT, this::addDataSlot);
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
                 int slot = column + row * 9;
                 addSlot(new Slot(filter, slot, 8 + column * 18, 126 + row * 18) {
                     @Override public int getMaxStackSize() { return 1; }
+                    @Override public boolean isActive() { return filterUsable; }
                 });
             }
         }
         addPlayerInventory(inventory);
+    }
+
+    private static boolean supportsFilter(@Nullable SccStorageConnectorBlockEntity connector) {
+        return !(connector instanceof SccStorageBlockEntity storage)
+                || storage.kind() == SccStorageBlock.Kind.ITEM
+                || storage.kind() == SccStorageBlock.Kind.FLUID;
     }
 
     public BlockPos pos() { return pos; }
@@ -109,6 +131,14 @@ public final class SccStorageConnectorMenu extends AbstractContainerMenu {
 
     public long voidedItems() { return data.wideValue(DATA_VOIDED_ITEMS); }
     public long voidedFluid() { return data.wideValue(DATA_VOIDED_FLUID); }
+    public long fillUsed() { return data.wideValue(DATA_FILL_USED); }
+    public long fillTotal() { return data.wideValue(DATA_FILL_TOTAL); }
+    public boolean filterEmpty() { return data.flag(DATA_FILTER_EMPTY); }
+
+    /** Menu-button id that locks the connector to a fluid, mirroring the original helper. */
+    public static int lockFluidButton(Fluid fluid) {
+        return FLUID_ID_BASE + Math.max(0, BuiltInRegistries.FLUID.getId(fluid));
+    }
 
     @Override public void broadcastChanges() {
         if (player != null && player.level() != null && !player.level().isClientSide) publishData();
@@ -131,6 +161,14 @@ public final class SccStorageConnectorMenu extends AbstractContainerMenu {
         data.split(DATA_LOCKED_FLUID, locked == null ? 0 : BuiltInRegistries.FLUID.getId(locked) + 1);
         data.wide(DATA_VOIDED_ITEMS, connector.voidedItems());
         data.wide(DATA_VOIDED_FLUID, connector.voidedFluid());
+        if (connector instanceof SccStorageBlockEntity storage) {
+            data.wide(DATA_FILL_USED, storage.fillUsed());
+            data.wide(DATA_FILL_TOTAL, storage.fillTotal());
+        } else {
+            data.wide(DATA_FILL_USED, 0L);
+            data.wide(DATA_FILL_TOTAL, 0L);
+        }
+        data.flag(DATA_FILTER_EMPTY, connector.filterEmpty() && connector.fluidFilterEmpty());
     }
 
     private static SccStorageConnectorBlockEntity findHosted(Player player, BlockPos pos, Direction selectedSide) {
@@ -152,6 +190,30 @@ public final class SccStorageConnectorMenu extends AbstractContainerMenu {
         SccStorageConnectorBlockEntity connector = findHosted(player, pos, selectedSide);
         if (connector == null || !stillValid(player)) return false;
 
+        if (id >= FILTER_CLEAR_BASE) {
+            int slot = id - FILTER_CLEAR_BASE;
+            if (slot < 0 || slot >= filter.getContainerSize()) return false;
+            filter.setItem(slot, ItemStack.EMPTY);
+            return true;
+        }
+        if (id >= FILTER_SET_FROM_CARRIED_BASE) {
+            int slot = id - FILTER_SET_FROM_CARRIED_BASE;
+            if (slot < 0 || slot >= filter.getContainerSize()) return false;
+            ItemStack carried = getCarried();
+            if (!carried.isEmpty()) filter.setItem(slot, carried.copyWithCount(1));
+            return true;
+        }
+        if (id >= PATTERN_ITEM_BASE) {
+            Item item = BuiltInRegistries.ITEM.byId(id - PATTERN_ITEM_BASE);
+            if (item == null || item == Items.AIR) return false;
+            for (int slot = 0; slot < filter.getContainerSize(); slot++) {
+                if (filter.getItem(slot).isEmpty()) {
+                    filter.setItem(slot, new ItemStack(item));
+                    break;
+                }
+            }
+            return true;
+        }
         if (id >= FLUID_ID_BASE) {
             var fluid = BuiltInRegistries.FLUID.byId(id - FLUID_ID_BASE);
             if (fluid != null && fluid != Fluids.EMPTY) connector.setLockedFluid(fluid);
@@ -209,6 +271,8 @@ public final class SccStorageConnectorMenu extends AbstractContainerMenu {
         ItemStack original = sourceStack.copy();
         if (index < 27) {
             if (!moveItemStackTo(sourceStack, 27, 63, true)) return ItemStack.EMPTY;
+        } else if (!this.filterUsable) {
+            return ItemStack.EMPTY;
         } else if (!moveItemStackTo(sourceStack, 0, 27, false)) {
             return ItemStack.EMPTY;
         }

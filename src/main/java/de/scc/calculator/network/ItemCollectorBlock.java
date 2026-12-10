@@ -37,6 +37,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Fabric port of the Item Collector: a network node that vacuums nearby item
@@ -52,15 +54,20 @@ public final class ItemCollectorBlock extends Block implements EntityBlock, Simp
     public static final BooleanProperty DOWN = SccCableBlock.DOWN;
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
     public static final BooleanProperty COVERED = SccFacadeShell.COVERED;
+    /** Working flag read by {@code StarFx.active}, matching {@code NetworkBlockEntity.ACTIVE}. */
+    public static final BooleanProperty ACTIVE = BooleanProperty.create("active");
     private static final Direction[] DIRECTIONS = Direction.values();
     private static final VoxelShape BODY = Block.box(3, 3, 3, 13, 13, 13);
+    /** Same glow window as the original {@code NetworkBlockEntity.GLOW_TICKS}. */
+    private static final int GLOW_TICKS = 25;
+    private static final Map<ItemCollectorBlockEntity, Integer> GLOW = new WeakHashMap<>();
 
     public ItemCollectorBlock(BlockBehaviour.Properties properties) {
         super(properties);
         registerDefaultState(defaultBlockState().setValue(WATERLOGGED, false)
                 .setValue(NORTH, false).setValue(EAST, false).setValue(SOUTH, false)
                 .setValue(WEST, false).setValue(UP, false).setValue(DOWN, false)
-                .setValue(COVERED, false));
+                .setValue(COVERED, false).setValue(ACTIVE, false));
     }
 
     public static BlockBehaviour.Properties deviceProperties() {
@@ -70,7 +77,7 @@ public final class ItemCollectorBlock extends Block implements EntityBlock, Simp
     @Override protected MapCodec<? extends Block> codec() { return CODEC; }
 
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(NORTH, EAST, SOUTH, WEST, UP, DOWN, WATERLOGGED, COVERED);
+        builder.add(NORTH, EAST, SOUTH, WEST, UP, DOWN, WATERLOGGED, COVERED, ACTIVE);
     }
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
@@ -138,8 +145,19 @@ public final class ItemCollectorBlock extends Block implements EntityBlock, Simp
             Level level, BlockState state, BlockEntityType<T> type) {
         if (level.isClientSide || type != SccBlockEntities.SCC_ITEM_COLLECTOR.get()) return null;
         return (tickLevel, tickPos, tickState, entity) -> {
-            if (entity instanceof ItemCollectorBlockEntity collector) {
-                ItemCollectorBlockEntity.serverTick(tickLevel, tickPos, tickState, collector);
+            if (!(entity instanceof ItemCollectorBlockEntity collector)) return;
+            long collected = collector.collected();
+            ItemCollectorBlockEntity.serverTick(tickLevel, tickPos, tickState, collector);
+            int glow = collector.collected() > collected
+                    ? GLOW_TICKS : Math.max(0, GLOW.getOrDefault(collector, 0) - 1);
+            if (glow > 0) GLOW.put(collector, glow); else GLOW.remove(collector);
+            boolean active = glow > 0;
+            if (!tickState.hasProperty(ACTIVE) || tickState.getValue(ACTIVE) == active) return;
+            BlockState updated = tickState.setValue(ACTIVE, active);
+            if (collector.sccHost() != null && collector.sccHostSide() != null) {
+                collector.sccHost().updatePartState(collector.sccHostSide(), updated);
+            } else {
+                tickLevel.setBlock(tickPos, updated, 2);
             }
         };
     }

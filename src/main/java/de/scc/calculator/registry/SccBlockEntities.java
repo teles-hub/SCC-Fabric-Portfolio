@@ -24,6 +24,7 @@ import de.scc.calculator.network.ItemCollectorBlockEntity;
 import de.scc.calculator.network.EnergizingSocketBlockEntity;
 import de.scc.calculator.network.GravityLiftBlockEntity;
 import de.scc.calculator.network.JobAcceleratorBlockEntity;
+import de.scc.calculator.network.StellarDistributorBlockEntity;
 import de.scc.calculator.platform.registry.PlatformRegistry;
 import de.scc.calculator.platform.registry.SccHolder;
 import net.minecraft.world.level.block.Block;
@@ -125,6 +126,11 @@ public final class SccBlockEntities {
     public static final SccHolder<BlockEntityType<JobAcceleratorBlockEntity>> SCC_JOB_ACCELERATOR =
             PlatformRegistry.registerBlockEntity("scc_job_accelerator", JobAcceleratorBlockEntity::new,
                     SccNetworkBlocks.JOB_ACCELERATOR.get());
+
+    public static final SccHolder<BlockEntityType<StellarDistributorBlockEntity>> STELLAR_DISTRIBUTOR =
+            PlatformRegistry.registerBlockEntity("stellar_distributor", StellarDistributorBlockEntity::new,
+                    SccNetworkBlocks.distributorBlocks().stream()
+                            .map(holder -> (Block) holder.get()).toArray(Block[]::new));
 
     public static final SccHolder<BlockEntityType<SccWirelessTransmitterBlockEntity>> SCC_WIRELESS_TRANSMITTER =
             PlatformRegistry.registerBlockEntity(

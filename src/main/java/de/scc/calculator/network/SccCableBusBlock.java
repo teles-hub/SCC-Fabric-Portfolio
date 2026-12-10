@@ -299,7 +299,8 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         return state;
     }
 
-    private static void collapseEmptyBus(Level level, BlockPos pos, BlockState busState, SccCableBusBlockEntity bus) {
+    /** Settles a bus that lost its last hosted part: back to cable, or gone. */
+    public static void collapseEmptyBus(Level level, BlockPos pos, BlockState busState, SccCableBusBlockEntity bus) {
         if (!bus.onCable()) {
             MOVING.set(true);
             try {

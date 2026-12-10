@@ -1,5 +1,6 @@
 package de.scc.calculator.network;
 
+import de.scc.calculator.SccServerConfig;
 import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.network.payload.TerminalSnapshotPayload;
 import net.minecraft.core.BlockPos;
@@ -31,6 +32,7 @@ public final class SccTerminalSnapshots {
 
     public static TerminalSnapshotPayload build(SccNetworkView network, BlockPos pos, long gameTime) {
         List<TerminalSnapshotPayload.Entry> entries = new ArrayList<>();
+        List<TerminalSnapshotPayload.Reservation> reservations = new ArrayList<>();
         long totalEntries = 0L;
         boolean truncated = network.truncated();
 
@@ -43,9 +45,20 @@ public final class SccTerminalSnapshots {
             StackKey key = entry.getKey();
             ItemStack display = key == null ? ItemStack.EMPTY : key.display();
             if (display == null || display.isEmpty()) continue;
+            /*
+             * The original snapshot counted every stored item and sent reserved
+             * amounts beside it. Escrowed items are physically held outside the
+             * visible content here, so the stored total is visible + reserved;
+             * the client then subtracts the reservation exactly like the original.
+             */
+            long reserved = network.reserved(key);
+            long stored = reserved > 0L ? saturatedAdd(entry.getValue(), reserved) : entry.getValue();
             entries.add(new TerminalSnapshotPayload.Entry(
-                    key.encode(), display.getHoverName().getString(), entry.getValue(),
+                    key.encode(), display.getHoverName().getString(), stored,
                     TerminalSnapshotPayload.KIND_ITEM, display.copyWithCount(1)));
+            if (reserved > 0L) {
+                reservations.add(new TerminalSnapshotPayload.Reservation(key.encode(), reserved));
+            }
         }
         if (items.size() > MAX_ITEMS) truncated = true;
 
@@ -94,14 +107,80 @@ public final class SccTerminalSnapshots {
         }
 
         int revision = (int) (gameTime & 0x7FFFFFFFL);
+        long[] slots = slotUsage(network);
+        long[] fill = fillNow(network);
         return new TerminalSnapshotPayload(pos, true, revision,
                 (int) Math.min(1_000_000L, totalEntries),
-                network.energyStored(), truncated, entries);
+                network.energyStored(), truncated,
+                slots[0], slots[1],
+                permille(fill[0], fill[1], 10), permille(fill[2], fill[3], 50),
+                SccServerConfig.get().storageWarnPercent,
+                entries, reservations);
+    }
+
+    /**
+     * Original {@code NetworkView.slotUsage()}: one unlimited store makes the
+     * whole slot count unmeasurable and reports {@code 0/0}.
+     */
+    private static long[] slotUsage(SccNetworkView network) {
+        long used = 0L;
+        long total = 0L;
+        for (SccStorageBlockEntity storage : network.storages()) {
+            if (storage.unlimitedStore()) return new long[]{0L, 0L};
+            long[] slots = storage.slotUsage();
+            if (slots.length >= 2) {
+                used = saturatedAdd(used, slots[0]);
+                total = saturatedAdd(total, slots[1]);
+            }
+        }
+        return new long[]{used, total};
+    }
+
+    /**
+     * Original {@code NetworkView.sccFill()}: fluid and energy usage of the SCC
+     * storages. A total of 0 means unmeasurable, exactly like the original
+     * {@code -1} fill sentinel.
+     */
+    private static long[] fillNow(SccNetworkView network) {
+        long fluidUsed = 0L;
+        long fluidTotal = 0L;
+        long energyUsed = 0L;
+        long energyTotal = 0L;
+        boolean fluidUnknown = false;
+        boolean energyUnknown = false;
+        for (SccStorageBlockEntity storage : network.storages()) {
+            if (storage.kind() == SccStorageBlock.Kind.FLUID) {
+                if (storage.fillTotal() <= 0L) fluidUnknown = true;
+                fluidUsed = saturatedAdd(fluidUsed, storage.fillUsed());
+                fluidTotal = saturatedAdd(fluidTotal, storage.fillTotal());
+            } else if (storage.kind() == SccStorageBlock.Kind.ENERGY) {
+                if (storage.fillTotal() <= 0L) energyUnknown = true;
+                energyUsed = saturatedAdd(energyUsed, storage.fillUsed());
+                energyTotal = saturatedAdd(energyTotal, storage.fillTotal());
+            }
+        }
+        return new long[]{fluidUsed, fluidUnknown ? 0L : fluidTotal,
+                energyUsed, energyUnknown ? 0L : energyTotal};
+    }
+
+    /**
+     * Per-mille fill rounded down to the display step, like
+     * {@code TerminalBlockEntity.tick}: fluids in 10s, energy in 50s.
+     */
+    private static int permille(long used, long total, int step) {
+        if (total <= 0L) return TerminalSnapshotPayload.FILL_UNKNOWN;
+        long scaled = Math.min(TerminalSnapshotPayload.FILL_SCALE, used * 1000L / total);
+        return (int) (scaled / step * step);
     }
 
     private static String itemLabel(StackKey key) {
         if (key == null) return "";
         ItemStack display = key.display();
         return display == null || display.isEmpty() ? "" : display.getHoverName().getString();
+    }
+
+    private static long saturatedAdd(long left, long right) {
+        long sum = left + right;
+        return sum < 0L ? Long.MAX_VALUE : sum;
     }
 }

@@ -2,6 +2,7 @@ package de.scc.calculator.network;
 
 import de.scc.calculator.registry.SccMenus;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -9,7 +10,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
@@ -24,6 +27,11 @@ public final class InterfaceMenu extends AbstractContainerMenu {
     public static final int SLOT_X = 8;
     public static final int AMOUNT_STRIDE = 100_000;
     public static final int SOUL_MODE_BUTTON = 900_001;
+    /** First menu-button id that clears a template slot ({@code + slot}). */
+    public static final int FILTER_CLEAR_BASE = 1_000_000;
+    /** First menu-button id that sets a template slot ({@code + slot * FILTER_ITEM_STRIDE + item id}). */
+    public static final int FILTER_ITEM_BASE = 2_000_000;
+    private static final int FILTER_ITEM_STRIDE = 100_000;
 
     private static final int TEMPLATES = 9;
     private static final int BUFFER_END = TEMPLATES + 9;
@@ -143,6 +151,20 @@ public final class InterfaceMenu extends AbstractContainerMenu {
         return slot * AMOUNT_STRIDE + bounded;
     }
 
+    /**
+     * Template edits of the screen (the port has no {@code ConnectorFilterPayload}).
+     * The template entry is a single item, so the registry id is enough.
+     */
+    public static int filterClear(int slot) {
+        return FILTER_CLEAR_BASE + Math.max(0, Math.min(InterfaceBlockEntity.SLOTS - 1, slot));
+    }
+
+    public static int filterItem(int slot, @Nullable Item item) {
+        int id = item == null ? 0 : Math.max(0, BuiltInRegistries.ITEM.getId(item));
+        return FILTER_ITEM_BASE
+                + Math.max(0, Math.min(InterfaceBlockEntity.SLOTS - 1, slot)) * FILTER_ITEM_STRIDE + id;
+    }
+
     @Override
     public boolean clickMenuButton(Player player, int id) {
         if (player.level().isClientSide) return true;
@@ -150,6 +172,19 @@ public final class InterfaceMenu extends AbstractContainerMenu {
         if (iface == null || !stillValid(player)) return false;
         if (id == SOUL_MODE_BUTTON) {
             iface.cycleSoulMode();
+            return true;
+        }
+        if (id >= FILTER_ITEM_BASE) {
+            int code = id - FILTER_ITEM_BASE;
+            int slot = code / FILTER_ITEM_STRIDE;
+            int itemId = code % FILTER_ITEM_STRIDE;
+            if (slot >= InterfaceBlockEntity.SLOTS) return false;
+            Item item = BuiltInRegistries.ITEM.byId(itemId);
+            iface.filter().setItem(slot, item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item));
+            return true;
+        }
+        if (id >= FILTER_CLEAR_BASE && id < FILTER_CLEAR_BASE + InterfaceBlockEntity.SLOTS) {
+            iface.filter().setItem(id - FILTER_CLEAR_BASE, ItemStack.EMPTY);
             return true;
         }
         if (id < 0) return false;

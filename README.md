@@ -98,7 +98,7 @@ Terminal, menu and screen classes and their recipe coverage are present in the s
 Development used isolated worktrees, automated static harnesses and headless server startup checks. Recorded results include:
 
 - A successful Gradle build from the clean public checkout: `./gradlew build`, with Java 21 bytecode targeting.
-- 82 automated harnesses and 6 static audits, all reporting zero failures in the private development workspace.
+- 84 automated harnesses and 6 static audits, all reporting zero failures in the private development workspace.
 - Headless Fabric startup reaching `Done`, with no broken SCC tags or invalid cable references.
 - Partial modded headless startup with a reduced mod set; the remaining messages were attributed to upstream Cobblemon data fixers.
 

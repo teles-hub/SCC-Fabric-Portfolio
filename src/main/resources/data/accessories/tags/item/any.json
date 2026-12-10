@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "scc:wireless_terminal",
+    "scc:wireless_crafting_terminal"
+  ]
+}

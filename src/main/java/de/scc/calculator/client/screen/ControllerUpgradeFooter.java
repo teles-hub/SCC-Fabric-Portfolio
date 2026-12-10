@@ -277,8 +277,8 @@ final class ControllerUpgradeFooter {
 
     /**
      * Machine needs from an encoded wait string ({@code @alias>itemId}). The
-     * original resolved the alias through CraftSim, which is not ported, so the
-     * alias is shown verbatim with the target item name.
+     * original resolved the alias through CraftSim; this footer does not, so
+     * the alias is shown verbatim with the target item name.
      */
     private static String machineText(String encoded) {
         StringBuilder result = new StringBuilder();

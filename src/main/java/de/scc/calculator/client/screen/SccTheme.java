@@ -1,0 +1,222 @@
+package de.scc.calculator.client.screen;
+
+public final class SccTheme {
+   private static boolean light = false;
+
+   private SccTheme() {
+   }
+
+   public static boolean isLight() {
+      return light;
+   }
+
+   public static void apply(boolean var0) {
+      light = var0;
+      if (var0) {
+         hell();
+      } else {
+         dunkel();
+      }
+      SccUiTheme.refresh();
+   }
+
+   private static void dunkel() {
+      SccGui.BG = -15855079;
+      SccGui.PANEL = -15328217;
+      SccGui.HEADER = -14801356;
+      SccGui.BORDER = -13418406;
+      SccGui.ROW_ALT = 352321535;
+      SccGui.ROW_HOVER = 822083583;
+      SccGui.TEXT = -1511947;
+      SccGui.MUTED = -7497813;
+      SccGui.ACCENT = -10499592;
+      SccGui.GOOD = -8660849;
+      SccGui.WARN = -868018;
+      SccGui.BAD = -1019528;
+      SccGui.BASE_COLOR = -11143;
+      SccGui.MODAL_VEIL = -436207616;
+      SccGui.FLASH_TO = -1;
+      SccGui.CHASSIS_TOP = -13880255;
+      SccGui.CHASSIS_BOT = -14933461;
+      SccGui.CHASSIS_HI = -12695205;
+      SccGui.CHASSIS_LO = -15525857;
+      SccGui.CHASSIS_EDGE = -15920873;
+      SccGui.CHASSIS_PANEL = -15789029;
+      SccGui.CHASSIS_PANEL_SHADE = -16250096;
+      SccGui.GLYPH = -10237712;
+      SccGui.GLYPH_ON = -5642241;
+      SccGui.GLYPH_OFF = -11906204;
+      SccGui.PANEL_SHADOW = -16184303;
+      SccGui.PANEL_INNER_HI = -14472389;
+      SccGui.PANEL_INNER_LO = -15986923;
+      SccGui.WELL_LO = -15986665;
+      SccGui.WELL_HI = -14011578;
+      SccGui.TAB_SEL_FLAT = -14331800;
+      SccGui.TAB_SEL_EDGE = -13730141;
+      SccGui.TAB_SEL_HI = -11622706;
+      SccGui.TAB_SEL_WASH = 644073712;
+      SccGui.RAISED_SHADOW = -15723492;
+      SccGui.INSET_BG = -15920616;
+      SccGui.HEADER_TOP = -14406082;
+      SccGui.HEADER_BOT = -15064528;
+      SccGui.HEADER_EDGE = -14142906;
+      SccGui.HEADER_LINE = -14011578;
+      SccGui.GRID_HOVER = 872415231;
+      SccGui.FLUID_FALLBACK = -12882016;
+      SccGui.SCROLL_TRACK = -15262426;
+      SccGui.SCROLL_THUMB = -11905688;
+      SccGui.COUNT_BG = -1072819687;
+      SccGui.COUNT_TEXT = -854273;
+      SccGui.RESERVED = -19641;
+      SccGui.RESERVED_DIM = -5735867;
+      SccGui.BADGE_BG = -804384231;
+      SccGui.BADGE_FLUID = -9448193;
+      SccGui.BADGE_CHEM = -8592501;
+      SccGui.BADGE_CHEM_HI = -1638422;
+      SccGui.BADGE_EXACT = -15798;
+      SccGui.BTN_TOP = -14011579;
+      SccGui.BTN_BOT = -14999248;
+      SccGui.BTN_HOVER_TOP = -13287334;
+      SccGui.BTN_HOVER_BOT = -14472646;
+      SccGui.BTN_SEL_TOP = -12944219;
+      SccGui.BTN_SEL_BOT = -14462613;
+      SccGui.BTN_SEL_HOVER_TOP = -12086850;
+      SccGui.BTN_SEL_HOVER_BOT = -13868665;
+      SccGui.BTN_OFF_TOP = -14801870;
+      SccGui.BTN_OFF_BOT = -15262681;
+      SccGui.BTN_SEL_TEXT = -1;
+      SccGui.BTN_SHADOW = Integer.MIN_VALUE;
+      SccGui.BTN_ALERT_BASE = 1448999;
+      SccGui.SEARCH_SEL = -12817456;
+      SccGui.SEARCH_SEL_TEXT = -1;
+      SccGui.ROW_SELECTED = 710920696;
+      SccGui.ROW_BTN = -14472389;
+      SccGui.ROW_BTN_HOVER = -13748151;
+      SccGui.BAD_HOVER = -25950;
+      SccGui.TREE_LINE = -14011579;
+      SccGui.TREE_CRAFT = -10971434;
+      SccGui.BAR_BG = -15657441;
+      SccGui.BAR_FILL = -11887420;
+      SccGui.BAR_IDLE = -7710150;
+      SccGui.BAR_TIGHT = -2594214;
+      SccGui.INFINITE = -2065424;
+      SccGui.SCREEN_BG = -267908336;
+      SccGui.PLATE_BG = -871360992;
+      SccGui.PLATE_GOOD = -870430166;
+      SccGui.ITEM_VEIL = 1358954495;
+      SccGui.ITEM_SHADE = -671088640;
+      SccGui.CHECK_ON = -15453889;
+      SccGui.CHECK_OFF = -15065047;
+      SccGui.SLOT_BG = -15328219;
+      SccGui.SLOT_HI = -13616567;
+      SccGui.SLOT_LO = -15986665;
+      SccGui.LIGHT_BG = -16118252;
+      SccGui.LIGHT_HI = -13418406;
+      SccGui.LIGHT_LO = -16447733;
+      SccGui.LIGHT_TEXT = -1511947;
+      SccGui.HINT_TEXT = -8550502;
+      SccGui.SLOT_FACE = -13024946;
+      SccGui.SLOT_EDGE_HI = -11642777;
+      SccGui.SLOT_EDGE_LO = -14670290;
+   }
+
+   private static void hell() {
+      SccGui.BG = -2630169;
+      SccGui.PANEL = -1117706;
+      SccGui.HEADER = -3155997;
+      SccGui.BORDER = -8023124;
+      SccGui.ROW_ALT = 234881024;
+      SccGui.ROW_HOVER = 637534208;
+      SccGui.TEXT = -15657184;
+      SccGui.MUTED = -11116431;
+      SccGui.ACCENT = -16752244;
+      SccGui.GOOD = -15044552;
+      SccGui.WARN = -8760576;
+      SccGui.BAD = -5235675;
+      SccGui.BASE_COLOR = -8760832;
+      SccGui.MODAL_VEIL = -654311425;
+      SccGui.FLASH_TO = -16118510;
+      SccGui.CHASSIS_TOP = -3353634;
+      SccGui.CHASSIS_BOT = -5195063;
+      SccGui.CHASSIS_HI = -1512205;
+      SccGui.CHASSIS_LO = -7036750;
+      SccGui.CHASSIS_EDGE = -9734003;
+      SccGui.CHASSIS_PANEL = -2301205;
+      SccGui.CHASSIS_PANEL_SHADE = -4800305;
+      SccGui.GLYPH = -15376257;
+      SccGui.GLYPH_ON = -16105384;
+      SccGui.GLYPH_OFF = -6116165;
+      SccGui.PANEL_SHADOW = -6839369;
+      SccGui.PANEL_INNER_HI = -1;
+      SccGui.PANEL_INNER_LO = -3945512;
+      SccGui.WELL_LO = -5787199;
+      SccGui.WELL_HI = -1;
+      SccGui.TAB_SEL_FLAT = -4925203;
+      SccGui.TAB_SEL_EDGE = -14982520;
+      SccGui.TAB_SEL_HI = -3545868;
+      SccGui.TAB_SEL_WASH = 637559180;
+      SccGui.RAISED_SHADOW = -6773834;
+      SccGui.INSET_BG = -2366998;
+      SccGui.HEADER_TOP = -2300946;
+      SccGui.HEADER_BOT = -3747875;
+      SccGui.HEADER_EDGE = -854534;
+      SccGui.HEADER_LINE = -6641991;
+      SccGui.GRID_HOVER = 805306368;
+      SccGui.FLUID_FALLBACK = -13738873;
+      SccGui.SCROLL_TRACK = -2958876;
+      SccGui.SCROLL_THUMB = -7563351;
+      SccGui.COUNT_BG = -655034373;
+      SccGui.COUNT_TEXT = -15789029;
+      SccGui.RESERVED = -4692726;
+      SccGui.RESERVED_DIM = -4680598;
+      SccGui.BADGE_BG = -655034373;
+      SccGui.BADGE_FLUID = -16096119;
+      SccGui.BADGE_CHEM = -15568854;
+      SccGui.BADGE_CHEM_HI = -16233961;
+      SccGui.BADGE_EXACT = -8760832;
+      SccGui.BTN_TOP = -591621;
+      SccGui.BTN_BOT = -2761496;
+      SccGui.BTN_HOVER_TOP = -1;
+      SccGui.BTN_HOVER_BOT = -1774861;
+      SccGui.BTN_SEL_TOP = -14453858;
+      SccGui.BTN_SEL_BOT = -15774099;
+      SccGui.BTN_SEL_HOVER_TOP = -13858890;
+      SccGui.BTN_SEL_HOVER_BOT = -15442304;
+      SccGui.BTN_OFF_TOP = -1578256;
+      SccGui.BTN_OFF_BOT = -2893598;
+      SccGui.BTN_SEL_TEXT = -1;
+      SccGui.BTN_SHADOW = 1728053247;
+      SccGui.BTN_ALERT_BASE = 15659510;
+      SccGui.SEARCH_SEL = -14790736;
+      SccGui.SEARCH_SEL_TEXT = -1;
+      SccGui.ROW_SELECTED = 855662988;
+      SccGui.ROW_BTN = -2761496;
+      SccGui.ROW_BTN_HOVER = -4011045;
+      SccGui.BAD_HOVER = -8515047;
+      SccGui.TREE_LINE = -6050112;
+      SccGui.TREE_CRAFT = -14001272;
+      SccGui.BAR_BG = -3616547;
+      SccGui.BAR_FILL = -14982523;
+      SccGui.BAR_IDLE = -6657468;
+      SccGui.BAR_TIGHT = -5752280;
+      SccGui.INFINITE = -7460192;
+      SccGui.SCREEN_BG = -252841739;
+      SccGui.PLATE_BG = -856492551;
+      SccGui.PLATE_GOOD = -859839290;
+      SccGui.ITEM_VEIL = 855638016;
+      SccGui.ITEM_SHADE = -655165959;
+      SccGui.CHECK_ON = -4203286;
+      SccGui.CHECK_OFF = -2301463;
+      SccGui.SLOT_BG = -2498583;
+      SccGui.SLOT_HI = -591620;
+      SccGui.SLOT_LO = -6576456;
+      SccGui.LIGHT_BG = -1;
+      SccGui.LIGHT_HI = -2104084;
+      SccGui.LIGHT_LO = -6971215;
+      SccGui.LIGHT_TEXT = -15460321;
+      SccGui.HINT_TEXT = -10063488;
+      SccGui.SLOT_FACE = -4208426;
+      SccGui.SLOT_EDGE_HI = -591620;
+      SccGui.SLOT_EDGE_LO = -7431764;
+   }
+}

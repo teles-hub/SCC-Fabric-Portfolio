@@ -35,15 +35,19 @@ import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
 import team.reborn.energy.api.EnergyStorage;
 import team.reborn.energy.api.EnergyStorageUtil;
 import de.scc.calculator.network.payload.StorageOverviewRequestPayload;
-import de.scc.calculator.network.payload.OrderBookRequestPayload;
+import de.scc.calculator.network.payload.OrderBookPayload;
 import de.scc.calculator.network.payload.OrderBookSyncPayload;
 import de.scc.calculator.network.payload.CraftJobRequestPayload;
+import de.scc.calculator.network.payload.CraftPlanPayload;
 import de.scc.calculator.network.payload.CraftJobSyncPayload;
 import de.scc.calculator.network.payload.CraftChoicesPayload;
 import de.scc.calculator.network.payload.TerminalLayoutPayload;
 import de.scc.calculator.network.payload.TerminalSnapshotPayload;
 import de.scc.calculator.network.payload.TerminalSnapshotRequestPayload;
 import de.scc.calculator.network.payload.UpgradeFxPayload;
+import de.scc.calculator.network.payload.JobDetailPayload;
+import de.scc.calculator.network.payload.JobToastPayload;
+import de.scc.calculator.network.payload.NoticePayload;
 import de.scc.calculator.network.payload.ModuleSlotClickPayload;
 import de.scc.calculator.network.payload.ModuleSlotOrderPayload;
 import de.scc.calculator.network.payload.ControllerUpgradePayload;
@@ -51,12 +55,45 @@ import de.scc.calculator.network.payload.UpgradePreviewPayload;
 import de.scc.calculator.network.SccCraftJobQueue;
 import de.scc.calculator.network.SccServerRecipePlanner;
 import de.scc.calculator.network.BreakingCalculatorBlockEntity;
+import de.scc.calculator.network.CalculatorControllerBlockEntity;
 import de.scc.calculator.network.ControllerRegistry;
+import de.scc.calculator.network.SccSecurity;
+import de.scc.calculator.network.StockHistory;
+import de.scc.calculator.network.StockWatch;
+import de.scc.calculator.network.SccNotices;
+import de.scc.calculator.network.RecentOrders;
+import de.scc.calculator.network.payload.StockHistoryPayload;
+import de.scc.calculator.network.payload.RecentOrdersPayload;
+import de.scc.calculator.network.payload.LocateResultPayload;
+import de.scc.calculator.network.payload.LocatePayload;
+import de.scc.calculator.network.payload.LocateSearchPayload;
+import de.scc.calculator.network.CraftStep;
+import de.scc.calculator.SccLog;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import de.scc.calculator.network.payload.BreakingFilterPayload;
 import de.scc.calculator.network.payload.DesignBrushPayload;
+import de.scc.calculator.network.payload.QuarrySurveyPayload;
+import de.scc.calculator.network.payload.WrenchModePayload;
+import de.scc.calculator.network.payload.RestockPayload;
+import de.scc.calculator.network.payload.WirelessOpenPayload;
+import de.scc.calculator.network.payload.WirelessToolPayload;
+import de.scc.calculator.network.payload.GuideOpenPayload;
+import de.scc.calculator.network.payload.NetworkToolPayload;
 import de.scc.calculator.network.payload.ReportRequestPayload;
 import de.scc.calculator.network.payload.ControllerConfigPayload;
 import de.scc.calculator.network.payload.ControllerRemotePayload;
+import de.scc.calculator.network.payload.RecipeRulePayload;
+import de.scc.calculator.network.NetCheck;
+import de.scc.calculator.network.payload.NetCheckPayload;
+import de.scc.calculator.network.SccBig;
+import de.scc.calculator.network.payload.MachineStatusPayload;
+import de.scc.calculator.network.payload.LogicEditPayload;
+import de.scc.calculator.network.payload.LogicPayload;
+import de.scc.calculator.network.payload.MachinePickPayload;
+import de.scc.calculator.network.payload.CustomRecipePayload;
+import net.minecraft.network.protocol.PacketFlow;
 
 import java.util.function.BiConsumer;
 import java.util.ArrayList;
@@ -86,6 +123,7 @@ public final class PlatformNetwork {
     private static final ConcurrentMap<UUID, Long> LAST_ORDER_BOOK_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_ORDER_PLAN_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_CRAFT_JOB_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_CRAFT_PLAN_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_TERMINAL_SNAPSHOT_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_TERMINAL_LAYOUT_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_CONTROLLER_UPGRADE_REQUEST = new ConcurrentHashMap<>();
@@ -107,20 +145,73 @@ public final class PlatformNetwork {
         registerC2S(NetworkEnergyContainerRequestPayload.TYPE, NetworkEnergyContainerRequestPayload.STREAM_CODEC);
         registerC2S(BreakingFilterPayload.TYPE, BreakingFilterPayload.STREAM_CODEC);
         registerC2S(DesignBrushPayload.TYPE, DesignBrushPayload.STREAM_CODEC);
+        registerC2S(WrenchModePayload.TYPE, WrenchModePayload.STREAM_CODEC);
+        // Quarry survey field save is serverbound (original SccPackets playToServer).
+        registerC2S(QuarrySurveyPayload.TYPE, QuarrySurveyPayload.STREAM_CODEC);
+        registerS2C(NetworkToolPayload.TYPE, NetworkToolPayload.STREAM_CODEC);
+        SccBig.allow(NetworkToolPayload.TYPE, NetworkToolPayload.STREAM_CODEC, PacketFlow.CLIENTBOUND);
+        // GuideOpenPayload is clientbound (original playToClient).
+        registerS2C(GuideOpenPayload.TYPE, GuideOpenPayload.STREAM_CODEC);
         registerC2S(ReportRequestPayload.TYPE, ReportRequestPayload.STREAM_CODEC);
         registerS2C(NetworkActionResultPayload.TYPE, NetworkActionResultPayload.STREAM_CODEC);
-        registerC2S(OrderBookRequestPayload.TYPE, OrderBookRequestPayload.STREAM_CODEC);
+        registerC2S(OrderBookPayload.TYPE, OrderBookPayload.STREAM_CODEC);
         registerS2C(OrderBookSyncPayload.TYPE, OrderBookSyncPayload.STREAM_CODEC);
         registerC2S(CraftJobRequestPayload.TYPE, CraftJobRequestPayload.STREAM_CODEC);
+        registerC2S(CraftPlanPayload.TYPE, CraftPlanPayload.STREAM_CODEC);
         registerS2C(CraftJobSyncPayload.TYPE, CraftJobSyncPayload.STREAM_CODEC);
         registerS2C(CraftChoicesPayload.TYPE, CraftChoicesPayload.STREAM_CODEC);
         registerS2C(UpgradeFxPayload.TYPE, UpgradeFxPayload.STREAM_CODEC);
+        // JobToastPayload and NoticePayload are clientbound (original SccPackets playToClient).
+        registerS2C(JobToastPayload.TYPE, JobToastPayload.STREAM_CODEC);
+        // JobDetailPayload is bidirectional (original playBidirectional) and the
+        // answer can be large, so it travels in parts on the clientbound flow.
+        registerC2S(JobDetailPayload.TYPE, JobDetailPayload.STREAM_CODEC);
+        registerS2C(JobDetailPayload.TYPE, JobDetailPayload.STREAM_CODEC);
+        SccBig.allow(JobDetailPayload.TYPE, JobDetailPayload.STREAM_CODEC, PacketFlow.CLIENTBOUND);
+        registerS2C(NoticePayload.TYPE, NoticePayload.STREAM_CODEC);
         registerC2S(ModuleSlotClickPayload.TYPE, ModuleSlotClickPayload.STREAM_CODEC);
         registerC2S(ModuleSlotOrderPayload.TYPE, ModuleSlotOrderPayload.STREAM_CODEC);
         registerC2S(ControllerUpgradePayload.TYPE, ControllerUpgradePayload.STREAM_CODEC);
         registerS2C(UpgradePreviewPayload.TYPE, UpgradePreviewPayload.STREAM_CODEC);
         registerC2S(ControllerConfigPayload.TYPE, ControllerConfigPayload.STREAM_CODEC);
         registerS2C(ControllerRemotePayload.TYPE, ControllerRemotePayload.STREAM_CODEC);
+        // StockHistoryPayload is bidirectional (original playBidirectional).
+        registerC2S(StockHistoryPayload.TYPE, StockHistoryPayload.STREAM_CODEC);
+        registerS2C(StockHistoryPayload.TYPE, StockHistoryPayload.STREAM_CODEC);
+        // LocateResultPayload is clientbound (original playToClient).
+        registerS2C(LocateResultPayload.TYPE, LocateResultPayload.STREAM_CODEC);
+        // Locate requests are serverbound; the reply travels on the clientbound flow above.
+        registerC2S(LocatePayload.TYPE, LocatePayload.STREAM_CODEC);
+        registerC2S(LocateSearchPayload.TYPE, LocateSearchPayload.STREAM_CODEC);
+        // NetCheckPayload is bidirectional (original playBidirectional).
+        registerC2S(NetCheckPayload.TYPE, NetCheckPayload.STREAM_CODEC);
+        registerS2C(NetCheckPayload.TYPE, NetCheckPayload.STREAM_CODEC);
+        // RecentOrdersPayload is bidirectional (original playBidirectional).
+        registerC2S(RecentOrdersPayload.TYPE, RecentOrdersPayload.STREAM_CODEC);
+        registerS2C(RecentOrdersPayload.TYPE, RecentOrdersPayload.STREAM_CODEC);
+        // MachineStatusPayload is bidirectional (original playBidirectional) and
+        // travels in parts on the clientbound flow (original SccBig.allow).
+        registerC2S(MachineStatusPayload.TYPE, MachineStatusPayload.STREAM_CODEC);
+        registerS2C(MachineStatusPayload.TYPE, MachineStatusPayload.STREAM_CODEC);
+        registerC2S(MachinePickPayload.TYPE, MachinePickPayload.STREAM_CODEC);
+        // SccBig.Part is the split envelope for the payloads above (original playBidirectional).
+        registerC2S(SccBig.Part.TYPE, SccBig.Part.CODEC);
+        registerS2C(SccBig.Part.TYPE, SccBig.Part.CODEC);
+        SccBig.allow(MachineStatusPayload.TYPE, MachineStatusPayload.STREAM_CODEC, PacketFlow.CLIENTBOUND);
+        registerC2S(RestockPayload.TYPE, RestockPayload.STREAM_CODEC);
+        registerC2S(WirelessOpenPayload.TYPE, WirelessOpenPayload.STREAM_CODEC);
+        registerC2S(WirelessToolPayload.TYPE, WirelessToolPayload.STREAM_CODEC);
+        // Logic editor: server snapshots and live values are large, so the
+        // clientbound payload travels through SccBig; edits go back the same way.
+        registerS2C(LogicPayload.TYPE, LogicPayload.STREAM_CODEC);
+        SccBig.allow(LogicPayload.TYPE, LogicPayload.STREAM_CODEC, PacketFlow.CLIENTBOUND);
+        registerC2S(LogicEditPayload.TYPE, LogicEditPayload.STREAM_CODEC);
+        SccBig.allow(LogicEditPayload.TYPE, LogicEditPayload.STREAM_CODEC, PacketFlow.SERVERBOUND);
+        // Recipe rules are serverbound; an import of a player's own choices can be large.
+        registerC2S(RecipeRulePayload.TYPE, RecipeRulePayload.STREAM_CODEC);
+        SccBig.allow(RecipeRulePayload.TYPE, RecipeRulePayload.STREAM_CODEC, PacketFlow.SERVERBOUND);
+        // Custom recipe book save, serverbound like the original SccPackets playToServer.
+        registerC2S(CustomRecipePayload.TYPE, CustomRecipePayload.STREAM_CODEC);
         payloadsRegistered = true;
     }
 
@@ -135,13 +226,31 @@ public final class PlatformNetwork {
         handleC2S(NetworkEnergyContainerRequestPayload.TYPE, PlatformNetwork::handleNetworkEnergyContainerRequest);
         handleC2S(BreakingFilterPayload.TYPE, PlatformNetwork::handleBreakingFilter);
         handleC2S(DesignBrushPayload.TYPE, PlatformNetwork::handleDesignBrush);
+        handleC2S(WrenchModePayload.TYPE, WrenchModePayload::handle);
+        handleC2S(QuarrySurveyPayload.TYPE, QuarrySurveyPayload::handle);
         handleC2S(ReportRequestPayload.TYPE, PlatformNetwork::handleReportRequest);
-        handleC2S(OrderBookRequestPayload.TYPE, PlatformNetwork::handleOrderBookRequest);
+        handleC2S(OrderBookPayload.TYPE, PlatformNetwork::handleOrderBookRequest);
         handleC2S(CraftJobRequestPayload.TYPE, PlatformNetwork::handleCraftJobRequest);
+        handleC2S(CraftPlanPayload.TYPE, PlatformNetwork::handleCraftPlan);
         handleC2S(ModuleSlotClickPayload.TYPE, PlatformNetwork::handleModuleSlotClick);
         handleC2S(ModuleSlotOrderPayload.TYPE, PlatformNetwork::handleModuleSlotOrder);
         handleC2S(ControllerUpgradePayload.TYPE, PlatformNetwork::handleControllerUpgrade);
         handleC2S(ControllerConfigPayload.TYPE, PlatformNetwork::handleControllerConfig);
+        handleC2S(StockHistoryPayload.TYPE, PlatformNetwork::handleStockHistoryRequest);
+        handleC2S(NetCheckPayload.TYPE, PlatformNetwork::handleNetCheckRequest);
+        handleC2S(RecentOrdersPayload.TYPE, PlatformNetwork::handleRecentOrders);
+        handleC2S(MachineStatusPayload.TYPE, MachineStatusPayload::handle);
+        handleC2S(JobDetailPayload.TYPE, JobDetailPayload::handle);
+        handleC2S(MachinePickPayload.TYPE, MachinePickPayload::handle);
+        handleC2S(SccBig.Part.TYPE, PlatformNetwork::handleBigPart);
+        handleC2S(RestockPayload.TYPE, RestockPayload::handle);
+        handleC2S(WirelessOpenPayload.TYPE, WirelessOpenPayload::handle);
+        handleC2S(WirelessToolPayload.TYPE, WirelessToolPayload::handle);
+        handleC2S(LocatePayload.TYPE, LocatePayload::handle);
+        handleC2S(LocateSearchPayload.TYPE, LocateSearchPayload::handle);
+        handleC2S(LogicEditPayload.TYPE, LogicEditPayload::handle);
+        handleC2S(RecipeRulePayload.TYPE, RecipeRulePayload::handle);
+        handleC2S(CustomRecipePayload.TYPE, CustomRecipePayload::handle);
         serverReceiversRegistered = true;
     }
 
@@ -175,11 +284,11 @@ public final class PlatformNetwork {
             String priority = parts.length > 2 ? parts[2] : null;
             int blocks = terminal.startUpgrade(target, budget, priority, player);
             if (blocks <= 0) {
-                player.displayClientMessage(Component.translatable("scc.msg.upgrade.net.nothing"), false);
+                SccNotices.say(player, Component.translatable("scc.msg.upgrade.net.nothing"));
             } else {
-                player.displayClientMessage(Component.translatable("scc.msg.upgrade.net.started",
+                SccNotices.say(player, Component.translatable("scc.msg.upgrade.net.started",
                         Component.translatable("scc.tier." + target.id()), blocks,
-                        terminal.upgradeTotal()), false);
+                        terminal.upgradeTotal()));
             }
             sendToPlayer(player, terminal.preview(target));
             return;
@@ -341,6 +450,47 @@ public final class PlatformNetwork {
         Long previous = LAST_CONTROLLER_CONFIG_REQUEST.put(player.getUUID(), now);
         if (previous != null && now - previous < 200_000_000L) return;
         ControllerConfigPayload.handle(payload, player);
+    }
+
+    /**
+     * Original {@code StockHistoryPayload.handle} (serverbound branch): the answer
+     * resolves the network from the open terminal menu and rate-limits per player.
+     */
+    private static void handleStockHistoryRequest(StockHistoryPayload payload, ServerPlayer player) {
+        StockHistory.answer(player, payload.key());
+    }
+
+    /** Reassembles a split SccBig transfer and dispatches the payload it carries. */
+    private static void handleBigPart(SccBig.Part part, ServerPlayer player) {
+        SccBig.receiveOnServer(part, player, received -> {
+            if (received instanceof MachineStatusPayload status) {
+                MachineStatusPayload.handle(status, player);
+            } else if (received instanceof LogicEditPayload edit) {
+                LogicEditPayload.handle(edit, player);
+            } else if (received instanceof RecipeRulePayload rule) {
+                RecipeRulePayload.handle(rule, player);
+            }
+        });
+    }
+
+    /** Original {@code NetCheckPayload.handle} serverbound branch. */
+    private static void handleNetCheckRequest(NetCheckPayload payload, ServerPlayer player) {
+        NetCheck.answer(player, payload);
+    }
+
+    /** Original {@code RecentOrdersPayload.handle} serverbound branch. */
+    private static void handleRecentOrders(RecentOrdersPayload payload, ServerPlayer player) {
+        if (payload.op() == RecentOrdersPayload.OP_WISH) {
+            if (!payload.keys().isEmpty() && !payload.amounts().isEmpty()) {
+                RecentOrders.wish(player, payload.keys().get(0), payload.amounts().get(0));
+            }
+        } else if (payload.op() == RecentOrdersPayload.OP_FORGET) {
+            for (String key : payload.keys()) {
+                RecentOrders.forget(player, key);
+            }
+        } else {
+            RecentOrders.send(player);
+        }
     }
 
     private static void handleNetworkDepositRequest(NetworkDepositRequestPayload request, ServerPlayer player) {
@@ -532,14 +682,27 @@ public final class PlatformNetwork {
         if (moved > 0L) sendStorageOverview(player, pos, request.pageIndex());
     }
 
-    private static void handleOrderBookRequest(OrderBookRequestPayload request, ServerPlayer player) {
+    private static final int MAX_PLAN_CHARS = 400_000;
+
+    /**
+     * Serves the original order-book operations against this terminal.
+     *
+     * <p>The original resolved the controller from the open terminal menu and
+     * kept lists and watches on it. This port keeps lists on the durable
+     * {@link SccTerminalBlockEntity} order book but watches on the controller's
+     * {@link StockWatch}, so both owners are resolved from the same network
+     * view. The original 20-block check is replaced by the port's
+     * {@code withinTerminalRange} gate, which also validates an active
+     * wireless session.</p>
+     */
+    private static void handleOrderBookRequest(OrderBookPayload request, ServerPlayer player) {
         BlockPos pos = request.pos();
         if (!withinTerminalRange(player, pos)) {
             sendActionResult(player, pos, "too_far", 0L);
             return;
         }
         long now = System.nanoTime();
-        if ("plan".equals(request.action())) {
+        if ("order".equals(request.op())) {
             Long previous = LAST_ORDER_PLAN_REQUEST.put(player.getUUID(), now);
             if (previous != null && now - previous < 750_000_000L) return;
         } else {
@@ -548,51 +711,190 @@ public final class PlatformNetwork {
         }
 
         ServerLevel level = networkLevel(player, pos);
-        SccTerminalBlockEntity terminal = level.hasChunkAt(pos)
-                ? SccTerminalBlockEntity.findAt(level, pos) : null;
-        if (terminal == null) {
-            sendToPlayer(player, new OrderBookSyncPayload(pos, false, List.of()));
-            return;
-        }
-        SccNetworkView network = SccNetworkCache.view(level, pos);
-        if (network.truncated() || !network.terminals().contains(pos)) {
-            sendToPlayer(player, new OrderBookSyncPayload(pos, false, List.of()));
+        SccTerminalBlockEntity terminal = level == null || !level.hasChunkAt(pos)
+                ? null : SccTerminalBlockEntity.findAt(level, pos);
+        SccNetworkView network = level == null ? null : SccNetworkCache.view(level, pos);
+        CalculatorControllerBlockEntity controller = ControllerRegistry.controllers(network).stream()
+                .findFirst().orElse(null);
+        if (terminal == null || network == null || level == null
+                || network.truncated() || !network.terminals().contains(pos)) {
+            CompoundTag reply = new CompoundTag();
+            reply.putBoolean("nocontroller", true);
+            sendToPlayer(player, new OrderBookSyncPayload(pos, reply));
             return;
         }
 
-        String status = "order_listed";
-        long resultAmount = 0L;
-        if ("plan".equals(request.action())) {
-            SccServerRecipePlanner.BatchOutcome outcome = SccServerRecipePlanner.planOrderList(
-                    level, pos, request.id(), player.getUUID());
-            status = outcome.status();
-            resultAmount = outcome.created();
-            if (outcome.created() > 0) {
-                sendToPlayer(player, CraftJobSyncPayload.from(pos, terminal.craftJobs(), player.getUUID()));
+        String select = "";
+        CompoundTag extra = new CompoundTag();
+        boolean includeWatch = true;
+        switch (request.op()) {
+            case "open" -> { }
+            case "save" -> {
+                if (SccSecurity.check(player, network, SccSecurity.Right.ORDER)) {
+                    CompoundTag list = request.data().copy();
+                    list.putString("owner", player.getUUID().toString());
+                    String id = terminal.orderBook().put(list);
+                    if (id == null) {
+                        SccNotices.warn(player,
+                                Component.translatable("scc.msg.orderlist.full", OrderBook.MAX_LISTS));
+                    } else {
+                        terminal.setChanged();
+                        select = id;
+                    }
+                }
+                includeWatch = false;
             }
-        } else if ("put".equals(request.action())) {
-            List<OrderBook.Line> lines = request.lines().stream()
-                    .map(line -> new OrderBook.Line(line.key(), line.amount())).toList();
-            String id = terminal.orderBook().put(request.id(), request.name(), request.topUp(), lines,
-                    player.getUUID().toString());
-            if (id == null) {
-                status = "order_invalid";
-            } else if (terminal.orderBook().byId(id) == null
-                    || terminal.orderBook().byId(id).lines().isEmpty()) {
-                status = "order_invalid";
-                terminal.orderBook().remove(id);
-            } else {
-                terminal.setChanged();
-                status = "order_saved";
+            case "delete" -> {
+                if (SccSecurity.check(player, network, SccSecurity.Right.ORDER)
+                        && terminal.orderBook().remove(request.data().getString("id"))) {
+                    terminal.setChanged();
+                }
+                includeWatch = false;
             }
-        } else if ("remove".equals(request.action())) {
-            boolean removed = terminal.orderBook().remove(request.id());
-            if (removed) terminal.setChanged();
-            status = removed ? "order_removed" : "order_not_found";
+            case "watch" -> {
+                if (controller != null && SccSecurity.check(player, network, SccSecurity.Right.ORDER)) {
+                    StackKey key = StackKey.decode(request.data().getString("k"));
+                    long count = key == null ? 0L : network.itemContents().getOrDefault(key, 0L);
+                    String message = controller.stockWatch().watch(request.data().getString("k"),
+                            request.data().getBoolean("on"), player.getUUID(), level.getGameTime(), count);
+                    if (message != null) {
+                        SccNotices.warn(player, Component.translatable(message, StockWatch.MAX));
+                    } else {
+                        controller.setChanged();
+                    }
+                }
+            }
+            case "watchcfg" -> {
+                if (controller != null && SccSecurity.check(player, network, SccSecurity.Right.ORDER)
+                        && controller.stockWatch().configure(request.data().getString("k"),
+                        request.data().getBoolean("alarm"), request.data().getLong("min"),
+                        request.data().getInt("stall"), player.getUUID())) {
+                    controller.setChanged();
+                }
+            }
+            case "order" -> {
+                if (SccSecurity.check(player, network, SccSecurity.Right.ORDER)) {
+                    orderFromBook(player, level, pos, terminal, request.data());
+                }
+            }
+            case "clipboard" -> {
+                importChecklist(player, network, extra);
+                includeWatch = false;
+            }
+            case "blueprint" -> {
+                blueprint(player, network, extra);
+                includeWatch = false;
+            }
+            default -> { }
         }
+        sendOrderBook(player, pos, terminal, controller, select, includeWatch, extra);
+    }
 
-        sendActionResult(player, pos, status, resultAmount);
-        sendToPlayer(player, OrderBookSyncPayload.from(pos, terminal.orderBook()));
+    /**
+     * Starts jobs for an original plan batch ({@code plans}) or for a saved list
+     * id ({@code list}). Plan strings are decoded only to their target and
+     * promised amount; the server planner recomputes the steps, so a client
+     * cannot inject arbitrary craft steps or duplicate items.
+     */
+    private static void orderFromBook(ServerPlayer player, ServerLevel level, BlockPos pos,
+                                      SccTerminalBlockEntity terminal, CompoundTag data) {
+        SccServerRecipePlanner.BatchOutcome outcome = null;
+        String name = data.getString("name");
+        if (name.length() > OrderBook.MAX_NAME) name = name.substring(0, OrderBook.MAX_NAME);
+        int unreadable = Math.max(0, data.getInt("skipped"));
+        if (data.contains("list")) {
+            OrderBook.OrderList list = terminal.orderBook().byId(data.getString("list"));
+            if (list != null && name.isEmpty()) name = list.name();
+            outcome = SccServerRecipePlanner.planOrderList(
+                    level, pos, data.getString("list"), player.getUUID());
+        } else {
+            ListTag plans = data.getList("plans", Tag.TAG_STRING);
+            List<OrderBook.Line> lines = new ArrayList<>();
+            for (int index = 0; index < plans.size() && index < OrderBook.MAX_BATCH; index++) {
+                OrderBook.Line line = planLine(plans.getString(index));
+                if (line == null) unreadable++;
+                else lines.add(line);
+            }
+            if (!lines.isEmpty()) {
+                outcome = SccServerRecipePlanner.planLines(level, pos, lines, player.getUUID());
+            }
+        }
+        int accepted = outcome == null ? 0 : outcome.created();
+        int rejected = outcome == null ? 0 : outcome.failed();
+        SccLog.info("orderlist", "\"" + name + "\": " + accepted + " job(s) accepted, "
+                + rejected + " rejected, " + unreadable + " line(s) not buildable");
+        if (accepted > 0) {
+            SccNotices.say(player,
+                    Component.translatable("scc.msg.orderlist.ordered", name, accepted));
+            sendToPlayer(player, CraftJobSyncPayload.from(pos, terminal.craftJobs(), player.getUUID()));
+        }
+        if (rejected + unreadable > 0) {
+            SccNotices.warn(player,
+                    Component.translatable("scc.msg.orderlist.partial", rejected + unreadable));
+        }
+    }
+
+    /**
+     * Derives the target and promised amount from an encoded craft plan. The
+     * last run of steps with the same output is the job target, mirroring
+     * {@code CraftJob.trailingPromised}; every step must still decode.
+     */
+    private static OrderBook.Line planLine(String plan) {
+        if (plan == null || plan.isEmpty() || plan.length() > MAX_PLAN_CHARS) return null;
+        StackKey target = null;
+        long amount = 0L;
+        for (String encoded : plan.split("\n")) {
+            if (encoded.isBlank()) continue;
+            CraftStep step = CraftStep.decode(encoded.trim());
+            if (step == null || step.output() == null) return null;
+            if (target != null && !target.equals(step.output())) amount = 0L;
+            target = step.output();
+            long promised = Math.max(1L, step.promised());
+            amount = amount > Long.MAX_VALUE - promised ? Long.MAX_VALUE : amount + promised;
+        }
+        if (target == null) return null;
+        return new OrderBook.Line(target.encode(), Math.max(1L, Math.min(OrderBook.MAX_AMOUNT, amount)));
+    }
+
+    /**
+     * Create's Material Checklist is not part of the Fabric port, so the import
+     * degrades with the port's explicit "nomod" state instead of inventing
+     * order lines. The reply keeps the original shape ({@code r}/{@code net}).
+     */
+    private static void importChecklist(ServerPlayer player, SccNetworkView network, CompoundTag reply) {
+        if (!SccSecurity.check(player, network, SccSecurity.Right.ORDER)) {
+            reply.putString("r", "denied");
+            return;
+        }
+        reply.putBoolean("net", false);
+        reply.putString("r", "nomod");
+    }
+
+    /** Building Gadgets is not part of the Fabric port; keep the original "nomod" reply. */
+    private static void blueprint(ServerPlayer player, SccNetworkView network, CompoundTag reply) {
+        CompoundTag result = new CompoundTag();
+        result.putString("r",
+                SccSecurity.check(player, network, SccSecurity.Right.ORDER) ? "nomod" : "denied");
+        reply.put("bp", result);
+    }
+
+    private static void sendOrderBook(ServerPlayer player, BlockPos pos, SccTerminalBlockEntity terminal,
+                                      CalculatorControllerBlockEntity controller, String select,
+                                      boolean includeWatch, CompoundTag extra) {
+        CompoundTag data = new CompoundTag();
+        if (!extra.isEmpty()) data.put("clip", extra);
+        if (terminal != null) data.put("lists", terminal.orderBook().write());
+        if (controller == null) {
+            data.putBoolean("nocontroller", true);
+        } else {
+            if (includeWatch) {
+                long now = controller.getLevel() == null ? 0L : controller.getLevel().getGameTime();
+                data.put("watch", controller.stockWatch().writeForClient(now));
+            }
+            data.putInt("tpm", StockWatch.TICKS_PER_MINUTE);
+        }
+        if (!select.isEmpty()) data.putString("select", select);
+        sendToPlayer(player, new OrderBookSyncPayload(pos, data));
     }
 
     private static void handleCraftJobRequest(CraftJobRequestPayload request, ServerPlayer player) {
@@ -640,6 +942,40 @@ public final class PlatformNetwork {
         sendToPlayer(player, CraftJobSyncPayload.from(pos, terminal.craftJobs(), player.getUUID()));
     }
 
+    /**
+     * Original {@code CraftPlanPayload.handle}: only the player with the matching
+     * terminal menu open may submit a plan. The port's terminal job flow is
+     * server-authoritative, so the plan is decoded to its target/promised amount
+     * and replanned by {@link SccServerRecipePlanner} instead of trusting the
+     * client's steps.
+     */
+    private static void handleCraftPlan(CraftPlanPayload payload, ServerPlayer player) {
+        BlockPos pos = payload.pos();
+        if (!withinTerminalRange(player, pos)) return;
+        if (!(player.containerMenu instanceof de.scc.calculator.network.SccTerminalView menu)
+                || !menu.pos().equals(pos)) return;
+        long now = System.nanoTime();
+        Long previous = LAST_CRAFT_PLAN_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 500_000_000L) return;
+
+        ServerLevel level = networkLevel(player, pos);
+        SccTerminalBlockEntity terminal = level != null && level.hasChunkAt(pos)
+                ? SccTerminalBlockEntity.findAt(level, pos) : null;
+        if (terminal == null) return;
+
+        OrderBook.Line line = planLine(payload.plan());
+        if (line == null) {
+            player.displayClientMessage(Component.translatable("scc.msg.job.badplan"), false);
+            return;
+        }
+        SccServerRecipePlanner.Outcome outcome =
+                SccServerRecipePlanner.plan(level, pos, line.key(), line.amount(), player.getUUID());
+        sendActionResult(player, pos, outcome.status(), 0L);
+        if (outcome.successful()) {
+            sendToPlayer(player, CraftJobSyncPayload.from(pos, terminal.craftJobs(), player.getUUID()));
+        }
+    }
+
     private static ServerLevel networkLevel(ServerPlayer player, BlockPos pos) {
         return de.scc.calculator.network.WirelessAccess.networkLevel(player, pos);
     }
@@ -681,6 +1017,7 @@ public final class PlatformNetwork {
             LAST_ORDER_BOOK_REQUEST.remove(playerId);
             LAST_ORDER_PLAN_REQUEST.remove(playerId);
             LAST_CRAFT_JOB_REQUEST.remove(playerId);
+            LAST_CRAFT_PLAN_REQUEST.remove(playerId);
             LAST_TERMINAL_SNAPSHOT_REQUEST.remove(playerId);
             LAST_TERMINAL_LAYOUT_REQUEST.remove(playerId);
             LAST_CONTROLLER_UPGRADE_REQUEST.remove(playerId);
@@ -696,6 +1033,7 @@ public final class PlatformNetwork {
         LAST_ORDER_BOOK_REQUEST.clear();
         LAST_ORDER_PLAN_REQUEST.clear();
         LAST_CRAFT_JOB_REQUEST.clear();
+        LAST_CRAFT_PLAN_REQUEST.clear();
         LAST_TERMINAL_SNAPSHOT_REQUEST.clear();
         LAST_TERMINAL_LAYOUT_REQUEST.clear();
         LAST_CONTROLLER_UPGRADE_REQUEST.clear();

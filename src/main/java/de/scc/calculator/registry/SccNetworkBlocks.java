@@ -14,6 +14,8 @@ import de.scc.calculator.network.SccWallCraftingTerminalBlock;
 import de.scc.calculator.network.SccWirelessReceiverBlock;
 import de.scc.calculator.network.SccWirelessTransmitterBlock;
 import de.scc.calculator.network.SccNetworkAntennaBlock;
+import de.scc.calculator.network.StellarDistributorBlock;
+import de.scc.calculator.network.DistributorScan;
 import de.scc.calculator.network.SccTier;
 import de.scc.calculator.network.QuarryMarkerBlock;
 import de.scc.calculator.network.StarQuarryBlock;
@@ -112,6 +114,19 @@ public final class SccNetworkBlocks {
     public static final SccHolder<SccNetworkAntennaBlock> NETWORK_ANTENNA = PlatformRegistry.registerBlockWithItem(
             "network_antenna", () -> new SccNetworkAntennaBlock(SccNetworkAntennaBlock.deviceProperties()), new Item.Properties());
 
+    public static final SccHolder<StellarDistributorBlock> STELLAR_DISTRIBUTOR =
+            distributor("stellar_distributor");
+    public static final SccHolder<StellarDistributorBlock> STELLAR_DISTRIBUTOR_RED_DWARF =
+            distributor("stellar_distributor_red_dwarf");
+    public static final SccHolder<StellarDistributorBlock> STELLAR_DISTRIBUTOR_YELLOW_STAR =
+            distributor("stellar_distributor_yellow_star");
+    public static final SccHolder<StellarDistributorBlock> STELLAR_DISTRIBUTOR_BLUE_GIANT =
+            distributor("stellar_distributor_blue_giant");
+    public static final SccHolder<StellarDistributorBlock> STELLAR_DISTRIBUTOR_NEUTRON_STAR =
+            distributor("stellar_distributor_neutron_star");
+    public static final SccHolder<StellarDistributorBlock> STELLAR_DISTRIBUTOR_SINGULARITY =
+            distributor("stellar_distributor_singularity");
+
     public static final SccHolder<StarQuarryBlock> STAR_QUARRY = quarry("star_quarry", SccTier.BASIC);
     public static final SccHolder<StarQuarryBlock> STAR_QUARRY_RED_DWARF = quarry("star_quarry_red_dwarf", SccTier.RED_DWARF);
     public static final SccHolder<StarQuarryBlock> STAR_QUARRY_YELLOW_STAR = quarry("star_quarry_yellow_star", SccTier.YELLOW_STAR);
@@ -138,6 +153,16 @@ public final class SccNetworkBlocks {
                 () -> new StarQuarryBlock(StarQuarryBlock.deviceProperties(), tier), new Item.Properties());
     }
 
+    private static SccHolder<StellarDistributorBlock> distributor(String name) {
+        return PlatformRegistry.registerBlockWithItem(name,
+                () -> new StellarDistributorBlock(StellarDistributorBlock.deviceProperties()), new Item.Properties());
+    }
+
+    public static List<SccHolder<StellarDistributorBlock>> distributorBlocks() {
+        return List.of(STELLAR_DISTRIBUTOR, STELLAR_DISTRIBUTOR_RED_DWARF, STELLAR_DISTRIBUTOR_YELLOW_STAR,
+                STELLAR_DISTRIBUTOR_BLUE_GIANT, STELLAR_DISTRIBUTOR_NEUTRON_STAR, STELLAR_DISTRIBUTOR_SINGULARITY);
+    }
+
     public static List<SccHolder<StarQuarryBlock>> quarryBlocks() {
         return List.of(STAR_QUARRY, STAR_QUARRY_RED_DWARF, STAR_QUARRY_YELLOW_STAR,
                 STAR_QUARRY_BLUE_GIANT, STAR_QUARRY_NEUTRON_STAR, STAR_QUARRY_SINGULARITY);
@@ -152,5 +177,9 @@ public final class SccNetworkBlocks {
 
     private SccNetworkBlocks() { }
 
-    public static void init() { /* triggers static registration */ }
+    public static void init() {
+        // The distributor scan needs chunk lifecycle events; registry init is the
+        // earliest common hook that runs once before any world is loaded.
+        DistributorScan.install();
+    }
 }
