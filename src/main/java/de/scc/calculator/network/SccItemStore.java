@@ -16,6 +16,9 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import it.unimi.dsi.fastutil.Hash.Strategy;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +31,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 /**
- * Large-capacity item inventory reconstructed from SCC 1.6.5 bytecode and
+ * Large-capacity item inventory reconstructed from SCC 1.7.1 bytecode and
  * adapted to the Fabric-side SccItemHandler contract. Each entry can hold up
  * to Integer.MAX_VALUE items, so storage capacity is not limited to 64 stacks.
  */
@@ -40,6 +43,8 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
     private static final int MAX_OUTPUT_OPERATIONS = 256;
     private static final int MAX_OUTPUT_LOTS = 64;
     private static final long SUMMARY_REFRESH_NANOS = 1_000_000_000L;
+    // Bumped whenever a stored stack is repaired; the exact index is rebuilt on save.
+    private static final AtomicInteger REPAIRS = new AtomicInteger();
     private static final Set<ResourceLocation> REPAIRED = ConcurrentHashMap.newKeySet();
     private static final Set<ResourceLocation> WARNED = ConcurrentHashMap.newKeySet();
 
@@ -48,6 +53,20 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
     private final List<ItemStack> content = new ArrayList<>();
     private long stored;
     private final Map<Item, List<ItemStack>> byItem = new IdentityHashMap<>();
+    // Exact (item + components) index: find() is a hot path for big stores.
+    private final Object2ObjectOpenCustomHashMap<ItemStack, ItemStack> exact =
+            new Object2ObjectOpenCustomHashMap<>(new Strategy<ItemStack>() {
+                @Override
+                public int hashCode(ItemStack value) {
+                    return value == null ? 0 : ItemStack.hashItemAndComponents(value);
+                }
+
+                @Override
+                public boolean equals(ItemStack left, ItemStack right) {
+                    return left == right || left != null && right != null
+                            && ItemStack.isSameItemSameComponents(left, right);
+                }
+            });
     private final Map<ItemStack, StackKey> keys = new IdentityHashMap<>();
     private Object keysFor;
     private LongSupplier kindLimit = () -> 0L;
@@ -70,6 +89,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
     private void addEntry(ItemStack stack) {
         content.add(stack);
         byItem.computeIfAbsent(stack.getItem(), ignored -> new ArrayList<>(1)).add(stack);
+        exact.putIfAbsent(stack, stack);
     }
 
     private void removeEntry(int index) {
@@ -84,6 +104,17 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
                 }
             }
             if (entries.isEmpty()) byItem.remove(removed.getItem());
+        }
+        if (exact.get(removed) == removed) {
+            exact.remove(removed);
+            if (entries != null) {
+                for (ItemStack entry : entries) {
+                    if (ItemStack.isSameItemSameComponents(entry, removed)) {
+                        exact.put(entry, entry);
+                        break;
+                    }
+                }
+            }
         }
     }
 
@@ -214,6 +245,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         Objects.requireNonNull(state, "state");
         content.clear();
         byItem.clear();
+        exact.clear();
         keys.clear();
         keysFor = null;
         stored = 0L;
@@ -724,6 +756,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
     public List<Kind> summary() { return summary(Integer.MAX_VALUE); }
 
     public List<Kind> summary(int requestedLimit) {
+        if (requestedLimit <= 0) return List.of();
         int limit = Math.max(0, requestedLimit);
         long now = System.nanoTime();
         if (summaryCache != null && summaryLimit == limit) {
@@ -858,10 +891,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
 
     private ItemStack find(ItemStack target) {
         if (target == null || target.isEmpty()) return null;
-        for (ItemStack entry : entriesOf(target.getItem())) {
-            if (ItemStack.isSameItemSameComponents(entry, target)) return entry;
-        }
-        return null;
+        return exact.get(target);
     }
 
     @Override
@@ -880,6 +910,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
     }
 
     public CompoundTag save(HolderLookup.Provider registries) {
+        int repairs = REPAIRS.get();
         ListTag savedEntries = new ListTag();
         for (ItemStack entry : content) {
             if (entry.isEmpty()) continue;
@@ -899,6 +930,10 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         for (OutputOperation operation : outputOperations.values()) savedOutputs.add(writeOutputOperation(operation));
         for (CompoundTag unreadableOperation : unreadableOutputOperations) savedOutputs.add(unreadableOperation.copy());
         tag.put("scc_output_operations", savedOutputs);
+        if (REPAIRS.get() != repairs) {
+            exact.clear();
+            for (ItemStack entry : content) exact.putIfAbsent(entry, entry);
+        }
         return tag;
     }
 
@@ -909,6 +944,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
             if (repair != null) {
                 // SCC applies this patch to the stored stack before serializing it.
                 stack.applyComponents(repair);
+                REPAIRS.incrementAndGet();
                 if (itemId != null && REPAIRED.add(itemId)) {
                     SccLog.warn("storage", "Repaired item component patch before saving " + itemId);
                 }
@@ -939,6 +975,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         version++;
         content.clear();
         byItem.clear();
+        exact.clear();
         keys.clear();
         stored = 0L;
         unreadable.clear();

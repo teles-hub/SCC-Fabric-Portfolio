@@ -57,7 +57,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Encased Fan station model. Ported from SCC 1.6.5 {@code compat.create.CreateFan}.
+ * Encased Fan station model. Ported from SCC 1.7.1 {@code compat.create.CreateFan}.
  *
  * <p>Fabric adaptation: the NeoForge mod-list check became
  * {@link PlatformUtils#isModLoaded(String)}, the NeoForge item handler became

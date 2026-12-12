@@ -26,7 +26,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Stellar Distributor block shell.
  *
- * <p>Fabric port of SCC 1.6.5 {@code StellarDistributorBlock}. The block only
+ * <p>Fabric port of SCC 1.7.1 {@code StellarDistributorBlock}. The block only
  * carries the {@code active} state used by the model and light level; the
  * distributor logic lives in {@link StellarDistributorBlockEntity}.</p>
  */

@@ -21,7 +21,7 @@ import java.util.function.LongConsumer;
 
 /**
  * Rule editor of {@link ControllerRulesPanel}, split from it to keep both
- * files under 500 lines. Ported from the editor half of SCC 1.6.5
+ * files under 500 lines. Ported from the editor half of SCC 1.7.1
  * {@code ControllerRulesPanel}.
  */
 final class ControllerRuleEditor {

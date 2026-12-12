@@ -12,7 +12,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Recipe-viewer bridge, ported from SCC 1.6.5.
+ * Recipe-viewer bridge, ported from SCC 1.7.1.
  *
  * <p>JEI and EMI are wired; each viewer call stays guarded by try/catch, so a
  * broken or absent viewer degrades to the other one exactly like the original.

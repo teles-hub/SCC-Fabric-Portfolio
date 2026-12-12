@@ -17,7 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Extra GUI areas and clickable terminal ingredients for JEI, ported from SCC
- * 1.6.5 {@code compat/jei/SccGuiAreas}.
+ * 1.7.1 {@code compat/jei/SccGuiAreas}.
  *
  * <p>Fabric/JEI 19.21 adaptation: the original received an
  * {@code IClickableIngredientFactory} in {@code getClickableIngredientUnderMouse}

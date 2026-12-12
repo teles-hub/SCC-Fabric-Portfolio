@@ -19,7 +19,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Constructor configuration screen, ported faithfully from SCC 1.6.5
+ * Constructor configuration screen, ported faithfully from SCC 1.7.1
  * ({@code ConstructorScreen}, 404 decompiled lines): 176x190 layout, stage
  * animation, nine filter ghost slots, mode/order rail buttons, interval
  * controls, turn button, tooltips and keyboard/mouse handling are preserved.

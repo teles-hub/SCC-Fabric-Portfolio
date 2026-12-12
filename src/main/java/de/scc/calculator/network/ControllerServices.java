@@ -18,7 +18,7 @@ import java.util.UUID;
  *
  * <p>Split out so the block entity itself stays under the project's 500-line
  * limit. It is package-private and only touches controller state through
- * package-private members, mirroring the SCC 1.6.5 controller keys.</p>
+ * package-private members, mirroring the SCC 1.7.1 controller keys.</p>
  */
 final class ControllerServices {
     /** Keys owned by an older build; kept so a downgrade does not lose them. */
@@ -92,7 +92,7 @@ final class ControllerServices {
         }
     }
 
-    /** Reads the SCC 1.6.5 controller keys when no ACL sub-tag exists yet. */
+    /** Reads the SCC 1.7.1 controller keys when no ACL sub-tag exists yet. */
     private static void migrateLegacySecurity(SecurityTerminalAcl security, CompoundTag tag) {
         if (!tag.hasUUID("owner") && tag.getList("trusted", Tag.TAG_COMPOUND).isEmpty()) return;
         CompoundTag acl = new CompoundTag();

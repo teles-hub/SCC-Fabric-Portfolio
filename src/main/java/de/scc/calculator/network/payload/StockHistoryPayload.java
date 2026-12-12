@@ -6,7 +6,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /**
- * Stock-history request/reply, matching the SCC 1.6.5
+ * Stock-history request/reply, matching the SCC 1.7.1
  * {@code StockHistoryPayload} contract.
  *
  * <p>The client sends {@link #ask(String)} with an encoded {@code StackKey}; the

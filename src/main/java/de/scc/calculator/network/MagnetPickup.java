@@ -14,7 +14,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Magnet pickup of the wireless terminal, ported from SCC 1.6.5.
+ * Magnet pickup of the wireless terminal, ported from SCC 1.7.1.
  *
  * <p>The original listened to NeoForge's {@code ItemEntityPickupEvent.Pre}. Fabric
  * has no pickup event, so {@link #tryPickup(Player, ItemEntity)} is called from

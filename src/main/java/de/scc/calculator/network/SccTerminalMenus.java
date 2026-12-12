@@ -10,7 +10,7 @@ import net.minecraft.world.SimpleMenuProvider;
 /**
  * Persists and applies the per-player terminal grid geometry.
  *
- * <p>1.6.5 stored rows/cols in player NBT and reopened the terminal menu after a
+ * <p>1.7.1 stored rows/cols in player NBT and reopened the terminal menu after a
  * resize. Fabric keeps the same values in {@link SccTerminalLayouts} and reopens
  * the matching menu so both sides rebuild identical slot coordinates. The
  * storage and crafting terminals use independent buckets, exactly like the
@@ -32,7 +32,7 @@ public final class SccTerminalMenus {
                                            int rows, int cols) {
         int safeRows = SccTerminalLayouts.clampRows(rows);
         int safeCols = SccTerminalLayouts.clampCols(cols);
-        SccTerminalLayouts.get(player.server).set(player.getUUID(), safeRows, safeCols);
+        SccTerminalLayouts.set(player, safeRows, safeCols);
 
         if (!(player.containerMenu instanceof SccTerminalMenu menu) || !menu.pos().equals(pos)) return;
         if (menu.wireless() && WirelessAccess.findTerminal(player, false).isEmpty()) return;
@@ -51,7 +51,7 @@ public final class SccTerminalMenus {
                                             int rows, int cols) {
         int safeRows = SccTerminalLayouts.clampCraftingRows(rows);
         int safeCols = SccTerminalLayouts.clampCols(cols);
-        SccTerminalLayouts.get(player.server).setCrafting(player.getUUID(), safeRows, safeCols);
+        SccTerminalLayouts.setCrafting(player, safeRows, safeCols);
 
         if (!(player.containerMenu instanceof SccCraftingTerminalMenu menu)
                 || !menu.pos().equals(pos)) return;

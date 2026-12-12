@@ -1,0 +1,16 @@
+{
+ "variants": {
+  "active=false,formed=false": {
+   "model": "scc:block/great_crafter_basic"
+  },
+  "active=true,formed=false": {
+   "model": "scc:block/great_crafter_basic_active"
+  },
+  "active=false,formed=true": {
+   "model": "scc:block/great_crafter_basic_formed"
+  },
+  "active=true,formed=true": {
+   "model": "scc:block/great_crafter_basic_formed_active"
+  }
+ }
+}

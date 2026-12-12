@@ -19,7 +19,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Hidden-items manager, ported from SCC 1.6.5.
+ * Hidden-items manager, ported from SCC 1.7.1.
  *
  * <p>Lists every entry of {@link SccConfig#hiddenCraftables} with a search box,
  * per-row "show again" buttons and a "show all" confirmation. The only Fabric

@@ -27,7 +27,7 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * World-saved fine/coarse stock history per controller, ported from SCC 1.6.5
+ * World-saved fine/coarse stock history per controller, ported from SCC 1.7.1
  * {@code StockHistory}.
  *
  * <p>The sampling, buckets, backfill, rate and on-disk format are unchanged.

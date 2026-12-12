@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Client cache of the server's recent-order list, ported from SCC 1.6.5
+ * Client cache of the server's recent-order list, ported from SCC 1.7.1
  * {@code RecentOrdersClient}.
  *
  * <p>The request throttle, the optimistic forget, the decoded lines and the

@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * "Recently ordered" window, ported from SCC 1.6.5
+ * "Recently ordered" window, ported from SCC 1.7.1
  * {@code client.screen.RecentOrdersScreen}.
  *
  * <p>The layout, the 22 px rows, the 10-row counter, the hover tooltip, the

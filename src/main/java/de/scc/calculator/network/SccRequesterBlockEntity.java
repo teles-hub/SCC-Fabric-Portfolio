@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
@@ -23,7 +24,7 @@ import java.util.UUID;
 /**
  * Server-authoritative keep-stock rules for the SCC Requester.
  *
- * <p>The six rows mirror the SCC 1.6.5 contract (interval presets, batch size,
+ * <p>The six rows mirror the SCC 1.7.1 contract (interval presets, batch size,
  * enabled flag and state labels). Unlike the original client-assisted planner,
  * this port plans on the server against the first online terminal of the same
  * {@link SccNetworkView}, reusing {@link SccServerRecipePlanner#planReserve}
@@ -43,7 +44,8 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
     private static final long RETRY_TICKS = 100L;
     private static final long ACTIVE_POLL_TICKS = 40L;
     private static final int MAX_BACKOFF_POWER = 6;
-    private static final long MAX_BACKOFF_TICKS = 600L * 20L;
+    private static final int MAX_PLAN_FAILS = 7;
+    private static final int MAX_JOB_FAILS = 30;
 
     private final Row[] rows = new Row[ROWS];
     @Nullable private UUID owner;
@@ -75,8 +77,14 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
 
     public void setItem(int index, @Nullable StackKey value) {
         Row row = row(index);
+        boolean wasSubstance = row.substance();
         row.item = value;
-        row.have = value == null ? 0L : stockOf(value);
+        // 1.7.1: a fluid row cannot survive an item that has no fluid form.
+        if (row.fluid && (value == null || !row.canBeFluid())) row.fluid = false;
+        if (value != null && wasSubstance != row.substance()) {
+            row.amount = row.substance() ? 16000L : 64L;
+        }
+        row.have = value == null ? 0L : stockOf(row);
         row.state = value == null ? "off" : row.state;
         if (value == null) row.enabled = false;
         row.resetSchedule();
@@ -86,7 +94,7 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
 
     public void setAmount(int index, long value) {
         Row row = row(index);
-        row.amount = Math.max(1L, Math.min(MAX_AMOUNT, value));
+        row.amount = Math.max(1L, Math.min(row.maxAmount(), value));
         row.resetSchedule();
         row.clearFailures();
         sync();
@@ -124,6 +132,18 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
         if (!enabled) row.state = "off";
         row.resetSchedule();
         row.clearFailures();
+        sync();
+    }
+
+    /** Original {@code RequesterBlockEntity.toggleFluid}. */
+    public void toggleFluid(int index) {
+        Row row = row(index);
+        if (!row.fluid && !row.canBeFluid()) return;
+        row.fluid = !row.fluid;
+        row.resetSchedule();
+        row.clearFailures();
+        row.have = 0L;
+        if (row.fluid && row.amount > 64L) row.amount = 16L;
         sync();
     }
 
@@ -170,7 +190,7 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
         boolean changed = false;
 
         for (Row row : rows) {
-            long stock = row.item == null ? 0L : SccNetwork.count(view, row.item);
+            long stock = stockOf(view, row);
             if (stock != row.have) {
                 row.have = stock;
                 changed = true;
@@ -186,7 +206,8 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
             Row row = rows[i];
             if (row.item == null || !row.enabled || row.nextAt > now) continue;
             if (row.have >= row.amount || terminal == null) continue;
-            if (terminal.craftJobs().hasActiveTarget(row.item.encode())) continue;
+            if (row.have + terminal.onOrder(row.item) >= row.amount) continue;
+            if (terminal.building(row.item)) continue;
             planIndex = i;
             planCursor = (i + 1) % ROWS;
             break;
@@ -200,7 +221,23 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
                 row.period = 0;
                 continue;
             }
-            if (row.nextAt > now) continue;
+            if (row.nextAt > now) {
+                if (!row.gap.isEmpty() && gapClosed(view, row)) {
+                    row.nextAt = 0L;
+                    row.period = 0;
+                    changed = true;
+                } else {
+                    continue;
+                }
+            }
+
+            if (row.fluid && row.have < row.amount) {
+                int want = (int) Math.min(64L, row.amount - row.have);
+                if (FluidBuckets.emptyFromStorage(view, row.item, want, level, worldPosition) > 0) {
+                    long stock = bucketsInTanks(view, row);
+                    if (stock != row.have) { row.have = stock; changed = true; }
+                }
+            }
 
             if (row.have >= row.amount) {
                 changed |= setState(row, "ok");
@@ -213,9 +250,22 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
                 schedule(row, RETRY_TICKS + now);
                 continue;
             }
-            if (terminal.craftJobs().hasActiveTarget(row.item.encode())) {
+            // 1.7.1: stock + already ordered is enough, so no second job is opened.
+            if (row.have + terminal.onOrder(row.item) >= row.amount) {
+                changed |= setState(row, "order");
+                schedule(row, intervalTicks(row) + now);
+                continue;
+            }
+            // Once a job builds the item it is watched instead of duplicated.
+            if (terminal.building(row.item)) {
                 changed |= setState(row, "order");
                 schedule(row, ACTIVE_POLL_TICKS + now);
+                continue;
+            }
+            // 1.7.1: a finished order left the row short - retry after 200 ticks.
+            if ("order".equals(row.state)) {
+                changed |= setState(row, "low");
+                schedule(row, 200L + now);
                 continue;
             }
             if (i != planIndex) {
@@ -230,8 +280,12 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
 
     private boolean planRow(ServerLevel level, SccTerminalBlockEntity terminal, Row row, long now) {
         if (row.item == null) return false;
-        long deficit = row.amount - row.have;
-        int batch = row.batchSize();
+        long onOrder = terminal.onOrder(row.item);
+        long deficit = row.amount - row.have - onOrder;
+        if (deficit <= 0L) {
+            return setState(row, "order");
+        }
+        long batch = row.batchUnits();
         if (batch > 0) deficit = ((deficit + batch - 1L) / batch) * batch;
         long target = Math.min(MAX_AMOUNT, row.have + deficit);
         if (target <= row.have) {
@@ -248,7 +302,7 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
             SccLog.caught("requester", "plan failed at " + worldPosition, exception);
             row.state = "jobfailed";
             row.lastFail = "exception";
-            backoff(row, now);
+            jobBackoff(row, now);
             return true;
         }
 
@@ -275,17 +329,17 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
             }
             case "job_no_recipes", "reserve_limit", "job_recipe_limit", "job_invalid" -> {
                 changed |= setState(row, "norecipe");
-                backoff(row, now);
+                planBackoff(row, now);
             }
             case "reserve_failed" -> {
                 changed |= setState(row, outcome.failed() > 0 ? "norecipe" : "jobfailed");
                 row.lastFail = status;
-                backoff(row, now);
+                if (outcome.failed() > 0) planBackoff(row, now); else jobBackoff(row, now);
             }
             default -> {
                 changed |= setState(row, "jobfailed");
                 row.lastFail = status;
-                backoff(row, now);
+                jobBackoff(row, now);
             }
         }
         return changed;
@@ -297,11 +351,18 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
         return true;
     }
 
-    private void backoff(Row row, long now) {
-        row.fails = Math.min(MAX_BACKOFF_POWER, row.fails + 1);
-        long seconds = Math.max(5L, row.intervalSeconds());
-        long ticks = Math.min(MAX_BACKOFF_TICKS, seconds * (1L << row.fails) * 20L);
-        schedule(row, now + ticks);
+    private void planBackoff(Row row, long now) {
+        row.fails = Math.min(MAX_PLAN_FAILS, row.fails + 1);
+        int shift = Math.max(0, Math.min(row.fails - 1, MAX_BACKOFF_POWER));
+        long seconds = Math.max(row.intervalSeconds(), Math.min(600, 15L << shift));
+        schedule(row, now + seconds * 20L);
+    }
+
+    private void jobBackoff(Row row, long now) {
+        row.jobFails = Math.min(MAX_JOB_FAILS, row.jobFails + 1);
+        int shift = Math.max(0, Math.min(row.jobFails - 1, 5));
+        long seconds = Math.max(row.intervalSeconds(), Math.min(600, 30L << shift));
+        schedule(row, now + seconds * 20L);
     }
 
     private void schedule(Row row, long nextAt) {
@@ -313,13 +374,33 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
         return level == null ? 0L : level.getGameTime();
     }
 
-    private long stockOf(StackKey key) {
-        if (level == null || key == null) return 0L;
+    private long stockOf(Row row) {
+        if (level == null || row.item == null) return 0L;
         try {
-            return SccNetworkCache.view(level, worldPosition).count(key);
+            return stockOf(SccNetworkCache.view(level, worldPosition), row);
         } catch (RuntimeException ignored) {
             return 0L;
         }
+    }
+
+    private static long stockOf(SccNetworkView view, Row row) {
+        if (row.item == null || view == null) return 0L;
+        return row.fluid ? bucketsInTanks(view, row) : SccNetwork.count(view, row.item);
+    }
+
+    private static long bucketsInTanks(SccNetworkView view, Row row) {
+        Fluid fluid = row.fluidOf();
+        return fluid == null ? 0L : view.fluidContents().getOrDefault(fluid, 0L) / FluidBuckets.BUCKET;
+    }
+
+    /** Original {@code gapClosed}: the missing ingredients arrived, plan again now. */
+    private static boolean gapClosed(SccNetworkView view, Row row) {
+        List<Row.Gap> gaps = row.gaps();
+        if (gaps.isEmpty()) return false;
+        for (Row.Gap gap : gaps) {
+            if (SccNetwork.count(view, gap.key()) < gap.base() + gap.missing()) return false;
+        }
+        return true;
     }
 
     @Nullable
@@ -401,10 +482,39 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
         public long nextAt;
         public int period;
         public int fails;
+        public int jobFails;
+        public String gap = "";
         public String lastFail = "";
 
         public int intervalSeconds() {
             return INTERVALS[Math.max(0, Math.min(INTERVALS.length - 1, interval))];
+        }
+
+        public boolean substance() {
+            return SubstanceItem.is(item);
+        }
+
+        public boolean liquid() {
+            return fluid || substance();
+        }
+
+        public long maxAmount() {
+            return substance() ? 999999999000L : MAX_AMOUNT;
+        }
+
+        public long batchUnits() {
+            return substance() ? batchSize() * 1000L : batchSize();
+        }
+
+        @Nullable
+        public Fluid fluidOf() {
+            if (item == null) return null;
+            Fluid substance = SubstanceItem.fluidOf(item);
+            return substance != null ? substance : FluidBuckets.fluidOf(item.display());
+        }
+
+        public boolean canBeFluid() {
+            return fluidOf() != null;
         }
 
         public int batchSize() {
@@ -426,7 +536,32 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
 
         void clearFailures() {
             fails = 0;
+            jobFails = 0;
+            gap = "";
             lastFail = "";
+        }
+
+        public record Gap(StackKey key, long missing, long base) { }
+
+        /** Original {@code Row.gaps}: parses "key=missing=base" lines of the gap field. */
+        public List<Gap> gaps() {
+            if (gap == null || gap.isEmpty()) return List.of();
+            List<Gap> result = new ArrayList<>(4);
+            for (String line : gap.split("\n")) {
+                int last = line.lastIndexOf('=');
+                if (last <= 0) continue;
+                int first = line.lastIndexOf('=', last - 1);
+                if (first <= 0) continue;
+                StackKey key = StackKey.decode(line.substring(0, first));
+                if (key == null) continue;
+                try {
+                    result.add(new Gap(key, Long.parseLong(line.substring(first + 1, last)),
+                            Long.parseLong(line.substring(last + 1))));
+                } catch (NumberFormatException ignored) {
+                    // Skip malformed lines like the original.
+                }
+            }
+            return result;
         }
 
         void resetSchedule() {
@@ -446,6 +581,8 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
             nextAt = 0L;
             period = 0;
             fails = 0;
+            jobFails = 0;
+            gap = "";
             lastFail = "";
         }
 
@@ -462,6 +599,8 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
             tag.putLong("next", nextAt);
             tag.putInt("period", period);
             tag.putInt("fails", fails);
+            tag.putInt("jobFails", jobFails);
+            tag.putString("gap", gap);
             tag.putString("lastFail", lastFail);
             return tag;
         }
@@ -469,7 +608,7 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
         void read(CompoundTag tag) {
             String encoded = tag.getString("item");
             item = encoded.isBlank() ? null : StackKey.decode(encoded);
-            amount = Math.max(1L, Math.min(MAX_AMOUNT, tag.contains("amount") ? tag.getLong("amount") : 64L));
+            amount = Math.max(1L, Math.min(maxAmount(), tag.contains("amount") ? tag.getLong("amount") : 64L));
             interval = Math.max(0, Math.min(INTERVALS.length - 1, tag.getInt("interval")));
             batch = Math.max(0, Math.min(MAX_BATCH, tag.getInt("batch")));
             enabled = !tag.contains("on") || tag.getBoolean("on");
@@ -479,7 +618,9 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
             have = Math.max(0L, tag.getLong("have"));
             nextAt = Math.max(0L, tag.getLong("next"));
             period = Math.max(0, tag.getInt("period"));
-            fails = Math.max(0, Math.min(MAX_BACKOFF_POWER, tag.getInt("fails")));
+            fails = Math.max(0, Math.min(MAX_PLAN_FAILS, tag.getInt("fails")));
+            jobFails = Math.max(0, Math.min(MAX_JOB_FAILS, tag.getInt("jobFails")));
+            gap = tag.getString("gap");
             lastFail = tag.getString("lastFail");
         }
     }

@@ -19,11 +19,11 @@ import org.jetbrains.annotations.Nullable;
 import team.reborn.energy.api.EnergyStorage;
 
 /**
- * Per-player restock pass of the wireless terminal, ported from SCC 1.6.5.
+ * Per-player restock pass of the wireless terminal, ported from SCC 1.7.1.
  *
  * <p>The original ran on NeoForge's {@code PlayerTickEvent.Post}; the Fabric port
  * is driven from {@code PlatformEvents} on {@code ServerTickEvents.END_SERVER_TICK}.
- * SccProfiler timings are dropped (the profiler is not part of this port), the
+ * SccProfiler marks are not reproduced here, the
  * Curios iteration uses the Accessories bridge, and the gear package's
  * per-item charge rate is replaced by the base rate.</p>
  */

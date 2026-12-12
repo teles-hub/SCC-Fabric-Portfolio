@@ -4,7 +4,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Button decoration shared by the SCC screens, ported from SCC 1.6.5
+ * Button decoration shared by the SCC screens, ported from SCC 1.7.1
  * {@code SccSettings}.
  *
  * <p>Every helper only mutates the given {@link SccButton}: icon, selection

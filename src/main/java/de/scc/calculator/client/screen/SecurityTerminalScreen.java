@@ -16,7 +16,7 @@ import net.minecraft.world.entity.player.Inventory;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the SCC 1.6.5 {@code SecurityScreen}.
+ * Fabric port of the SCC 1.7.1 {@code SecurityScreen}.
  *
  * <p>Layout, the six-row list, right boxes, team glyph, remove cross,
  * scrollbar, add field, buttons, tooltips and keyboard handling mirror the

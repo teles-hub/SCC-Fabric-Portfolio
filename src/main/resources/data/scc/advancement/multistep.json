@@ -1,0 +1,23 @@
+{
+  "parent": "scc:autocraft",
+  "display": {
+    "icon": {
+      "id": "scc:crafting_monitor"
+    },
+    "title": {
+      "translate": "advancement.scc.multistep.title"
+    },
+    "description": {
+      "translate": "advancement.scc.multistep.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "code": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

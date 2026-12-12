@@ -192,7 +192,7 @@ public final class StarQuarryMenu extends AbstractContainerMenu {
         if (buttonId == ACTION_REFILL) { quarry.toggleRefill(); return true; }
         if (buttonId == ACTION_REPLACE_FLUIDS) { quarry.toggleReplaceFluids(); return true; }
         if (buttonId == ACTION_SCAN) {
-            quarry.setStatus("estimate_" + quarry.estimate());
+            quarry.requestEstimate();
             return true;
         }
         if (buttonId >= ACTION_SET && buttonId < ACTION_SET + 60_000) {

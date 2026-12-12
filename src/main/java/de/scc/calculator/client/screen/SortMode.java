@@ -9,7 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Terminal sort orders, ported from SCC 1.6.5 {@code SortMode}.
+ * Terminal sort orders, ported from SCC 1.7.1 {@code SortMode}.
  *
  * <p>Fabric adaptation: the original compared {@code TerminalBlockEntity.Entry};
  * this port compares {@link TerminalSnapshotPayload.Entry}. Chemical rows use

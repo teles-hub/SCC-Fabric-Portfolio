@@ -14,7 +14,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
 /**
- * SCC 1.6.5 text wire format: a length-prefixed UTF-8 string, deflated above
+ * SCC 1.7.1 text wire format: a length-prefixed UTF-8 string, deflated above
  * 512 bytes, with a hard 16 MiB ceiling.
  *
  * <p>Ported unchanged from the original; the vanilla {@link VarInt} and

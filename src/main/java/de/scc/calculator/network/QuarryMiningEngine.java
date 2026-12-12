@@ -13,14 +13,18 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,6 +71,10 @@ public final class QuarryMiningEngine implements QuarryExecutionAccess.Engine {
 
         if (quarry.refillPit()) quarry.refillOne(level);
         QuarryArea area = quarry.area();
+        if (quarry.cursor() >= area.total() && quarry.hasSettle()) {
+            settle(level, pos, quarry, network, profile);
+            return;
+        }
         int budget = Math.max(1, profile.columns());
         int minedThisTick = 0;
         int scanned = 0;
@@ -80,6 +88,10 @@ public final class QuarryMiningEngine implements QuarryExecutionAccess.Engine {
         while (minedThisTick < budget && scanned < 512) {
             BlockPos target = area.at(quarry.cursor());
             if (target == null) {
+                if (quarry.hasSettle()) {
+                    quarry.await("settling");
+                    return;
+                }
                 if (quarry.refillPit() && !quarry.holes().isEmpty()) {
                     quarry.await("filling");
                     return;
@@ -100,7 +112,28 @@ public final class QuarryMiningEngine implements QuarryExecutionAccess.Engine {
                 scanned++;
                 continue;
             }
+            if (StarQuarryBlockEntity.isFluidTarget(state)) {
+                // Original liquid branch: replace-fluids seals a source, the
+                // FLUIDS card pumps it; without either the block is skipped.
+                int step = quarry.handleFluid(level, network, target, state);
+                if (step == StarQuarryBlockEntity.FLUID_WAIT) {
+                    return;
+                }
+                scanned++;
+                if (step == StarQuarryBlockEntity.FLUID_MINED) {
+                    minedThisTick++;
+                    worked = true;
+                } else {
+                    quarry.skip(target);
+                }
+                continue;
+            }
             if (!mineable(level, target, state, quarry)) {
+                quarry.skip(target);
+                scanned++;
+                continue;
+            }
+            if (!quarry.filterAccepts(state)) {
                 quarry.skip(target);
                 scanned++;
                 continue;
@@ -134,10 +167,68 @@ public final class QuarryMiningEngine implements QuarryExecutionAccess.Engine {
             quarry.routeDrops(drops, network);
             level.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
             quarry.recordMined(target, drops.size());
+            quarry.watchAbove(target);
+            if (quarry.hasCard(QuarryCardItem.Kind.FLUIDS) || quarry.replaceFluids()) {
+                quarry.seal(level, network, target);
+            }
+            if (quarry.hasCard(QuarryCardItem.Kind.FILL)) {
+                quarry.fill(level, network, target, state);
+            }
             minedThisTick++;
             worked = true;
         }
         if (worked) quarry.setStatus("mining");
+    }
+
+    /**
+     * Post-area cleanup of falling blocks that dropped in behind the cursor.
+     * Mirrors the original settle(): one column per pass, loaded chunks only,
+     * a 10-tick defer while a falling entity is still in the air and a 40-tick
+     * re-check when the column dropped something.
+     */
+    private static void settle(ServerLevel level, BlockPos pos, StarQuarryBlockEntity quarry,
+                               SccNetworkView network, QuarryTierProfile profile) {
+        if (level.getGameTime() < quarry.settleAt()) return;
+        Long packed = quarry.firstSettle();
+        if (packed == null) return;
+        int x = BlockPos.getX(packed);
+        int z = BlockPos.getZ(packed);
+        QuarryArea area = quarry.area();
+        if (!QuarryChunkAccess.mayProcess(level, pos, new BlockPos(x, area.minY(), z))) {
+            quarry.await("waiting_for_chunk");
+            return;
+        }
+        AABB bounds = new AABB(x, area.minY(), z, x + 1, area.maxY() + 3, z + 1);
+        if (!level.getEntitiesOfClass(FallingBlockEntity.class, bounds).isEmpty()) {
+            quarry.deferSettle(10L);
+            return;
+        }
+        ItemStack tool = tool(level, quarry, profile);
+        int dropped = 0;
+        for (int y = area.maxY(); y >= area.minY(); y--) {
+            BlockPos candidate = new BlockPos(x, y, z);
+            BlockState state = level.getBlockState(candidate);
+            if (state.isAir() || !(state.getBlock() instanceof FallingBlock)) continue;
+            if (!QuarryProtection.mayEdit(level, quarry.owner(), candidate)) {
+                quarry.await("protected");
+                return;
+            }
+            if (!quarry.consumeEnergy(network, quarry.energyCost())) {
+                quarry.await("no_energy");
+                return;
+            }
+            List<ItemStack> drops;
+            try {
+                drops = Block.getDrops(state, level, candidate, null, null, tool);
+            } catch (RuntimeException failure) {
+                LOGGER.warn("Star Quarry could not sample settle drops for {} at {}", state, candidate, failure);
+                continue;
+            }
+            quarry.routeDrops(drops, network);
+            level.setBlock(candidate, Blocks.AIR.defaultBlockState(), 3);
+            dropped++;
+        }
+        quarry.finishSettleColumn(packed, dropped, level.getGameTime());
     }
 
     /**

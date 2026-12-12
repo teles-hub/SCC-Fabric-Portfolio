@@ -5,6 +5,7 @@ import de.scc.calculator.platform.storage.SccItemStackHandler;
 import de.scc.calculator.platform.storage.SccTransactions;
 import de.scc.calculator.registry.SccBlockEntities;
 import de.scc.calculator.registry.SccNetworkBlocks;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.fabricmc.fabric.api.transfer.v1.item.InventoryStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
@@ -27,21 +28,32 @@ import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.material.FluidState;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -65,7 +77,17 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
      * discarded and that single block simply is not refilled later.
      */
     private static final int MAX_HOLES = 4_096;
+    /** Cap for the transient settle columns (falling blocks left above the pit). */
+    private static final int MAX_SETTLE = 4_096;
     private static final Logger LOGGER = LoggerFactory.getLogger("SCC-Quarry");
+
+    /** Sealing order used by replace-fluids, identical to the original SEAL_ORDER. */
+    private static final Item[] SEAL_ORDER = {Items.COBBLESTONE, Items.COBBLED_DEEPSLATE, Items.DIRT, Items.NETHERRACK};
+
+    /** Fluid work results mirroring the original mine() Step for liquid blocks. */
+    public static final int FLUID_SKIP = 0;
+    public static final int FLUID_MINED = 1;
+    public static final int FLUID_WAIT = 2;
 
     private final int[] fields = {8, 8, 8, 1, -3, 0};
     private final SccItemStackHandler cards = new SccItemStackHandler(CARD_SLOTS) {
@@ -87,6 +109,18 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
     };
     // Insertion-ordered so the cap below can discard the oldest hole.
     private final Set<Long> holes = new LinkedHashSet<>();
+    // Columns (packed x,0,z) where a removed block may have let a falling block
+    // drop in behind the cursor; transient like the original settle set.
+    private final Set<Long> settle = new LinkedHashSet<>();
+    // Original estimate scan: sampled ore counts per block id, unknown samples and step.
+    private final Map<String, Integer> estimateOres = new HashMap<>();
+    private long scanCursor = -1L;
+    private int estimateStep = 1;
+    private int unknownOres;
+    private boolean estimateDone;
+    @Nullable private Object filterSource;
+    @Nullable private ItemFilter filterCache;
+    private long settleAt;
     private static final Set<StarQuarryBlockEntity> ACTIVE = Collections.synchronizedSet(
             Collections.newSetFromMap(new java.util.WeakHashMap<>()));
 
@@ -101,6 +135,7 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
     private int energy;
     private int lastCost;
     private long filled;
+    private long sealed;
     private boolean refillPit;
     private boolean replaceFluids;
     private String fillItem = "minecraft:cobblestone";
@@ -149,6 +184,88 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
     }
 
     public long estimate() { return area().total(); }
+
+    public Map<String, Integer> estimateOres() { return estimateOres; }
+    public int unknownOres() { return unknownOres; }
+    public boolean estimateDone() { return estimateDone; }
+    public int estimateStep() { return estimateStep; }
+
+    /** Original requestEstimate(): clears the sampled map and restarts the scan. */
+    public void requestEstimate() {
+        estimateOres.clear();
+        unknownOres = 0;
+        estimateDone = false;
+        scanCursor = 0L;
+        setChanged();
+        pushEstimate();
+    }
+
+    /**
+     * Original tickEstimate(): samples the work area every {@code estimateStep}
+     * blocks, counting ore blocks. A sample whose chunk is not loaded is added
+     * to {@code unknown} instead of loading it. Bounded to 2048 samples a tick.
+     */
+    public void tickEstimate(ServerLevel serverLevel) {
+        if (scanCursor < 0L || estimateDone) return;
+        QuarryArea area = area();
+        if (scanCursor == 0L) {
+            double factor = area.volume() / 3_000_000.0;
+            estimateStep = factor <= 1.0 ? 1 : (int) Math.ceil(Math.sqrt(factor));
+        }
+        int step = Math.max(1, estimateStep);
+        int columnsX = (area.sizeX() + step - 1) / step;
+        int columnsZ = (area.sizeZ() + step - 1) / step;
+        long total = (long) columnsX * columnsZ * area.sizeY();
+        int sample = step * step;
+        int budget = 2048;
+        long chunkKey = Long.MIN_VALUE;
+        net.minecraft.world.level.chunk.LevelChunk chunk = null;
+        while (budget-- > 0 && scanCursor < total) {
+            long index = scanCursor++;
+            int columnX = (int) (index % columnsX);
+            int columnZ = (int) (index / columnsX % columnsZ);
+            int layer = (int) (index / ((long) columnsX * columnsZ));
+            int x = area.minX() + Math.min(area.sizeX() - 1, columnX * step + step / 2);
+            int z = area.minZ() + Math.min(area.sizeZ() - 1, columnZ * step + step / 2);
+            BlockPos samplePos = new BlockPos(x, area.maxY() - layer, z);
+            long key = net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4);
+            if (key != chunkKey) {
+                chunkKey = key;
+                chunk = serverLevel.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            }
+            if (chunk == null) {
+                unknownOres += sample;
+            } else {
+                BlockState sampled = chunk.getBlockState(samplePos);
+                if (!sampled.isAir() && QuarryOreTags.isOre(sampled)) {
+                    estimateOres.merge(BuiltInRegistries.BLOCK.getKey(sampled.getBlock()).toString(),
+                            sample, Integer::sum);
+                }
+            }
+        }
+        if (scanCursor >= total) {
+            estimateDone = true;
+            scanCursor = -1L;
+            setChanged();
+            pushEstimate();
+        } else if (serverLevel.getGameTime() % 40L == 0L) {
+            pushEstimate();
+        }
+    }
+
+    /** Sends the bounded estimate view to players tracking this quarry (original markClient/sync). */
+    private void pushEstimate() {
+        if (!(level instanceof ServerLevel serverLevel)) return;
+        List<String> ores = new ArrayList<>(estimateOres.size());
+        List<Integer> counts = new ArrayList<>(estimateOres.size());
+        estimateOres.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .limit(de.scc.calculator.network.payload.QuarryEstimatePayload.MAX_ORES)
+                .forEach(entry -> { ores.add(entry.getKey()); counts.add(entry.getValue()); });
+        de.scc.calculator.platform.PlatformNetwork.sendToPlayersTrackingBlock(serverLevel, worldPosition,
+                new de.scc.calculator.network.payload.QuarryEstimatePayload(worldPosition,
+                        estimateDone, estimateStep, unknownOres, ores, counts));
+    }
 
     /**
      * Re-applies the tier and world limits to one configured field. Persisted
@@ -281,6 +398,12 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
         System.arraycopy(selectedFields, 0, fields, 0, FIELDS);
         cursor = 0L;
         holes.clear();
+        settle.clear();
+        // Original areaChanged(): the ore estimate belongs to the old area.
+        estimateOres.clear();
+        unknownOres = 0;
+        estimateDone = false;
+        scanCursor = 0L;
         // Orbital mining never reads the area fields, so a survey must not stop it.
         if (!orbital()) {
             running = false;
@@ -311,6 +434,11 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
         }
         cursor = 0L;
         holes.clear();
+        settle.clear();
+        estimateOres.clear();
+        unknownOres = 0;
+        estimateDone = false;
+        scanCursor = 0L;
         setChanged();
     }
 
@@ -330,6 +458,7 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
         mined = skipped = voided = filled = 0L;
         orbitalKinds = 0;
         holes.clear();
+        settle.clear();
         operationTick = 0;
         running = false;
         status = "idle";
@@ -422,7 +551,7 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
      */
     public void routeDrops(List<ItemStack> drops, SccNetworkView network) {
         if (drops == null || drops.isEmpty()) return;
-        for (ItemStack drop : drops) {
+        for (ItemStack drop : smelted(drops)) {
             if (drop == null || drop.isEmpty()) continue;
             try {
                 ItemStack remainder = insertNetwork(network, drop.copy());
@@ -437,6 +566,34 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
             }
         }
         setChanged();
+    }
+
+    /**
+     * Smelting card: a drop with a smelting recipe leaves the quarry already
+     * processed (ore to ingot). Drops without a recipe pass through untouched,
+     * and the original stack is kept when the recipe yields nothing.
+     */
+    private List<ItemStack> smelted(List<ItemStack> drops) {
+        if (!hasCard(QuarryCardItem.Kind.SMELT) || !(level instanceof ServerLevel server)) return drops;
+        List<ItemStack> processed = new ArrayList<>(drops.size());
+        for (ItemStack drop : drops) {
+            if (drop == null || drop.isEmpty()) continue;
+            var recipe = server.getRecipeManager()
+                    .getRecipeFor(RecipeType.SMELTING, new SingleRecipeInput(drop), server);
+            if (recipe.isEmpty()) {
+                processed.add(drop);
+                continue;
+            }
+            ItemStack result = recipe.get().value().getResultItem(server.registryAccess());
+            if (result.isEmpty()) {
+                processed.add(drop);
+                continue;
+            }
+            ItemStack out = result.copy();
+            out.setCount(result.getCount() * drop.getCount());
+            processed.add(out);
+        }
+        return processed;
     }
 
     /** Drains the machine buffer into the network and adjacent chests when possible. */
@@ -470,6 +627,234 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
             LOGGER.warn("Star Quarry could not insert into the network: {}", failure.toString());
         }
         return stack;
+    }
+
+    public long sealed() { return sealed; }
+
+    /** Slot of the active FILTER card, or -1. */
+    public int filterCardSlot() {
+        int unlocked = Math.min(unlockedCards(), cards.getSlots());
+        for (int slot = 0; slot < unlocked; slot++) {
+            if (cards.getStackInSlot(slot).getItem() instanceof QuarryCardItem card
+                    && card.kind() == QuarryCardItem.Kind.FILTER) return slot;
+        }
+        return -1;
+    }
+
+    @Nullable
+    private ItemFilter activeFilter() {
+        int slot = filterCardSlot();
+        if (slot < 0) return null;
+        ItemStack stack = cards.getStackInSlot(slot);
+        Object source = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        if (filterCache == null || source != filterSource) {
+            filterCache = QuarryCardItem.filterOf(stack);
+            filterSource = source;
+        }
+        return filterCache.isEmpty() ? null : filterCache;
+    }
+
+    /** FILTER card: true when the quarry may mine this block. */
+    public boolean filterAccepts(BlockState state) {
+        ItemFilter filter = activeFilter();
+        if (filter == null || state == null) return true;
+        Item item = state.getBlock().asItem();
+        // Blocks without an item (e.g. fire) follow the blacklist flag, like the original.
+        return item == Items.AIR ? filter.blacklist() : filter.accepts(new ItemStack(item));
+    }
+
+    /** Updates one filter slot (-1 = blacklist) on the installed FILTER card. */
+    public void editFilter(int slot, @Nullable String entry) {
+        int cardSlot = filterCardSlot();
+        if (cardSlot < 0) return;
+        ItemStack stack = cards.getStackInSlot(cardSlot).copy();
+        ItemFilter filter = QuarryCardItem.filterOf(stack);
+        if (slot < 0) {
+            filter.setBlacklist("1".equals(entry));
+        } else {
+            filter.set(slot, entry);
+        }
+        QuarryCardItem.writeFilter(stack, filter);
+        cards.setStackInSlot(cardSlot, stack);
+        setChanged();
+    }
+
+    /** Remembers a column when a removed block may unblock a falling block above. */
+    public void watchAbove(BlockPos pos) {
+        if (level == null || settle.size() >= MAX_SETTLE) return;
+        BlockState above = level.getBlockState(pos.above());
+        if (above.getBlock() instanceof FallingBlock) {
+            settle.add(BlockPos.asLong(pos.getX(), 0, pos.getZ()));
+        }
+    }
+
+    public boolean hasSettle() { return !settle.isEmpty(); }
+
+    @Nullable
+    public Long firstSettle() { return settle.isEmpty() ? null : settle.iterator().next(); }
+
+    public long settleAt() { return settleAt; }
+
+    public void deferSettle(long ticks) {
+        settleAt = (level == null ? 0L : level.getGameTime()) + Math.max(0L, ticks);
+    }
+
+    /** Re-queues a column that still dropped blocks, exactly like the original. */
+    public void finishSettleColumn(long column, int dropped, long now) {
+        settle.remove(column);
+        if (dropped > 0) {
+            settle.add(column);
+            settleAt = now + 40L;
+        }
+    }
+
+    /** True for the blocks the original mine() handles through its liquid branch. */
+    public static boolean isFluidTarget(BlockState state) {
+        return state != null && (state.getBlock() instanceof LiquidBlock || state.is(Blocks.BUBBLE_COLUMN));
+    }
+
+    /**
+     * Original mine() liquid branch: replace-fluids seals a source with filler,
+     * otherwise the FLUIDS card pumps it into the network. Returns the
+     * {@code FLUID_*} step the engine must apply to the area cursor.
+     */
+    public int handleFluid(ServerLevel serverLevel, SccNetworkView network, BlockPos pos, BlockState state) {
+        FluidState fluid = state.getFluidState();
+        if (replaceFluids && fluid.isSource()) return replaceFluid(serverLevel, network, pos, state);
+        if (hasCard(QuarryCardItem.Kind.FLUIDS)) return removeFluid(serverLevel, network, pos, state);
+        return FLUID_SKIP;
+    }
+
+    private int replaceFluid(ServerLevel serverLevel, SccNetworkView network, BlockPos pos, BlockState state) {
+        long cost = fillCost();
+        if (QuarryPowerAccess.draw(network, cost, true) < cost) {
+            setStatus("no_energy");
+            return FLUID_WAIT;
+        }
+        if (!QuarryProtection.mayEdit(serverLevel, owner, pos)) return FLUID_SKIP;
+        ItemStack filler = takeFiller(network, sealOrder());
+        if (filler.isEmpty() || !(filler.getItem() instanceof BlockItem blockItem)) {
+            setStatus("nofill");
+            return FLUID_WAIT;
+        }
+        FluidState fluid = state.getFluidState();
+        if (hasCard(QuarryCardItem.Kind.FLUIDS) && fluid.isSource()) insertFluid(network, fluid);
+        consumeEnergy(network, cost);
+        serverLevel.setBlock(pos, blockItem.getBlock().defaultBlockState(), 3);
+        filled++;
+        advanceCursor();
+        setStatus("mining");
+        return FLUID_MINED;
+    }
+
+    private int removeFluid(ServerLevel serverLevel, SccNetworkView network, BlockPos pos, BlockState state) {
+        long cost = Math.max(1L, profile().energyPerBlock() / 2);
+        if (QuarryPowerAccess.draw(network, cost, true) < cost) {
+            setStatus("no_energy");
+            return FLUID_WAIT;
+        }
+        if (!QuarryProtection.mayEdit(serverLevel, owner, pos)) return FLUID_SKIP;
+        FluidState fluid = state.getFluidState();
+        if (fluid.isSource()) insertFluid(network, fluid);
+        consumeEnergy(network, cost);
+        serverLevel.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+        advanceCursor();
+        seal(serverLevel, network, pos);
+        if (hasCard(QuarryCardItem.Kind.FILL) && fluid.isSource()) fill(serverLevel, network, pos, state);
+        setStatus("mining");
+        return FLUID_MINED;
+    }
+
+    /**
+     * Seals source liquids that touch the work-area border so the pit does not
+     * flood, taking filler from the buffer first and then from the network.
+     */
+    public void seal(ServerLevel serverLevel, SccNetworkView network, BlockPos pos) {
+        if (serverLevel == null) return;
+        QuarryArea area = area();
+        boolean border = pos.getX() == area.minX() || pos.getX() == area.maxX()
+                || pos.getZ() == area.minZ() || pos.getZ() == area.maxZ()
+                || pos.getY() == area.maxY();
+        if (!border) return;
+        for (Direction direction : new Direction[]{Direction.UP, Direction.NORTH, Direction.SOUTH,
+                Direction.WEST, Direction.EAST}) {
+            BlockPos neighbour = pos.relative(direction);
+            if (area.contains(neighbour) || neighbour.equals(worldPosition) || !serverLevel.isLoaded(neighbour)) continue;
+            if (!(serverLevel.getBlockState(neighbour).getBlock() instanceof LiquidBlock)) continue;
+            if (!QuarryProtection.mayEdit(serverLevel, owner, neighbour)) continue;
+            ItemStack filler = takeFiller(network, replaceFluids ? sealOrder() : SEAL_ORDER);
+            if (filler.isEmpty() || !(filler.getItem() instanceof BlockItem blockItem)) return;
+            serverLevel.setBlock(neighbour, blockItem.getBlock().defaultBlockState(), 3);
+            sealed++;
+        }
+    }
+
+    private Item[] sealOrder() {
+        Item[] order = new Item[SEAL_ORDER.length + 1];
+        order[0] = fillBlock().asItem();
+        System.arraycopy(SEAL_ORDER, 0, order, 1, SEAL_ORDER.length);
+        return order;
+    }
+
+    private long fillCost() {
+        return Math.max(1L, profile().energyPerBlock() * QuarryCardItem.Kind.FILL.surcharge / 100);
+    }
+
+    /**
+     * Original FILL card: the just-mined position is refilled with a block from
+     * the buffer or the network, chosen by the kind of block that was mined.
+     */
+    public void fill(ServerLevel serverLevel, SccNetworkView network, BlockPos pos, BlockState state) {
+        if (serverLevel == null || state == null) return;
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        Item[] order = path.contains("deepslate")
+                ? new Item[]{Items.COBBLED_DEEPSLATE, Items.COBBLESTONE, Items.DIRT, Items.NETHERRACK}
+                : path.contains("nether")
+                    ? new Item[]{Items.NETHERRACK, Items.COBBLESTONE, Items.DIRT}
+                    : new Item[]{Items.COBBLESTONE, Items.COBBLED_DEEPSLATE, Items.DIRT, Items.NETHERRACK};
+        ItemStack filler = takeFiller(network, order);
+        if (filler.isEmpty() || !(filler.getItem() instanceof BlockItem blockItem)) return;
+        consumeEnergy(network, fillCost());
+        serverLevel.setBlock(pos, blockItem.getBlock().defaultBlockState(), 3);
+        filled++;
+    }
+
+    private ItemStack takeFiller(SccNetworkView network, Item[] order) {
+        Storage<ItemVariant> storage = network == null ? null : network.itemTransferStorage();
+        for (Item item : order) {
+            if (!(item instanceof BlockItem)) continue;
+            for (int slot = 0; slot < buffer.getSlots(); slot++) {
+                ItemStack stack = buffer.getStackInSlot(slot);
+                if (stack.isEmpty() || !stack.is(item)) continue;
+                stack.shrink(1);
+                if (stack.isEmpty()) buffer.setStackInSlot(slot, ItemStack.EMPTY);
+                setChanged();
+                return new ItemStack(item);
+            }
+            if (storage == null) continue;
+            try (Transaction transaction = SccTransactions.open()) {
+                long moved = storage.extract(ItemVariant.of(item), 1, transaction);
+                if (moved > 0L) {
+                    transaction.commit();
+                    return new ItemStack(item);
+                }
+            } catch (RuntimeException failure) {
+                LOGGER.warn("Star Quarry could not take filler from the network: {}", failure.toString());
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private void insertFluid(SccNetworkView network, FluidState fluid) {
+        if (network == null || fluid == null || fluid.isEmpty()) return;
+        Storage<FluidVariant> storage = network.fluidTransferStorage();
+        if (storage == null) return;
+        try (Transaction transaction = SccTransactions.open()) {
+            long moved = storage.insert(FluidVariant.of(fluid.getType()), 1000L, transaction);
+            if (moved > 0L) transaction.commit();
+        } catch (RuntimeException failure) {
+            LOGGER.warn("Star Quarry could not pump fluid into the network: {}", failure.toString());
+        }
     }
 
     private ItemStack insertNeighbours(ItemStack stack) {
@@ -614,6 +999,7 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, StarQuarryBlockEntity quarry) {
         if (!(level instanceof ServerLevel serverLevel)) return;
+        quarry.tickEstimate(serverLevel);
         if (!quarry.running) {
             ACTIVE.remove(quarry);
             if (state.hasProperty(StarQuarryBlock.ACTIVE) && state.getValue(StarQuarryBlock.ACTIVE)) {
@@ -699,6 +1085,12 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
         tag.putInt("OperationTick", operationTick);
         tag.putInt("OrbKinds", orbitalKinds);
         tag.putLongArray("Holes", holes.stream().mapToLong(Long::longValue).toArray());
+        tag.putInt("estStep", estimateStep);
+        tag.putBoolean("estDone", estimateDone);
+        tag.putInt("unknown", unknownOres);
+        CompoundTag storedEstimate = new CompoundTag();
+        estimateOres.forEach(storedEstimate::putInt);
+        tag.put("est", storedEstimate);
         tag.putIntArray("Fields", fields);
         tag.put("Cards", cards.serializeNBT(registries));
         tag.put("Buffer", buffer.serializeNBT(registries));
@@ -726,6 +1118,17 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
         tier = savedTier == null ? tierFromBlock() : savedTier;
         operationTick = Math.max(0, tag.getInt("OperationTick"));
         orbitalKinds = tag.contains("OrbKinds") ? Math.max(0, tag.getInt("OrbKinds")) : 0;
+        estimateStep = Math.max(1, tag.getInt("estStep"));
+        estimateDone = tag.getBoolean("estDone");
+        unknownOres = Math.max(0, tag.getInt("unknown"));
+        estimateOres.clear();
+        CompoundTag storedEstimate = tag.getCompound("est");
+        for (String key : storedEstimate.getAllKeys()) {
+            estimateOres.put(key, Math.max(0, storedEstimate.getInt(key)));
+        }
+        // The scan cursor is not persisted: an unfinished scan restarts on demand,
+        // exactly like the original loadAdditional + requestEstimate path.
+        scanCursor = -1L;
         holes.clear();
         long[] savedHoles = tag.getLongArray("Holes");
         // Old saves may predate the cap: keep the newest positions.

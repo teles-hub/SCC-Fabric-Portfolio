@@ -332,7 +332,7 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
     }
 
     public void setOrderTimeout(int value) {
-        orderTimeout = Math.max(0, Math.min(7200, value));
+        orderTimeout = OrderTimeouts.clamp(value);
         sync();
     }
 
@@ -407,8 +407,9 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
 
     public int lockTimeout() {
         int base = Math.min(LOCK_TIMEOUT_MAX, LOCK_TIMEOUT * Math.max(1, batchMultiplier()));
-        if (orderTimeout <= 0) return base;
-        return Math.max(base, Math.min(LOCK_TIMEOUT_MAX, orderTimeout * 20));
+        if (orderTimeout == 0) return base;
+        int chosen = OrderTimeouts.ticks(orderTimeout, 0);
+        return chosen <= 0 ? base : Math.max(base, chosen);
     }
 
     public int redstonePower() {
@@ -546,6 +547,8 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
         tag.putBoolean("lock", lockUntilResult);
         if (lockMode != LockMode.OFF) tag.putString("lockmode", lockMode.id());
         tag.putBoolean("await", awaitingResult);
+        tag.putLong("awaitWant", expectedUnits);
+        tag.putLong("awaitGot", gotUnits);
         if (!expectedOutput.isEmpty()) tag.putString("jobout", expectedOutput);
         tag.putString("jobin", jobInputs);
         tag.putString("jobuse", jobConsumed);
@@ -570,13 +573,15 @@ public abstract class ProcessingCalculatorBlockEntity extends SccNetworkBlockEnt
         batchMultiplier = Math.max(1, Math.min(MAX_BATCH, tag.contains("batch") ? tag.getInt("batch") : 1));
         modules = tag.getInt("modules") & MODULE_ALL;
         pendingModules = tag.getInt("modPending") & MODULE_ALL & ~modules;
-        orderTimeout = Math.max(0, Math.min(7200, tag.getInt("orderTimeout")));
+        orderTimeout = OrderTimeouts.clamp(tag.getInt("orderTimeout"));
         lockUntilResult = tag.getBoolean("lock");
         lockMode = tag.contains("lockmode") ? LockMode.of(tag.getString("lockmode"))
                 : (lockUntilResult ? LockMode.RESULT : LockMode.OFF);
         lockUntilResult = lockMode == LockMode.RESULT || lockMode == LockMode.EMPTY;
         awaitingResult = tag.getBoolean("await");
         awaitTicks = 0;
+        expectedUnits = Math.max(0L, tag.getLong("awaitWant"));
+        gotUnits = Math.max(0L, tag.getLong("awaitGot"));
         expectedOutput = tag.getString("jobout");
         jobInputs = tag.getString("jobin");
         jobConsumed = tag.getString("jobuse");

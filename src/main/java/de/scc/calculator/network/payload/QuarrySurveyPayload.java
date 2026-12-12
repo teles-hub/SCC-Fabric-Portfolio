@@ -10,7 +10,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Survey-tool field save, ported from SCC 1.6.5 {@code QuarrySurveyPayload}.
+ * Survey-tool field save, ported from SCC 1.7.1 {@code QuarrySurveyPayload}.
  *
  * <p>The client sends the six edited offset/size fields and the hand that holds
  * the tool. The server only writes them into the sending player's held

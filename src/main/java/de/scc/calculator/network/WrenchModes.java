@@ -27,7 +27,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Wrench-mode bookkeeping, ported from SCC 1.6.5.
+ * Wrench-mode bookkeeping, ported from SCC 1.7.1.
  *
  * <p>The wrench stores the chosen item id in the {@code wrench_mode} data
  * component and lends its click to that item. The ring lists every item on an

@@ -1,13 +1,17 @@
 package de.scc.calculator.network;
 
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.saveddata.SavedData;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -17,10 +21,11 @@ import java.util.UUID;
  * Per-player terminal geometry, mirroring the original {@code TerminalMenu}
  * rows/cols player data.
  *
- * <p>SCC 1.6.5 stored {@code scc_terminal_rows} and {@code scc_terminal_cols}
- * in the player's persistent NBT. Fabric has no portable persistent player tag,
- * so the same values live in a global {@link SavedData} index keyed by UUID.
- * Defaults and clamps are identical to the original menu.</p>
+ * <p>SCC 1.7.1 stored {@code scc_terminal_rows} and {@code scc_terminal_cols}
+ * in the player's persistent NBT. The port stores the same values in a
+ * persistent Fabric data attachment on the player (so they follow the player
+ * between worlds); the old world-scoped {@link SavedData} is read once for
+ * migration. Defaults and clamps are identical to the original menu.</p>
  */
 public final class SccTerminalLayouts extends SavedData {
     public static final String DATA_ID = "scc_terminal_layouts";
@@ -39,10 +44,17 @@ public final class SccTerminalLayouts extends SavedData {
     private static final Factory<SccTerminalLayouts> FACTORY = new Factory<>(
             SccTerminalLayouts::new, SccTerminalLayouts::load, DataFixTypes.LEVEL);
 
+    /** Fabric replacement for the original's player persistent data. */
+    private static final AttachmentType<CompoundTag> PLAYER_LAYOUT = AttachmentRegistry.createPersistent(
+            ResourceLocation.fromNamespaceAndPath("scc", "terminal_layout"), CompoundTag.CODEC);
+
     private final Map<UUID, Layout> layouts = new HashMap<>();
     private final Map<UUID, Layout> craftingLayouts = new HashMap<>();
 
     private SccTerminalLayouts() { }
+
+    /** Forces the player attachment type to register during common init. */
+    public static void init() { }
 
     public static SccTerminalLayouts get(MinecraftServer server) {
         if (server == null) throw new IllegalArgumentException("server cannot be null");
@@ -64,30 +76,76 @@ public final class SccTerminalLayouts extends SavedData {
     /** Client-safe lookup: clients keep their own defaults until the menu data slot syncs. */
     public static int rowsOf(Player player) {
         if (player instanceof ServerPlayer serverPlayer) {
-            return get(serverPlayer.server).rowsOf(serverPlayer.getUUID());
+            Layout layout = playerLayout(serverPlayer, false);
+            return layout == null ? DEFAULT_ROWS : layout.rows();
         }
         return DEFAULT_ROWS;
     }
 
     public static int colsOf(Player player) {
         if (player instanceof ServerPlayer serverPlayer) {
-            return get(serverPlayer.server).colsOf(serverPlayer.getUUID());
+            Layout layout = playerLayout(serverPlayer, false);
+            return layout == null ? DEFAULT_COLS : layout.cols();
         }
         return DEFAULT_COLS;
     }
 
     public static int craftingRowsOf(Player player) {
         if (player instanceof ServerPlayer serverPlayer) {
-            return get(serverPlayer.server).craftingRowsOf(serverPlayer.getUUID());
+            Layout layout = playerLayout(serverPlayer, true);
+            return layout == null ? CRAFTING_DEFAULT_ROWS : layout.rows();
         }
         return CRAFTING_DEFAULT_ROWS;
     }
 
     public static int craftingColsOf(Player player) {
         if (player instanceof ServerPlayer serverPlayer) {
-            return get(serverPlayer.server).craftingColsOf(serverPlayer.getUUID());
+            Layout layout = playerLayout(serverPlayer, true);
+            return layout == null ? DEFAULT_COLS : layout.cols();
         }
         return DEFAULT_COLS;
+    }
+
+    /** Player-scoped write, replacing the original's persistent player tag. */
+    public static void set(ServerPlayer player, int rows, int cols) {
+        if (player != null) setPlayerLayout(player, false, new Layout(clampRows(rows), clampCols(cols)));
+    }
+
+    public static void setCrafting(ServerPlayer player, int rows, int cols) {
+        if (player != null) setPlayerLayout(player, true,
+                new Layout(clampCraftingRows(rows), clampCols(cols)));
+    }
+
+    @Nullable
+    private static Layout playerLayout(ServerPlayer player, boolean crafting) {
+        CompoundTag tag = player.getAttached(PLAYER_LAYOUT);
+        String rowKey = crafting ? "craftingRows" : "rows";
+        String colKey = crafting ? "craftingCols" : "cols";
+        if (tag != null && tag.contains(rowKey) && tag.contains(colKey)) {
+            return crafting
+                    ? new Layout(clampCraftingRows(tag.getInt(rowKey)), clampCols(tag.getInt(colKey)))
+                    : new Layout(clampRows(tag.getInt(rowKey)), clampCols(tag.getInt(colKey)));
+        }
+        // One-time migration from the old world-scoped SavedData.
+        SccTerminalLayouts data = get(player.server);
+        Layout legacy = crafting
+                ? new Layout(data.craftingRowsOf(player.getUUID()), data.craftingColsOf(player.getUUID()))
+                : new Layout(data.rowsOf(player.getUUID()), data.colsOf(player.getUUID()));
+        setPlayerLayout(player, crafting, legacy);
+        return legacy;
+    }
+
+    private static void setPlayerLayout(ServerPlayer player, boolean crafting, Layout layout) {
+        CompoundTag current = player.getAttached(PLAYER_LAYOUT);
+        CompoundTag tag = current == null ? new CompoundTag() : current.copy();
+        if (crafting) {
+            tag.putInt("craftingRows", clampCraftingRows(layout.rows()));
+            tag.putInt("craftingCols", clampCols(layout.cols()));
+        } else {
+            tag.putInt("rows", clampRows(layout.rows()));
+            tag.putInt("cols", clampCols(layout.cols()));
+        }
+        player.setAttached(PLAYER_LAYOUT, tag);
     }
 
     public synchronized int rowsOf(UUID player) {

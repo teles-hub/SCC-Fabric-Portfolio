@@ -15,7 +15,7 @@ import java.util.Map;
 /**
  * Client-side planning context for requester and module-slot orders.
  *
- * <p>The original SCC 1.6.5 {@code RequesterPlanner} was a sliced, event-driven
+ * <p>The original SCC 1.7.1 {@code RequesterPlanner} was a sliced, event-driven
  * queue on top of {@code CraftSim}/{@code SimTask}, with AE2 and villager-trade
  * fallbacks and its own request/answer payloads. Those classes and payloads are
  * not part of this port slice - the Fabric port plans on the server in

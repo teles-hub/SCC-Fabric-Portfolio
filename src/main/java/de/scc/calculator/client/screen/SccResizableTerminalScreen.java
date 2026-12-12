@@ -12,7 +12,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 /**
  * Shared resizable shell for the storage and crafting terminals.
  *
- * <p>The original 1.6.5 screens both derived from {@code NetworkTerminalScreen}
+ * <p>The original 1.7.1 screens both derived from {@code NetworkTerminalScreen}
  * and shared the bottom-right grip, the row/column preview and the
  * {@code TerminalLayoutPayload} round-trip. This base keeps that behavior for
  * the Fabric port while each screen supplies its own grid geometry and

@@ -80,7 +80,7 @@ import org.jetbrains.annotations.Nullable;
  * crafted from the current network, simulates a plan step by step, and runs
  * background/deep checks for the terminal list.
  *
- * <p>Ported from SCC 1.6.5 {@code client.screen.CraftSim}. The only platform
+ * <p>Ported from SCC 1.7.1 {@code client.screen.CraftSim}. The only platform
  * adaptation is the terminal source: the original read stock, reservations,
  * compression pairs and tool uses from {@code TerminalBlockEntity}; the Fabric
  * port has the bounded {@code TerminalSnapshotPayload} client model instead, so

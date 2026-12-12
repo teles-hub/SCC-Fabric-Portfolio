@@ -26,7 +26,7 @@ import org.jetbrains.annotations.Nullable;
  * Binds a Stellar Distributor (or a Processing Calculator port) to an item and
  * applies that link to blocks in the world.
  *
- * <p>Fabric port of SCC 1.6.5 {@code DistributorLinks}. The original was only
+ * <p>Fabric port of SCC 1.7.1 {@code DistributorLinks}. The original was only
  * reached through the Network Tool item; the port keeps accepting any item
  * carrying the link data, and {@code SccParts} is replaced by direct host-part
  * resolution.</p>

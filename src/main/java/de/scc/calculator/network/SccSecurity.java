@@ -2,6 +2,7 @@ package de.scc.calculator.network;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -14,7 +15,7 @@ import java.util.UUID;
 /**
  * Network rights facade over the ported {@link SecurityTerminalAcl}.
  *
- * <p>Reconstructs SCC 1.6.5 {@code SccSecurity} on top of the ACL that already
+ * <p>Reconstructs SCC 1.7.1 {@code SccSecurity} on top of the ACL that already
  * lives on the Security Terminal: {@code may/mayId/mayManage/check/checkBreak/
  * mayJoin}, the reach check, and the parse/show helpers. FTB team lookups stay
  * with the ACL's scoreboard-team path.</p>
@@ -75,9 +76,14 @@ public final class SccSecurity {
         CalculatorControllerBlockEntity controller = controllerOf(view);
         if (controller == null) return true;
         if (player == null) return false;
-        // Team rights need a player name; the original resolved them from its
-        // own team map. Callers with a name should use the ACL directly.
-        return controller.may(player, null, right.acl());
+        // The ACL resolves team rights by player name; an online player's name
+        // comes from the server list. Offline callers still get trusted-by-UUID rights.
+        String name = null;
+        if (controller.getLevel() instanceof ServerLevel server) {
+            ServerPlayer online = server.getServer().getPlayerList().getPlayer(player);
+            if (online != null) name = online.getGameProfile().getName();
+        }
+        return controller.may(player, name, right.acl());
     }
 
     public static boolean mayManage(@Nullable Player player, @Nullable CalculatorControllerBlockEntity controller) {

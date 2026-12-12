@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -14,11 +15,16 @@ import net.minecraft.world.level.block.state.BlockState;
  * dimension's {@link SccCalculationCrafterLedger}; this block entity only
  * exposes the tier capabilities and drives the decorative active model.</p>
  */
-public final class SccCalculationCrafterBlockEntity extends BlockEntity {
+public class SccCalculationCrafterBlockEntity extends BlockEntity {
     private static final int ACTIVE_REFRESH_TICKS = 10;
 
     public SccCalculationCrafterBlockEntity(BlockPos pos, BlockState state) {
-        super(SccBlockEntities.SCC_CALCULATION_CRAFTER.get(), pos, state);
+        this(SccBlockEntities.SCC_CALCULATION_CRAFTER.get(), pos, state);
+    }
+
+    /** Shared constructor for the multiblock Great Crafter block entity. */
+    protected SccCalculationCrafterBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
+        super(type, pos, state);
     }
 
     public SccTier tier() {
@@ -46,6 +52,13 @@ public final class SccCalculationCrafterBlockEntity extends BlockEntity {
         if (level == null) return 0L;
         SccCalculationCrafterLedger ledger = SccCalculationCrafterLedger.peek(level);
         return ledger == null ? 0L : ledger.completed(machineKey(worldPosition));
+    }
+
+    public int busySlots() {
+        Level level = getLevel();
+        if (level == null) return 0;
+        SccCalculationCrafterLedger ledger = SccCalculationCrafterLedger.peek(level);
+        return ledger == null ? 0 : ledger.busyCount(machineKey(worldPosition));
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state,

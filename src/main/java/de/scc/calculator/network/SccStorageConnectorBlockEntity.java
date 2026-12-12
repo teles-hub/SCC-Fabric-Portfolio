@@ -82,6 +82,8 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
     private final Storage<ItemVariant> itemStorage = new ConnectorItemStorage();
     private final Storage<FluidVariant> fluidStorage = new ConnectorFluidStorage();
     private final EnergyStorage energyStorage = new ConnectorEnergyStorage();
+    @Nullable private SubnetPort.Items subnetItems;
+    @Nullable private SubnetPort.Fluids subnetFluids;
 
     protected SccStorageConnectorBlockEntity(net.minecraft.world.level.block.entity.BlockEntityType<?> type,
                                                BlockPos pos, BlockState state) {
@@ -152,6 +154,12 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
     @Nullable protected Storage<ItemVariant> externalItems() {
         if (!isExternalConnector() || level == null || !level.hasChunkAt(storagePos())) return null;
         Direction side = facing().getOpposite();
+        // A facing Interface bridges its subnet; the wrapper is cached per Interface.
+        if (!level.isClientSide && !isRemoved()
+                && level.getBlockEntity(storagePos()) instanceof InterfaceBlockEntity iface) {
+            if (subnetItems == null || subnetItems.iface != iface) subnetItems = new SubnetPort.Items(this, iface);
+            return subnetItems.getSlots() > 0 ? subnetItems : null;
+        }
         Storage<ItemVariant> sided = ItemStorage.SIDED.find(level, storagePos(), side);
         if (sided != null) return sided;
         // Vanilla chests and simple mod inventories implement Container; expose them
@@ -164,6 +172,12 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
 
     @Nullable protected Storage<FluidVariant> externalFluids() {
         if (!isExternalConnector() || level == null || !level.hasChunkAt(storagePos())) return null;
+        // A facing Interface bridges its subnet; the wrapper is cached per Interface.
+        if (!level.isClientSide && !isRemoved()
+                && level.getBlockEntity(storagePos()) instanceof InterfaceBlockEntity iface) {
+            if (subnetFluids == null || subnetFluids.iface != iface) subnetFluids = new SubnetPort.Fluids(this, iface);
+            return subnetFluids.getTanks() > 0 ? subnetFluids : null;
+        }
         return FluidStorage.SIDED.find(level, storagePos(), facing().getOpposite());
     }
 

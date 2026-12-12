@@ -45,7 +45,9 @@ public final class SccNetworkCache {
         SccNetworkView cached = peek(level, pos);
         if (cached != null) return cached;
         misses++;
+        long profile = de.scc.calculator.SccProfiler.begin();
         SccNetworkView scanned = SccNetworkScanner.scan(level, pos);
+        de.scc.calculator.SccProfiler.end("* network scan", profile);
         Map<BlockPos, Entry> byOrigin = CACHE.computeIfAbsent(level, ignored -> new HashMap<>());
         purge(level, byOrigin);
         Entry entry = new Entry(level.getGameTime(), scanned);

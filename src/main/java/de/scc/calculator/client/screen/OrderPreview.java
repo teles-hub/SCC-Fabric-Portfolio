@@ -31,7 +31,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Cost/machine/time preview of an order plan.
  *
- * <p>Ported from SCC 1.6.5 {@code client.screen.OrderPreview}. The only Fabric
+ * <p>Ported from SCC 1.7.1 {@code client.screen.OrderPreview}. The only Fabric
  * adaptation is the network scan: {@code NetworkView}/{@code NetworkScanner}
  * become {@link SccNetworkView}/{@link SccNetworkScanner},
  * {@code NetworkBlockEntity} becomes {@link SccNetworkBlockEntity}, the

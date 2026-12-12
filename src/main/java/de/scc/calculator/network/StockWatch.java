@@ -22,7 +22,7 @@ import java.util.UUID;
 
 /**
  * Watched item stacks with fine/coarse history and low-stock or stall alarms,
- * ported from SCC 1.6.5 {@code StockWatch}.
+ * ported from SCC 1.7.1 {@code StockWatch}.
  *
  * <p>{@code NetworkView.snapshot(gameTime).contents()} is replaced by
  * {@link SccNetworkView#itemContents()}; every limit, sample window and NBT

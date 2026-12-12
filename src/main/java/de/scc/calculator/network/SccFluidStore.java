@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.function.LongSupplier;
 
 /**
- * Multi-tank fluid store reconstructed from SCC 1.6.5 bytecode.
+ * Multi-tank fluid store reconstructed from SCC 1.7.1 bytecode.
  *
  * <p>The public API remains in mB to preserve SCC's machine logic. Fabric's
  * Transfer API adapter converts to droplets at the boundary (81 droplets/mB).

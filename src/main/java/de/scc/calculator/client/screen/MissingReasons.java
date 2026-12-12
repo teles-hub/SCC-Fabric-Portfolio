@@ -21,7 +21,7 @@ import org.jetbrains.annotations.Nullable;
  * Explains why an item cannot be crafted: walks the recipe graph and reports the
  * first blocking reason (missing machine, raw resource, loop, ...).
  *
- * <p>Ported from SCC 1.6.5 {@code client.screen.MissingReasons}. The only
+ * <p>Ported from SCC 1.7.1 {@code client.screen.MissingReasons}. The only
  * adaptation is the {@code AnalysisManager} import, which lives in
  * {@code de.scc.calculator.client} in the Fabric port.</p>
  */

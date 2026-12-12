@@ -413,9 +413,13 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         BlockEntity entity = level.getBlockEntity(pos);
         // Match SccCableBlock: directional endpoints decide their own ports.
         if (entity instanceof NetworkNode node) return node.canConnect(faceTowardCable);
-        if (entity == null && (neighborState.getBlock() instanceof SccWirelessTransmitterBlock
-                || neighborState.getBlock() instanceof SccWirelessReceiverBlock
-                || neighborState.getBlock() instanceof StarQuarryBlock)) {
+        if (entity == null && neighborState.getBlock() instanceof SccWirelessTransmitterBlock) {
+            return neighborState.getValue(SccWirelessTransmitterBlock.propertyFor(faceTowardCable));
+        }
+        if (entity == null && neighborState.getBlock() instanceof SccWirelessReceiverBlock) {
+            return neighborState.getValue(SccWirelessReceiverBlock.propertyFor(faceTowardCable));
+        }
+        if (entity == null && neighborState.getBlock() instanceof StarQuarryBlock) {
             return true;
         }
         return level instanceof Level world && entity != null

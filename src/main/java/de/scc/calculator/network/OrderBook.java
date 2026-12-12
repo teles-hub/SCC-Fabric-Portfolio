@@ -13,7 +13,7 @@ import java.util.Objects;
 /**
  * Persistent, bounded named order lists for an SCC terminal.
  *
- * <p>The limits and NBT field names follow the SCC 1.6.5 OrderBook contract.
+ * <p>The limits and NBT field names follow the SCC 1.7.1 OrderBook contract.
  * Input is normalized at the boundary: invalid StackKeys are discarded,
  * duplicates are merged, amounts are clamped, and callers only receive
  * immutable snapshots.</p>

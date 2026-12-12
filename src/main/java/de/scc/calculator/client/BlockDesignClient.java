@@ -46,9 +46,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>The atlas side is wired: {@link DesignSwap} enumerates the stitched
  * sprites through {@code TextureAtlasAccessor} and swaps the pixels from
  * {@code TextureAtlasMixin}; this class accounts the block atlas in
- * {@link #onAtlasStitched(TextureAtlas)}. The block model wrapper that would
- * call {@link #remap} has no Fabric equivalent, because it relies on NeoForge
- * model data carrying the position's design.</p>
+ * {@link #onAtlasStitched(TextureAtlas)}. The block side is wired through
+ * {@code BlockDesignRenderMixin}, which captures the position during chunk
+ * compilation and wraps the model in {@code DesignBakedModel} so {@link #remap}
+ * runs per position; a changed design re-dirties the section in {@link #onSync}.</p>
  */
 public final class BlockDesignClient {
 

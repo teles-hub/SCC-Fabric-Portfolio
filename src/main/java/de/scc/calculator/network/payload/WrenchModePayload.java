@@ -14,7 +14,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Client-to-server wrench mode choice, ported from SCC 1.6.5.
+ * Client-to-server wrench mode choice, ported from SCC 1.7.1.
  *
  * <p>{@code item} is the chosen item id, or blank to restore the plain wrench.
  * The server only accepts a mode that the live wrench ring knows and only

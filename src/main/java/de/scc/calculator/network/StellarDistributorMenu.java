@@ -17,7 +17,7 @@ import net.minecraft.world.level.Level;
  * Stellar Distributor menu: four real upgrade slots plus the status values the
  * screen reads through {@link #value(int)}.
  *
- * <p>Fabric port of SCC 1.6.5 {@code StellarDistributorMenu}. The original
+ * <p>Fabric port of SCC 1.7.1 {@code StellarDistributorMenu}. The original
  * {@code SlotItemHandler}-backed {@code DirtySlot} became a vanilla slot over a
  * {@link Container} that writes through {@link SccItemStackHandler}.</p>
  */

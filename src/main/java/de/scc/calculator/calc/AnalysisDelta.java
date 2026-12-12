@@ -4,7 +4,7 @@ import net.minecraft.resources.ResourceLocation;
 
 import java.util.Set;
 
-/** Recipe-index change summary reconstructed from SCC 1.6.5 bytecode. */
+/** Recipe-index change summary reconstructed from SCC 1.7.1 bytecode. */
 public record AnalysisDelta(
         Set<String> newIds,
         Set<String> goneIds,

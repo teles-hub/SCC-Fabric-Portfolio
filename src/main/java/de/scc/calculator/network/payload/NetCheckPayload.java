@@ -14,7 +14,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Network-check request/reply, matching the SCC 1.6.5 {@code NetCheckPayload}
+ * Network-check request/reply, matching the SCC 1.7.1 {@code NetCheckPayload}
  * contract.
  *
  * <p>The client sends {@link #ask(BlockPos, int)} with a terminal or block

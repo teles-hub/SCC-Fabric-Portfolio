@@ -20,7 +20,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Destructor configuration screen, ported faithfully from SCC 1.6.5
+ * Destructor configuration screen, ported faithfully from SCC 1.7.1
  * ({@code DestructorScreen}, 462 decompiled lines): 176x204 layout, breaking
  * stage animation, tool slot, nine filter slots with tag marks, status line,
  * interval/turn controls, whitelist/blacklist rail button, tooltips, scrolling

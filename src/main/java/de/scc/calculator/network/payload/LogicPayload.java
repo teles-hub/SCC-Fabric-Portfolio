@@ -11,7 +11,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Server-to-client logic editor snapshot, matching the SCC 1.6.5
+ * Server-to-client logic editor snapshot, matching the SCC 1.7.1
  * {@code LogicPayload} contract.
  *
  * <p>{@link #OPEN} carries the plan and the machine/processor/live texts,

@@ -30,7 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Runtime bridge into JEI, ported from SCC 1.6.5. The NeoForge platform
+ * Runtime bridge into JEI, ported from SCC 1.7.1. The NeoForge platform
  * hooks were replaced by their Fabric equivalents: the screen pre-click event
  * became a direct {@link Screen#mouseClicked} call and NeoForge's
  * {@code FluidStack} ingredient class became JEI Fabric's

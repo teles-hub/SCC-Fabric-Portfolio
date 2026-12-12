@@ -31,7 +31,7 @@ import net.minecraft.world.level.Level;
 import java.util.List;
 
 /**
- * Quick actions of the wireless terminal, matching the SCC 1.6.5
+ * Quick actions of the wireless terminal, matching the SCC 1.7.1
  * {@code WirelessToolPayload} contract: open the restock editor, toggle the
  * magnet or auto-feed, and open the linked controller (normal or crafting).
  *

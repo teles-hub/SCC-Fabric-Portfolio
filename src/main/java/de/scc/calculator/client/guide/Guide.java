@@ -30,7 +30,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ItemLike;
 
 /**
- * Fabric port of the SCC 1.6.5 in-game guide catalog.
+ * Fabric port of the SCC 1.7.1 in-game guide catalog.
  *
  * <p>The chapter/page/part model, the add-on chapter registry, table rows,
  * storage and tier tables, scroll anchors and every chapter id of the original
@@ -639,6 +639,7 @@ public final class Guide {
                .item(SccItems.QUARRY_CARD_ORES, "ores")
                .item(SccItems.QUARRY_CARD_FLUIDS, "fluids")
                .item(SccItems.QUARRY_CARD_FILL, "fill")
+               .item(SccItems.QUARRY_CARD_SMELT, "smelt")
                .item(SccItems.QUARRY_CARD_ORBITAL, "orbital")
                .recipe(SccItems.QUARRY_CARD_ORBITAL)
                .gap()
@@ -682,7 +683,7 @@ public final class Guide {
          chapter(
             "cosmos",
             ItemStack.EMPTY,
-            var0x -> var0x.text("intro")
+            var0x -> var0x.unavailable().text("intro")
                .gap()
                .head("meteors")
                .bullet("meteor2")
@@ -736,7 +737,7 @@ public final class Guide {
          chapter(
             "stellar_gear",
             ItemStack.EMPTY,
-            var0x -> var0x.text("what2")
+            var0x -> var0x.unavailable().text("what2")
                .gap()
                .head("make")
                .bullet("anvil2")
@@ -1222,7 +1223,7 @@ public final class Guide {
          chapter(
             "sky",
             ItemStack.EMPTY,
-            var0x -> var0x.head("objects")
+            var0x -> var0x.unavailable().head("objects")
                .text("objects1")
                .bullet("o.red_dwarf")
                .bullet("o.yellow_star")
@@ -1271,7 +1272,7 @@ public final class Guide {
          chapter(
             "forge",
             ItemStack.EMPTY,
-            var0x -> var0x.text("build")
+            var0x -> var0x.unavailable().text("build")
                .recipe(SccNetworkBlocks.FOCUS_PYLON)
                .note("build2")
                .text("formed")
@@ -1295,7 +1296,7 @@ public final class Guide {
          chapter(
             "cradle",
             ItemStack.EMPTY,
-            var0x -> var0x.text("build")
+            var0x -> var0x.unavailable().text("build")
                .recipe(SccNetworkBlocks.CONFINEMENT_COIL)
                .note("build2")
                .text("power")
@@ -1486,7 +1487,7 @@ public final class Guide {
                .note("raven2")
                .gap()
                .head("powah")
-               .text("powah2")
+               .unavailable().text("powah2")
                .note("powah3")
                .gap()
                .head("enderio")
@@ -1754,6 +1755,11 @@ public final class Guide {
 
       public Guide.Page note(String var1) {
          return this.add(Guide.Kind.NOTE, this.key(var1), ItemStack.EMPTY, List.of());
+      }
+
+      /** Marks a chapter whose described system is not available in this port. */
+      public Guide.Page unavailable() {
+         return this.add(Guide.Kind.NOTE, "scc.guide.unavailable", ItemStack.EMPTY, List.of());
       }
 
       public Guide.Page item(ItemLike var1, String var2) {

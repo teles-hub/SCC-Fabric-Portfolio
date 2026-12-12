@@ -39,7 +39,7 @@ import java.util.Optional;
 /**
  * Server-authoritative resizable 3x3 crafting terminal.
  *
- * <p>The layout mirrors 1.6.5 exactly: rows 2..16, cols 9..18, the side-by-side
+ * <p>The layout mirrors 1.7.1 exactly: rows 2..16, cols 9..18, the side-by-side
  * arrangement at 16 columns and the same grid/result/inventory anchors. Recipe
  * choices are sent as distinct result stacks and picked by index, matching the
  * original {@code CraftChoicesPayload} and {@code ACTION_PICK_RECIPE} flow.</p>
@@ -732,7 +732,7 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
     }
 
     /**
-     * Original 1.6.5 craft actions: the grid result becomes the planner target and
+     * Original 1.7.1 craft actions: the grid result becomes the planner target and
      * the request is queued on this terminal. The calculation crafter executes the
      * planned steps through the shared machine scheduler.
      */
@@ -882,6 +882,7 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
             }
             delivered++;
         }
+        if (delivered > 0) SccAdvancements.itemStored(player);
         if (full) tell("screen.scc.network.deposit.full");
         // A single take refills the grid like the vanilla result slot does; a
         // shift batch keeps the original behaviour and refills on the next tick.
@@ -925,8 +926,10 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
         if (player.level().isClientSide) return ItemStack.EMPTY;
         SccNetworkView view = network();
         if (view.truncated()) return ItemStack.EMPTY;
+        int before = source.getItem().getCount();
         ItemStack remainder = view.insert(source.getItem().copy(), false);
         source.set(remainder);
+        if (remainder.getCount() < before) SccAdvancements.itemStored(player);
         updateResult();
         broadcastChanges();
         return ItemStack.EMPTY;
@@ -935,6 +938,9 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
     @Override
     public void removed(Player player) {
         super.removed(player);
+        if (wireless() && player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+            WirelessPose.clear(serverPlayer);
+        }
         if (player.level().isClientSide || sharedGrid) return;
         SccNetworkView view = network();
         refilling = true;

@@ -37,7 +37,8 @@ public final class SccTransmitterMenu extends AbstractContainerMenu implements M
     private static final int DATA_DEFAULT = 3;
     private static final int DATA_MOVABLE = 4;
     private static final int DATA_UNKNOWN = 5;
-    private static final int DATA_COUNT = 6;
+    private static final int DATA_CONFIGURE = 6;
+    private static final int DATA_COUNT = 7;
     private final BlockPos pos;
     private final ContainerData data;
     private long receiverTick = Long.MIN_VALUE;
@@ -59,6 +60,7 @@ public final class SccTransmitterMenu extends AbstractContainerMenu implements M
                     case DATA_DEFAULT -> isDefault(level, player, pos) ? 1 : 0;
                     case DATA_MOVABLE -> movable(level, player, pos);
                     case DATA_UNKNOWN -> unknown(level, pos);
+                    case DATA_CONFIGURE -> WirelessAccess.canConfigure(player, transmitter) ? 1 : 0;
                     default -> 0;
                 };
             }
@@ -80,6 +82,9 @@ public final class SccTransmitterMenu extends AbstractContainerMenu implements M
     }
 
     public BlockPos pos() { return pos; }
+
+    /** Server-resolved configuration right, synced so the client buttons match the ACL. */
+    public boolean canConfigure() { return data.get(DATA_CONFIGURE) != 0; }
 
     public int powerHundredths() {
         return (data.get(DATA_POWER_LO) & 0xFFFF) | ((data.get(DATA_POWER_HI) & 0xFFFF) << 16);

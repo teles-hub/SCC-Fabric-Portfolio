@@ -3,6 +3,7 @@ package de.scc.calculator.client.screen;
 import de.scc.calculator.SccConfig;
 import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.client.PlatformNetworkClient;
+import de.scc.calculator.network.payload.ScannerViewPayload;
 import de.scc.calculator.network.payload.TerminalSnapshotPayload;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,37 +13,31 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 
 /**
- * Portable scanner view, ported from SCC 1.6.5 {@code ScannerScreen}.
+ * Portable scanner view, ported from SCC 1.7.1 {@code ScannerScreen}.
  *
  * <p>Fabric adaptation: the original was fed by {@code ScannerViewPayload}
  * (built from {@code ScannerContents}) and refreshed through
- * {@code ScannerRefreshPayload}. Those payloads, {@code PortableScannerItem}
- * and the NeoForge capability reader are not part of the port, so the screen is
- * fed by the port's bounded {@link TerminalSnapshotPayload} instead: item and
- * fluid rows arrive as {@link TerminalSnapshotPayload.Entry} and are rendered
- * with {@code SccGui.renderItemGrid}. The 9x6 grid, search field, sort/pin
- * tabs, summary line, scrollbar, wheel, tooltips, drag-select and keyboard
- * routing are the original layout and logic.</p>
+ * {@code ScannerRefreshPayload}; both payloads and {@code PortableScannerItem}
+ * are ported, so the screen is fed by the scanner reply and converted into the
+ * port's bounded {@link TerminalSnapshotPayload} entries for rendering with
+ * {@code SccGui.renderItemGrid}. The 9x6 grid, search field, sort/pin tabs,
+ * summary line, scrollbar, wheel, tooltips, drag-select and keyboard routing
+ * are the original layout and logic.</p>
  *
- * <p>Omitted (no equivalent in the port): the {@code side}/{@code face}
- * targeting of the scanned block. The original got them from the scanner item's
- * hit result ({@code PortableScannerItem.java:33-34}) and echoed them in
- * {@code ScannerRefreshPayload}; the port's {@link TerminalSnapshotPayload} has
- * only a position and the port has no {@code PortableScannerItem}. The 20-tick
- * refresh ({@code ScannerScreen.java:233-238}) is restored in {@link #tick()}
- * through {@code PlatformNetworkClient.requestTerminalSnapshot}; snapshot
- * delivery is terminal-menu scoped in this port
- * ({@code SccNetworkTerminalScreen.accept}, {@code SccNetworkTerminalScreen.java:2988-2995}),
- * so an open scanner updates when a dispatcher calls
- * {@link #receive(TerminalSnapshotPayload, boolean)}. The block title is
- * resolved from the client level instead of the server payload, and the fluid
- * name comes from the snapshot's bucket display stack ({@code FluidStack} is a
- * NeoForge type). The R/U recipe-viewer keys (ScannerScreen.java:391-396) are
- * not wired on this screen, although {@code RecipeViewers} is ported.</p>
+ * <p>The block title is resolved from the client level (the payload carries it
+ * too), and fluid rows resolve their display name from the fluid id. The R/U
+ * recipe-viewer keys (ScannerScreen.java:391-396) are not wired on this screen,
+ * although {@code RecipeViewers} is ported.</p>
  */
 public class ScannerScreen extends SccPanelScreen {
    private static final int COLS = 9;
@@ -93,6 +88,43 @@ public class ScannerScreen extends SccPanelScreen {
       } else if (open && var0.available()) {
          var1.setScreen(new ScannerScreen(var0));
       }
+   }
+
+   /**
+    * Routes a scanner reply to the open scanner, opening it when the scanner
+    * item asked for it. Item and fluid rows are converted to the bounded
+    * terminal snapshot entries this screen already renders.
+    */
+   public static void receive(ScannerViewPayload payload) {
+      List<TerminalSnapshotPayload.Entry> entries = new ArrayList<>();
+      for (int index = 0; index < payload.keys().size(); index++) {
+         entries.add(new TerminalSnapshotPayload.Entry(payload.keys().get(index), "",
+               index < payload.counts().size() ? payload.counts().get(index) : 0L,
+               TerminalSnapshotPayload.KIND_ITEM, ItemStack.EMPTY));
+      }
+      for (int index = 0; index < payload.fluids().size(); index++) {
+         String id = payload.fluids().get(index);
+         entries.add(new TerminalSnapshotPayload.Entry(id, fluidLabel(id),
+               index < payload.amounts().size() ? payload.amounts().get(index) : 0L,
+               TerminalSnapshotPayload.KIND_FLUID, ItemStack.EMPTY));
+      }
+      TerminalSnapshotPayload snapshot = new TerminalSnapshotPayload(payload.pos(), true, 0, entries.size(),
+            0L, false, 0L, 0L, TerminalSnapshotPayload.FILL_UNKNOWN,
+            TerminalSnapshotPayload.FILL_UNKNOWN, 0, entries, List.of());
+      Minecraft minecraft = Minecraft.getInstance();
+      if (minecraft.screen instanceof ScannerScreen scanner && scanner.pos.equals(payload.pos())) {
+         scanner.accept(snapshot);
+      } else if (payload.open()) {
+         minecraft.setScreen(new ScannerScreen(snapshot));
+      }
+   }
+
+   private static String fluidLabel(String id) {
+      ResourceLocation location = ResourceLocation.tryParse(id);
+      Fluid fluid = location == null ? Fluids.EMPTY : BuiltInRegistries.FLUID.get(location);
+      if (fluid == Fluids.EMPTY) return id;
+      Item bucket = fluid.getBucket();
+      return bucket == Items.AIR ? id : new ItemStack(bucket).getHoverName().getString();
    }
 
    private void accept(TerminalSnapshotPayload var1) {

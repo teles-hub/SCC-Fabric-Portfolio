@@ -23,7 +23,7 @@ import java.util.function.Consumer;
 
 /**
  * Upgrade footer of {@link CalculatorControllerScreen}, split from it so both
- * files stay under 500 lines. Ported from the footer half of SCC 1.6.5
+ * files stay under 500 lines. Ported from the footer half of SCC 1.7.1
  * {@code CalculatorControllerScreen}: live progress, wait/detail line with
  * skipped count and missing materials, partial-plan tooltip, last result and
  * the per-tier start buttons.

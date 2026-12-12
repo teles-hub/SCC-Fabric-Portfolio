@@ -8,7 +8,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Cooperatively scheduled one-shot job on a daemon thread. The planner slices
  * long searches through {@link #checkpoint()}, so the client tick never blocks
- * on a full craft simulation. Ported from SCC 1.6.5; pure Java, no loader API.
+ * on a full craft simulation. Ported from SCC 1.7.1; pure Java, no loader API.
  */
 public final class SimTask<T> {
     private static final ThreadLocal<SimTask<?>> CURRENT = new ThreadLocal<>();

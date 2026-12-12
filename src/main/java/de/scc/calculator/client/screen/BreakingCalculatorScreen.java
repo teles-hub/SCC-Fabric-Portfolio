@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Breaking Calculator screen, ported faithfully from SCC 1.6.5
+ * Breaking Calculator screen, ported faithfully from SCC 1.7.1
  * ({@code BreakingCalculatorScreen}, 527 decompiled lines): layout, rail
  * buttons, animated stage, filter gestures, tooltips and every state are
  * preserved.

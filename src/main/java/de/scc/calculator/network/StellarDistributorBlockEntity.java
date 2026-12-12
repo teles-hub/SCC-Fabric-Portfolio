@@ -45,7 +45,7 @@ import java.util.Set;
 /**
  * Stellar Distributor core.
  *
- * <p>Fabric port of SCC 1.6.5 {@code StellarDistributorBlockEntity}. It hands the
+ * <p>Fabric port of SCC 1.7.1 {@code StellarDistributorBlockEntity}. It hands the
  * network's FE to nearby machines, charges players' gear and keeps the same NBT,
  * limits and target bookkeeping. NeoForge capabilities are replaced by Team
  * Reborn {@link EnergyStorage} lookups, {@code NetworkBlockEntity} by

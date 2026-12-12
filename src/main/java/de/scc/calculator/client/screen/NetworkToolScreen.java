@@ -9,7 +9,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Network tool report viewer, ported from SCC 1.6.5 {@code NetworkToolScreen}.
+ * Network tool report viewer, ported from SCC 1.7.1 {@code NetworkToolScreen}.
  *
  * <p>Keeps the original row parsing ({@code <tone>|<text>}), the tone colours,
  * the copy-to-clipboard action, the NetCheck shortcut, the close button, the

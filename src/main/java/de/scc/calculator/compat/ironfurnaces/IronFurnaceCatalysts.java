@@ -16,7 +16,7 @@ import java.util.Set;
  * discovered in the block registry, and every furnace that has no JEI
  * catalyst yet receives the same categories as the reference iron furnace
  * (falling back to vanilla smelting). A missing mod simply means no matching
- * blocks, so the integration stays inert. Ported from SCC 1.6.5
+ * blocks, so the integration stays inert. Ported from SCC 1.7.1
  * {@code IronFurnaceCatalysts}.</p>
  */
 public final class IronFurnaceCatalysts {

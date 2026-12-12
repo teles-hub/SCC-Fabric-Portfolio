@@ -13,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * SCC power-grid catalogue and per-network energy entry points.
  *
- * <p>Ported from SCC 1.6.5 {@code SccPowerGrid}: the group/source catalogue is
+ * <p>Ported from SCC 1.7.1 {@code SccPowerGrid}: the group/source catalogue is
  * the single owner of power classification, and every feed or draw is
  * attributed to a source or group and recorded in the lead controller's
  * {@link PowerLedger}. The NeoForge {@code NetworkView} is the port's
@@ -91,7 +91,7 @@ public final class SccPowerGrid {
     /**
      * Power group of one device.
      *
-     * <p>The SCC 1.6.5 branches for {@code JustGooeyCalculatorBlockEntity},
+     * <p>The SCC 1.7.1 branches for {@code JustGooeyCalculatorBlockEntity},
      * {@code JustTransformationCalculatorBlockEntity},
      * {@code SkyHarvesterBlockEntity} and {@code StarForgeBlockEntity} have no
      * class in this port slice; every ported device keeps its original branch.</p>

@@ -34,7 +34,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * World marker overlay for locate results, ported from SCC 1.6.5
+ * World marker overlay for locate results, ported from SCC 1.7.1
  * {@code LocateOverlay}.
  *
  * <p>The NeoForge {@code @EventBusSubscriber} + {@code RenderLevelStageEvent}

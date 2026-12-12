@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * The Chisel Calculator's internal "machine": one input slot and six output
  * slots, converted on demand from the station's wanted output.
  *
- * <p>This is a faithful port of SCC 1.6.5 {@code ChiselStation} on the Fabric
+ * <p>This is a faithful port of SCC 1.7.1 {@code ChiselStation} on the Fabric
  * Transfer API. The slot-oriented contract is kept as {@link SccItemHandler};
  * {@link #storage()} exposes the same slots as a transactional
  * {@link SlottedStorage} so the processing pipeline can treat the station as

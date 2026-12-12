@@ -7,7 +7,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /**
- * Server-to-client network-tool report, ported from SCC 1.6.5.
+ * Server-to-client network-tool report, ported from SCC 1.7.1.
  *
  * <p>The text keeps the original {@code <tone>|<line>} wire format through
  * {@link SccWire#TEXT}. Opening the screen is a client concern and lives in

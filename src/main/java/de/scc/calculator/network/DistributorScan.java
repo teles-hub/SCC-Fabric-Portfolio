@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Scans the blocks around a Stellar Distributor for energy endpoints.
  *
- * <p>Fabric port of SCC 1.6.5 {@code DistributorScan}: NeoForge capabilities
+ * <p>Fabric port of SCC 1.7.1 {@code DistributorScan}: NeoForge capabilities
  * become Fabric/Team Reborn lookups ({@link EnergyStorage#SIDED},
  * {@link ItemStorage#SIDED}, {@link FluidStorage#SIDED}) and the NeoForge chunk
  * events become Fabric lifecycle events, installed by {@link #install()}.</p>

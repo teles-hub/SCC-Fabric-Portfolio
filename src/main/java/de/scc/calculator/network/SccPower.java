@@ -1,6 +1,6 @@
 package de.scc.calculator.network;
 
-import de.scc.calculator.SccConfig;
+import de.scc.calculator.SccServerConfig;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -9,10 +9,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  * Energy cost of one SCC network device, reconstructed from the original
  * {@code SccPower} bytecode.
  *
- * <p>Every cost is multiplied by the config
- * {@code powerFactor} ({@link SccConfig#powerFactor}, default 100); the reach
- * costs (the part that matters for the antenna/transmitter upgrades) are the
- * exact original values.</p>
+ * <p>Every cost is multiplied by the server config
+ * {@code powerFactor} ({@link SccServerConfig#powerFactor}, default 100); the
+ * reach costs (the part that matters for the antenna/transmitter upgrades) are
+ * the exact original values.</p>
  */
 public final class SccPower {
     public static final int REACH_PER_RANGE = 400;
@@ -26,6 +26,10 @@ public final class SccPower {
         if (entity == null) return 0;
         if (entity instanceof SccCableBlockEntity || entity instanceof SccCableBusBlockEntity) return 10;
         if (entity instanceof SccStorageConnectorBlockEntity) return 50;
+        if (entity instanceof CalculatorMonitorBlockEntity) return 50;
+        if (entity instanceof SccRedstoneEmitterBlockEntity) return 50;
+        if (entity instanceof ItemCollectorBlockEntity) return 100;
+        if (entity instanceof SccRequesterBlockEntity) return 100;
         // The antenna extends the terminal, so it must be classified first.
         if (entity instanceof SccNetworkAntennaBlockEntity antenna) {
             return 200 + reachCost(antenna.rangeUpgrades(), antenna.infinite(), antenna.dimensional());
@@ -36,12 +40,20 @@ public final class SccPower {
             return 200 + reachCost(transmitter.rangeUpgrades(), transmitter.infinite(), transmitter.dimensional());
         }
         if (entity instanceof SccWirelessReceiverBlockEntity) return 200;
+        // Chisel is a Processing Calculator subclass; classify it before the generic processor.
+        if (entity instanceof ChiselCalculatorBlockEntity) return 150;
         if (entity instanceof ProcessingCalculatorBlockEntity calculator) {
             return scale(calculator.takesModules() && calculator.modules() != 0 ? 150 : 100,
                     calculator.tierFromBlock());
         }
         if (entity instanceof SccCalculationCrafterBlockEntity crafter) return scale(200, crafter.tier());
+        if (entity instanceof BreakingCalculatorBlockEntity breaking) {
+            SccTier tier = breaking.getBlockState().getBlock() instanceof BreakingCalculatorBlock block
+                    ? block.grade().tier() : null;
+            return scale(200, tier);
+        }
         if (entity instanceof TransferCalculatorBlockEntity transfer) return scale(100, transfer.tierFromBlock());
+        if (entity instanceof JobAcceleratorBlockEntity) return 500;
         if (entity instanceof StarQuarryBlockEntity quarry) return scale(200, quarry.tier());
         if (entity instanceof StellarDistributorBlockEntity distributor) return distributor.powerCost();
         if (entity instanceof CalculatorControllerBlockEntity) return 0;
@@ -60,7 +72,7 @@ public final class SccPower {
     public static int costOf(BlockEntity entity) {
         int raw = rawCost(entity);
         if (raw <= 0) return 0;
-        long scaled = (long) raw * (long) SccConfig.get().powerFactor / 100L;
+        long scaled = (long) raw * (long) SccServerConfig.get().powerFactor / 100L;
         return (int) Math.max(0L, Math.min(Integer.MAX_VALUE, scaled));
     }
 

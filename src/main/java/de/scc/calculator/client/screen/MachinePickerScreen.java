@@ -29,7 +29,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Manual machine picker for a Processing Calculator, ported from SCC 1.6.5.
+ * Manual machine picker for a Processing Calculator, ported from SCC 1.7.1.
  *
  * <p>Preserved: the catalogue built from the analysis recipe book (machine
  * blocks and recipe types without a block), tier-variant hiding, search

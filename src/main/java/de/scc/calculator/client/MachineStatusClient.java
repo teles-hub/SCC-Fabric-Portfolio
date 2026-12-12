@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Client cache of the machine overview, ported from SCC 1.6.5.
+ * Client cache of the machine overview, ported from SCC 1.7.1.
  *
  * <p>Polls one calculator or the terminal machine list at the original
  * intervals and parses the compact {@code m}/{@code h} lines sent by

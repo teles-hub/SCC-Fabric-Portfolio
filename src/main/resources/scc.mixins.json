@@ -10,11 +10,15 @@
   ],
   "client": [
     "client.AbstractContainerScreenAccessor",
+    "client.BlockDesignRenderMixin",
     "client.ItemRendererGuiModelMixin",
+    "client.SccTooltipColorsMixin",
     "client.SoundEngineMixin",
     "client.TextureAtlasAccessor",
     "client.TextureAtlasMixin",
-    "client.SpriteContentsAccessor"
+    "client.SpriteContentsAccessor",
+    "client.WirelessPickMixin",
+    "client.WirelessPoseRenderMixin"
   ],
   "injectors": {
     "defaultRequire": 1

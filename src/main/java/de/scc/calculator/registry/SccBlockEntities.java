@@ -8,6 +8,7 @@ import de.scc.calculator.network.SccRequesterBlockEntity;
 import de.scc.calculator.network.SccTerminalBlockEntity;
 import de.scc.calculator.network.SccCraftingTerminalBlockEntity;
 import de.scc.calculator.network.SccCalculationCrafterBlockEntity;
+import de.scc.calculator.network.SccGreatCrafterBlockEntity;
 import de.scc.calculator.network.SccStorageBlockEntity;
 import de.scc.calculator.network.SccWirelessReceiverBlockEntity;
 import de.scc.calculator.network.SccWirelessTransmitterBlockEntity;
@@ -81,6 +82,13 @@ public final class SccBlockEntities {
                     "scc_calculation_crafter",
                     SccCalculationCrafterBlockEntity::new,
                     SccNetworkBlocks.crafterBlocks().stream()
+                            .map(holder -> (Block) holder.get()).toArray(Block[]::new));
+
+    public static final SccHolder<BlockEntityType<SccGreatCrafterBlockEntity>> GREAT_CRAFTER =
+            PlatformRegistry.registerBlockEntity(
+                    "great_crafter",
+                    SccGreatCrafterBlockEntity::new,
+                    SccNetworkBlocks.greatCrafterBlocks().stream()
                             .map(holder -> (Block) holder.get()).toArray(Block[]::new));
 
     public static final SccHolder<BlockEntityType<InterfaceBlockEntity>> INTERFACE =

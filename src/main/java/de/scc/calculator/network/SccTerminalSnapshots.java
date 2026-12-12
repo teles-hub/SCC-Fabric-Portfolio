@@ -11,8 +11,10 @@ import net.minecraft.world.level.material.Fluid;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Builds the bounded server-side terminal snapshot.
@@ -27,6 +29,19 @@ public final class SccTerminalSnapshots {
     public static final int MAX_ITEMS = 2048;
     public static final int MAX_FLUIDS = 512;
     public static final int MAX_CHEMICALS = 512;
+    /**
+     * Original {@code applyDelta} fast path: when at most 256 entries change,
+     * unchanged entries are carried over instead of rebuilt.
+     */
+    static final int INCREMENTAL_LIMIT = 256;
+
+    /**
+     * Last built item entries per cached network view. The port still sends one
+     * full bounded snapshot per request (its documented protocol); this cache
+     * only avoids rebuilding display stacks and labels that did not change.
+     */
+    private static final Map<SccNetworkView, Map<String, TerminalSnapshotPayload.Entry>> LAST_ITEMS =
+            new WeakHashMap<>();
 
     private SccTerminalSnapshots() { }
 
@@ -40,6 +55,12 @@ public final class SccTerminalSnapshots {
         items.sort(Comparator.<Map.Entry<StackKey, Long>>comparingLong(Map.Entry::getValue).reversed()
                 .thenComparing(entry -> itemLabel(entry.getKey()), String.CASE_INSENSITIVE_ORDER));
         totalEntries += items.size();
+        Map<String, TerminalSnapshotPayload.Entry> previous;
+        synchronized (LAST_ITEMS) {
+            previous = LAST_ITEMS.get(network);
+        }
+        List<ItemLine> visible = new ArrayList<>();
+        int changedEntries = 0;
         for (int index = 0; index < items.size() && index < MAX_ITEMS; index++) {
             Map.Entry<StackKey, Long> entry = items.get(index);
             StackKey key = entry.getKey();
@@ -53,12 +74,34 @@ public final class SccTerminalSnapshots {
              */
             long reserved = network.reserved(key);
             long stored = reserved > 0L ? saturatedAdd(entry.getValue(), reserved) : entry.getValue();
-            entries.add(new TerminalSnapshotPayload.Entry(
-                    key.encode(), display.getHoverName().getString(), stored,
-                    TerminalSnapshotPayload.KIND_ITEM, display.copyWithCount(1)));
-            if (reserved > 0L) {
-                reservations.add(new TerminalSnapshotPayload.Reservation(key.encode(), reserved));
+            visible.add(new ItemLine(key, stored, reserved, display));
+            TerminalSnapshotPayload.Entry old = previous == null ? null : previous.get(key.encode());
+            if (old == null || old.count() != stored || old.kind() != TerminalSnapshotPayload.KIND_ITEM) {
+                changedEntries++;
             }
+        }
+        boolean incremental = previous != null && changedEntries <= INCREMENTAL_LIMIT;
+        Map<String, TerminalSnapshotPayload.Entry> nextEntries = new HashMap<>();
+        for (ItemLine line : visible) {
+            String encoded = line.key().encode();
+            TerminalSnapshotPayload.Entry old = incremental ? previous.get(encoded) : null;
+            TerminalSnapshotPayload.Entry entry;
+            if (old != null && old.count() == line.stored()
+                    && old.kind() == TerminalSnapshotPayload.KIND_ITEM) {
+                entry = old;
+            } else {
+                entry = new TerminalSnapshotPayload.Entry(encoded,
+                        line.display().getHoverName().getString(), line.stored(),
+                        TerminalSnapshotPayload.KIND_ITEM, line.display());
+            }
+            entries.add(entry);
+            nextEntries.put(encoded, entry);
+            if (line.reserved() > 0L) {
+                reservations.add(new TerminalSnapshotPayload.Reservation(encoded, line.reserved()));
+            }
+        }
+        synchronized (LAST_ITEMS) {
+            LAST_ITEMS.put(network, nextEntries);
         }
         if (items.size() > MAX_ITEMS) truncated = true;
 
@@ -183,4 +226,6 @@ public final class SccTerminalSnapshots {
         long sum = left + right;
         return sum < 0L ? Long.MAX_VALUE : sum;
     }
+
+    private record ItemLine(StackKey key, long stored, long reserved, ItemStack display) { }
 }

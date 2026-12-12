@@ -17,7 +17,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Pinnable/overflowing terminal button bar, ported from SCC 1.6.5.
+ * Pinnable/overflowing terminal button bar, ported from SCC 1.7.1.
  *
  * <p>No platform-specific code was involved; the only dependency is the
  * {@code terminalBar} pin list in {@link SccConfig}, which the Fabric config

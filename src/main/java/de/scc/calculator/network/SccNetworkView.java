@@ -63,6 +63,7 @@ public final class SccNetworkView {
     @Nullable private Map<StackKey, Long> stockView;
     private long bredIndexAt = Long.MIN_VALUE;
     private Map<Item, List<StackKey>> bredIndex = Map.of();
+    private Map<Item, List<StackKey>> enchantedIndex = Map.of();
     /** Original NetworkView.offline: "" online, otherwise "nocontroller" or "nopower". */
     @Nullable private String offline;
 
@@ -375,6 +376,27 @@ public final class SccNetworkView {
         return total;
     }
 
+    /**
+     * Stock of {@code key} plus its allowed bred/enchanted copies. Each stored
+     * stack is counted once, even if the plain key would already match it
+     * (the original {@code countFor}).
+     */
+    public long countFor(StackKey key, boolean enchantedAllowed) {
+        if (key == null) return 0L;
+        List<StackKey> variants = bredFor(key, enchantedAllowed);
+        long total = 0L;
+        for (StorageView<ItemVariant> view : itemTransfer) {
+            if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
+            ItemStack stack = view.getResource().toStack((int) Math.min(view.getAmount(), Integer.MAX_VALUE));
+            boolean matches = key.matches(stack);
+            for (int index = 0; !matches && index < variants.size(); index++) {
+                matches = variants.get(index).matches(stack);
+            }
+            if (matches) total = saturatedAdd(total, view.getAmount());
+        }
+        return total;
+    }
+
     /** True when any readable store holds a positive amount matching {@code key}. */
     public boolean has(@Nullable StackKey key) {
         if (key == null) return false;
@@ -391,24 +413,50 @@ public final class SccNetworkView {
      * server-side bred-seed option is active. The index follows the stock cache.
      */
     public List<StackKey> bredFor(@Nullable StackKey key) {
+        return bredFor(key, false);
+    }
+
+    /**
+     * Bred and (when allowed) enchanted variants of the same item present in
+     * stock, weakest first. Mirrors the original index: only plain keys of real
+     * items qualify, and only when the matching server option is active.
+     */
+    public List<StackKey> bredFor(@Nullable StackKey key, boolean enchantedAllowed) {
         if (key == null || !key.plain() || key.item() instanceof SubstanceItem || level == null) {
             return List.of();
         }
-        if (!BredTraits.serverUses()) return List.of();
+        boolean bred = BredTraits.serverBred();
+        boolean enchanted = BredTraits.serverEnchanted() && (enchantedAllowed || EnchantedUse.current());
+        if (!bred && !enchanted) return List.of();
         stockLookup(level.getGameTime(), 20);
         if (stockAt != bredIndexAt) {
-            Map<Item, List<StackKey>> index = new HashMap<>();
+            Map<Item, List<StackKey>> bredMap = new HashMap<>();
+            Map<Item, List<StackKey>> enchantedMap = new HashMap<>();
             for (StackKey candidate : stock.keySet()) {
-                if (candidate == null || candidate.plain() || !BredTraits.isBred(candidate)) continue;
-                index.computeIfAbsent(candidate.item(), ignored -> new ArrayList<>(2)).add(candidate);
+                if (candidate == null || candidate.plain()) continue;
+                if (BredTraits.isBred(candidate)) {
+                    bredMap.computeIfAbsent(candidate.item(), ignored -> new ArrayList<>(2)).add(candidate);
+                } else if (BredTraits.isEnchantedCopy(candidate)) {
+                    enchantedMap.computeIfAbsent(candidate.item(), ignored -> new ArrayList<>(2)).add(candidate);
+                }
             }
-            for (List<StackKey> variants : index.values()) {
-                if (variants.size() > 1) variants.sort(BredTraits.WEAKEST_FIRST);
+            for (Map<Item, List<StackKey>> index : List.of(bredMap, enchantedMap)) {
+                for (List<StackKey> variants : index.values()) {
+                    if (variants.size() > 1) variants.sort(BredTraits.WEAKEST_FIRST);
+                }
             }
             bredIndexAt = stockAt;
-            bredIndex = index;
+            bredIndex = bredMap;
+            enchantedIndex = enchantedMap;
         }
-        return bredIndex.getOrDefault(key.item(), List.of());
+        List<StackKey> bredVariants = bred ? bredIndex.getOrDefault(key.item(), List.of()) : List.of();
+        List<StackKey> enchantedVariants = enchanted ? enchantedIndex.getOrDefault(key.item(), List.of()) : List.of();
+        if (enchantedVariants.isEmpty()) return bredVariants;
+        if (bredVariants.isEmpty()) return enchantedVariants;
+        List<StackKey> combined = new ArrayList<>(bredVariants.size() + enchantedVariants.size());
+        combined.addAll(bredVariants);
+        combined.addAll(enchantedVariants);
+        return combined;
     }
 
     /**
@@ -455,9 +503,42 @@ public final class SccNetworkView {
         return total;
     }
 
+    /**
+     * Original {@code countFor} minus active escrow: free stock of {@code key}
+     * plus the bred/enchanted copies the job is allowed to use.
+     */
+    public long freeFor(StackKey key, boolean enchantedAllowed) {
+        if (key == null) return 0L;
+        long total = 0L;
+        List<StackKey> variants = bredFor(key, enchantedAllowed);
+        for (SccStorageBlockEntity storage : storages) {
+            if (storage.kind() != SccStorageBlock.Kind.ITEM || !storage.flow().reads()) continue;
+            SccItemStore store = storage.storage().items();
+            if (store == null) continue;
+            total = saturatedAdd(total, store.free(key));
+            for (StackKey variant : variants) {
+                if (variant != null && !variant.equals(key)) total = saturatedAdd(total, store.free(variant));
+            }
+        }
+        for (SccStorageConnectorBlockEntity connector : connectors) {
+            if (!connector.hasItemEndpoint() || !connector.flow().reads()) continue;
+            Storage<ItemVariant> endpoint = connector.itemTransferStorage();
+            if (endpoint == null) continue;
+            for (StorageView<ItemVariant> view : endpoint) {
+                if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
+                ItemStack stack = view.getResource().toStack(1);
+                boolean matches = key.matches(stack);
+                for (int index = 0; !matches && index < variants.size(); index++) {
+                    matches = variants.get(index).matches(stack);
+                }
+                if (matches) total = saturatedAdd(total, view.getAmount());
+            }
+        }
+        return total;
+    }
+
     /** Extracts at most {@link #free(StackKey)} items, never touching active escrow stock. */
-    public ItemStack extractFree(StackKey key, ItemStack exemplar, int amount, boolean simulate) {
-        if (key == null || exemplar == null || exemplar.isEmpty() || amount <= 0
+    public ItemStack extractFree(StackKey key, ItemStack exemplar, int amount, boolean simulate) {        if (key == null || exemplar == null || exemplar.isEmpty() || amount <= 0
                 || !key.matches(exemplar)) return ItemStack.EMPTY;
         long free = free(key);
         int allowed = (int) Math.min((long) amount, Math.min(free, (long) Integer.MAX_VALUE));
@@ -500,8 +581,7 @@ public final class SccNetworkView {
     }
 
     /** Inserts into every network destination except the local storage being drained. */
-    public ItemStack insertExcluding(SccStorageBlockEntity excluded, ItemStack stack, boolean simulate) {
-        if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
+    public ItemStack insertExcluding(SccStorageBlockEntity excluded, ItemStack stack, boolean simulate) {        if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
         List<ItemEndpoint> endpoints = new ArrayList<>();
         for (SccStorageBlockEntity storage : storages) {
             if (storage == excluded || !storage.flow().writes()) continue;
@@ -525,6 +605,24 @@ public final class SccNetworkView {
             long remaining = stack.getCount() - inserted;
             return remaining <= 0L ? ItemStack.EMPTY : stack.copyWithCount((int) remaining);
         }
+    }
+
+    /** Transactional fluid insertion into every writable endpoint except the source local store. */
+    public long insertFluidExcluding(SccStorageBlockEntity excluded, FluidVariant variant,
+                                     long amount, TransactionContext transaction) {
+        if (variant == null || variant.isBlank() || amount <= 0L || transaction == null) return 0L;
+        List<Storage<FluidVariant>> endpoints = new ArrayList<>();
+        for (SccStorageBlockEntity storage : storages) {
+            if (storage == excluded || !storage.flow().writes()) continue;
+            Storage<FluidVariant> endpoint = storage.fluidTransferStorage();
+            if (endpoint != null) endpoints.add(endpoint);
+        }
+        for (SccStorageConnectorBlockEntity connector : connectors) {
+            if (connector.hasFluidEndpoint() && connector.flow().writes()) {
+                endpoints.add(connector.fluidTransferStorage());
+            }
+        }
+        return new SccNetworkFluidStorage(endpoints).insert(variant, amount, transaction);
     }
 
     /** Extracts a matching component-sensitive variant across internal and external stores. */

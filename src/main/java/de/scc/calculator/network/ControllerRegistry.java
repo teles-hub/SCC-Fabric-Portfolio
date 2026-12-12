@@ -25,7 +25,7 @@ import java.util.Set;
 /**
  * Registration and shared services for the Calculator Controller core.
  *
- * <p>The controller is the network's power meter and (in SCC 1.6.5) the owner of
+ * <p>The controller is the network's power meter and (in SCC 1.7.1) the owner of
  * the network security list, the standing-order engine and the tier-upgrade job.
  * This class keeps the pieces that several controller classes need: the
  * registry holders, configuration values that still live in the original
@@ -41,7 +41,7 @@ public final class ControllerRegistry {
     // ---------------------------------------------------------------------
     // Configuration (originals: SccServerConfig.power/controllerCapacity/
     // controllerTransfer/security). SccConfig currently only keeps
-    // powerFactor, so these values keep the SCC 1.6.5 defaults and can be
+    // powerFactor, so these values keep the SCC 1.7.1 defaults and can be
     // replaced by config-backed suppliers without touching the controller.
     // ---------------------------------------------------------------------
     public static final int ORIGINAL_CONTROLLER_CAPACITY = 4_000_000;
@@ -383,6 +383,11 @@ public final class ControllerRegistry {
 
     /** Default wiring: the ported subsystems, with guarded no-ops for the rest. */
     private static final class DefaultHooks implements ControllerHooks {
+        @Override
+        public void spark(Level level, BlockPos pos) {
+            SccSparks.idle(level, pos);
+        }
+
         @Override
         public boolean tickOrders(CalculatorControllerBlockEntity controller, SccNetworkView view, long gameTime) {
             return controller.orders().tick(controller, view, gameTime);

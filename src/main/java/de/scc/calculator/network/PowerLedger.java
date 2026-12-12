@@ -17,7 +17,7 @@ import java.util.Set;
 /**
  * Per-network power ledger of the Calculator Controller.
  *
- * <p>Ported from SCC 1.6.5 {@code PowerLedger}. It keeps the instantaneous
+ * <p>Ported from SCC 1.7.1 {@code PowerLedger}. It keeps the instantaneous
  * fed/drawn counters, a 96-sample history, the shedding order and the
  * hysteresis that prevents a group from bouncing on and off. The order comes
  * from the ported {@link SccPowerGrid}, and the NBT text helper is

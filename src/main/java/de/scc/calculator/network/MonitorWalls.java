@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Contiguous monitor wall geometry, ported from SCC 1.6.5.
+ * Contiguous monitor wall geometry, ported from SCC 1.7.1.
  *
  * <p>Monitors hosted on the same face of a cable bus merge into one wall of up
  * to {@link #MAX} x {@link #MAX} blocks. The wall is rebuilt lazily per level

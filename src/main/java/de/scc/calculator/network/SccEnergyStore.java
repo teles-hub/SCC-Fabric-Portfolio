@@ -4,7 +4,7 @@ import de.scc.calculator.platform.storage.SccEnergyStorage;
 import net.minecraft.nbt.CompoundTag;
 
 /**
- * Long-capacity Forge Energy-compatible store reconstructed from SCC 1.6.5.
+ * Long-capacity Forge Energy-compatible store reconstructed from SCC 1.7.1.
  * The public IEnergyStorage-shaped view saturates to int while exact operations
  * retain long precision for the original large-capacity path.
  */

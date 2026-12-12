@@ -16,9 +16,7 @@ import de.scc.calculator.platform.PlatformNetwork;
 import de.scc.calculator.platform.PlatformUtils;
 import de.scc.calculator.platform.SccMachineAdapters;
 import de.scc.calculator.network.SccCalculationCrafterIntegration;
-import de.scc.calculator.network.SccStorageLimits;
 import de.scc.calculator.network.SccCraftingTerminalNetwork;
-import de.scc.calculator.network.StorageTier;
 import de.scc.calculator.registry.SccRegistry;
 import de.scc.calculator.registry.SccRecipes;
 import net.fabricmc.api.ModInitializer;
@@ -41,8 +39,8 @@ public class SuperCoolCalculator implements ModInitializer {
         LOGGER.info("Inicializando SCC - Super Cool Calculator (Fabric 1.21.1)...");
 
         SccConfig.load();
-        SccStorageLimits.load();
-        StorageTier.reloadLimits();
+        SccServerConfig.changed();
+        de.scc.calculator.network.SccTerminalLayouts.init();
 
         // 1. Registros (inclui exposicao de Storage/Energy nas BlockEntities)
         // A familia de calculadoras registra blocos/itens proprios antes da

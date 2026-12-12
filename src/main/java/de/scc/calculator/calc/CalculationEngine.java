@@ -18,7 +18,7 @@ import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
 /**
- * Core material calculation engine reconstructed from the SCC 1.6.5 bytecode.
+ * Core material calculation engine reconstructed from the SCC 1.7.1 bytecode.
  *
  * <p>The iterative traversals are intentional: large recipe graphs must not
  * consume the Java call stack while discovering a plan or calculating node

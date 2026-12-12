@@ -26,7 +26,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Network self-check, ported from SCC 1.6.5 {@code NetCheck}.
+ * Network self-check, ported from SCC 1.7.1 {@code NetCheck}.
  *
  * <p>Answers a {@link NetCheckPayload} request with the original findings,
  * severities and 120-entry cap; the 20-tick per-player throttle and the

@@ -8,7 +8,7 @@ import java.util.List;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Editable draft of the custom recipe flow options, ported from SCC 1.6.5
+ * Editable draft of the custom recipe flow options, ported from SCC 1.7.1
  * {@code de.scc.calculator.client.screen.CustomFlowDraft}.
  *
  * <p>This class is a direct dependency of both {@link CustomRecipeScreen} and

@@ -14,7 +14,7 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * SCC Manual item, ported from SCC 1.6.5 {@code GuideItem}.
+ * SCC Manual item, ported from SCC 1.7.1 {@code GuideItem}.
  *
  * <p>Right-clicking opens the guide on the client. The original called
  * {@code GuideOpener.open()} directly; here the client-only opener is injected

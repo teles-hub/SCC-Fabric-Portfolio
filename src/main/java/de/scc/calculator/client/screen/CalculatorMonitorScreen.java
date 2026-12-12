@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Calculator monitor screen, ported from SCC 1.6.5.
+ * Calculator monitor screen, ported from SCC 1.7.1.
  *
  * <p>Layout, widgets, states, tooltips and interactions follow the original.
  * Only the following points were adapted to the Fabric port:</p>

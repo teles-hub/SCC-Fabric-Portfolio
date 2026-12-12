@@ -38,7 +38,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the SCC 1.6.5 {@code LogicCalculatorBlockEntity}.
+ * Fabric port of the SCC 1.7.1 {@code LogicCalculatorBlockEntity}.
  *
  * <p>The logic graph evaluation, node limits, editor round-trip, redstone output,
  * live view and radio nodes follow the original. Only platform or

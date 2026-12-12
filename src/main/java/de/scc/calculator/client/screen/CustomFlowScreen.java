@@ -30,7 +30,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Visual editor for the custom recipe flow (sequence, targets, timing, energy,
- * look), ported from SCC 1.6.5
+ * look), ported from SCC 1.7.1
  * {@code de.scc.calculator.client.screen.CustomFlowScreen}.
  *
  * <p>Preserved: the sequence of waves with their nodes, the target map with its

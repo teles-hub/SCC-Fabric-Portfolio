@@ -6,7 +6,7 @@ import net.minecraft.network.chat.Component;
 
 /**
  * Pixel-art glyphs for the four security rights shown in the terminal.
- * All geometry and constants are preserved from the original SCC 1.6.5;
+ * All geometry and constants are preserved from the original SCC 1.7.1;
  * nothing here was NeoForge-specific.
  */
 public final class RightGlyphs {

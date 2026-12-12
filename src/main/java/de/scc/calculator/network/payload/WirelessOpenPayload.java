@@ -10,7 +10,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Client-to-server request to reopen the wireless terminal from the restock
- * screen's "back" button, ported from SCC 1.6.5 {@code WirelessOpenPayload}.
+ * screen's "back" button, ported from SCC 1.7.1 {@code WirelessOpenPayload}.
  */
 public record WirelessOpenPayload(boolean crafting) implements CustomPacketPayload {
     public static final Type<WirelessOpenPayload> TYPE =

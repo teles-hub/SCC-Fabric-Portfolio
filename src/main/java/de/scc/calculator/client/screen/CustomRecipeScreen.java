@@ -5,8 +5,8 @@ import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.client.PlatformNetworkClient;
 import de.scc.calculator.network.CustomProcessingCalculatorBlockEntity;
 import de.scc.calculator.network.CustomRecipe;
-import de.scc.calculator.network.ProcessingCalculatorBlockEntity;
-import de.scc.calculator.network.ProcessingCalculatorMenu;
+import de.scc.calculator.network.CustomRecipeMenu;
+import de.scc.calculator.network.SccParts;
 import de.scc.calculator.network.SubstanceItem;
 import de.scc.calculator.network.payload.CustomRecipePayload;
 import de.scc.calculator.platform.storage.SccFluidStack;
@@ -34,7 +34,7 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Custom Processing Calculator recipe editor, ported from SCC 1.6.5
+ * Custom Processing Calculator recipe editor, ported from SCC 1.7.1
  * {@code de.scc.calculator.client.screen.CustomRecipeScreen}.
  *
  * <p>Preserved: the slot tabs with page button, the 3x3 input page, the main
@@ -45,13 +45,13 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>Fabric adaptations:</p>
  * <ul>
- *   <li>{@code CustomRecipeMenu} is replaced by the existing
- *       {@link ProcessingCalculatorMenu} (the task's port binding). The menu
- *       has no {@code side()}; {@code SccParts.at(level, pos, side)} became
- *       {@link ProcessingCalculatorBlockEntity#findAt(net.minecraft.world.level.Level, net.minecraft.core.BlockPos)},
- *       which already resolves the clicked cable-bus side.</li>
- *   <li>The menu's player slots sit at {@link ProcessingCalculatorMenu#INV_Y},
- *       so the panel height follows the menu instead of the original 206 px,
+ *   <li>{@link CustomRecipeMenu} is the port's menu (player slots at
+ *       {@link CustomRecipeMenu#INV_Y}); the screen is bound to its type in
+ *       {@link ProcessingCalculatorScreens}. {@code be()} resolves the part
+ *       with {@code SccParts.at(level, menu.pos(), menu.side())}, so a
+ *       calculator hosted on a cable face is found on the clicked side.</li>
+ *   <li>The menu's player slots sit at {@link CustomRecipeMenu#INV_Y} (124),
+ *       so the panel keeps the original 206 px height,
  *       and the inventory slot frames are drawn from the menu's own slots.</li>
  *   <li>The block entity stores the full {@link CustomRecipe} value, so the
  *       draft and the durable book share one model: outputs, inputs (consumed
@@ -59,8 +59,10 @@ import org.jetbrains.annotations.Nullable;
  *       Chemical inputs travel as substance item keys, like the original.</li>
  *   <li>{@code CustomRecipePayload} is the port's
  *       {@link de.scc.calculator.network.payload.CustomRecipePayload}. It
- *       carries the menu position instead of the original cable side because
- *       the port's menu has no side. {@code save()}/{@code saveIfDirty()} keep
+ *       carries the menu position; the original cable side is still not sent
+ *       because its server handler resolves the part with
+ *       {@code ProcessingCalculatorBlockEntity.findAt}.
+ *       {@code save()}/{@code saveIfDirty()} keep
  *       the original dirty gate, and the server stores the rich recipe text
  *       directly in the book.</li>
  *   <li>{@code JeiTransfer} is not ported: {@code containerTick()} is omitted
@@ -70,12 +72,12 @@ import org.jetbrains.annotations.Nullable;
  *       {@code FluidUtil.getFluidContained} uses Fabric's
  *       {@code FluidStorage.ITEM}; fluid hover names use the bucket item's
  *       name with the registry id as fallback.</li>
- *   <li>The back rail button reopens the port's
- *       {@link ProcessingCalculatorScreen} instead of the original processor
- *       config screen.</li>
+ *   <li>The back rail button sends {@link CustomRecipeMenu#ACTION_BACK}; the
+ *       menu reopens {@link de.scc.calculator.network.ProcessingCalculatorMenu} (the port's processor
+ *       config screen).</li>
  * </ul>
  */
-public class CustomRecipeScreen extends SccContainerScreen<ProcessingCalculatorMenu> implements ViewerAreas.Ghost, SccTextInput {
+public class CustomRecipeScreen extends SccContainerScreen<CustomRecipeMenu> implements ViewerAreas.Ghost, SccTextInput {
    private static final int SLOT = 18;
    private static final int TABS_Y = 17;
    private static final int GRID_X = 14;
@@ -127,16 +129,16 @@ public class CustomRecipeScreen extends SccContainerScreen<ProcessingCalculatorM
       return this.editField >= 0;
    }
 
-   public CustomRecipeScreen(ProcessingCalculatorMenu var1, Inventory var2, Component var3) {
+   public CustomRecipeScreen(CustomRecipeMenu var1, Inventory var2, Component var3) {
       super(var1, var2, var3);
       this.imageWidth = 196;
-      this.imageHeight = ProcessingCalculatorMenu.INV_Y + 58 + 24;
+      this.imageHeight = CustomRecipeMenu.INV_Y + 58 + 24;
    }
 
    @Nullable
    private CustomProcessingCalculatorBlockEntity be() {
       if (this.minecraft != null && this.minecraft.level != null) {
-         return ProcessingCalculatorBlockEntity.findAt(this.minecraft.level, this.menu.pos()) instanceof CustomProcessingCalculatorBlockEntity var1
+         return SccParts.at(this.minecraft.level, this.menu.pos(), this.menu.side()) instanceof CustomProcessingCalculatorBlockEntity var1
             ? var1
             : null;
       } else {
@@ -230,7 +232,7 @@ public class CustomRecipeScreen extends SccContainerScreen<ProcessingCalculatorM
       this.bookButton = new SccButton(Component.translatable("scc.gui.custom.book").getString(), () -> {
          this.saveIfDirty();
          if (this.minecraft != null && this.minecraft.gameMode != null) {
-            this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, ProcessingCalculatorMenu.ACTION_OWN_BOOK);
+            this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, CustomRecipeMenu.ACTION_OWN_BOOK);
          }
       });
       this.labelBook();
@@ -238,7 +240,7 @@ public class CustomRecipeScreen extends SccContainerScreen<ProcessingCalculatorM
       this.jeiButton = new SccButton(Component.translatable("scc.gui.custom.jei").getString(), () -> {
          this.saveIfDirty();
          if (this.minecraft != null && this.minecraft.gameMode != null) {
-            this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, ProcessingCalculatorMenu.ACTION_ALSO_JEI);
+            this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, CustomRecipeMenu.ACTION_ALSO_JEI);
          }
       });
       this.labelJei();
@@ -256,10 +258,8 @@ public class CustomRecipeScreen extends SccContainerScreen<ProcessingCalculatorM
       this.buttons.add(this.rail(SccSettings.action(new SccButton(Component.translatable("scc.gui.custom.back").getString(), () -> {
          this.commitEdit();
          this.saveIfDirty();
-         if (this.minecraft != null && this.minecraft.player != null) {
-            this.minecraft.setScreen(
-               new ProcessingCalculatorScreen(this.menu, this.minecraft.player.getInventory(), Component.translatable("scc.gui.processor.title"))
-            );
+         if (this.minecraft != null && this.minecraft.gameMode != null) {
+            this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, CustomRecipeMenu.ACTION_BACK);
          }
       }), "arrow_left", Component.translatable("scc.gui.custom.back"), null)));
    }

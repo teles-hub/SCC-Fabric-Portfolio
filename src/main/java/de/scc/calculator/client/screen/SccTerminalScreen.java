@@ -17,7 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Faithful port of SCC 1.6.5 {@code TerminalScreen}: the plain storage terminal.
+ * Faithful port of SCC 1.7.1 {@code TerminalScreen}: the plain storage terminal.
  *
  * <p>Name mapping: the original {@code TerminalScreen} keeps its role as
  * {@link SccTerminalScreen}; {@code TerminalMenu} is

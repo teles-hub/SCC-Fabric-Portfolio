@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Server reply for a locate request, matching the SCC 1.6.5
+ * Server reply for a locate request, matching the SCC 1.7.1
  * {@code LocateResultPayload} contract: the search key, the total found, the
  * number of places and one entry per place (dimension, position, count, block).
  *

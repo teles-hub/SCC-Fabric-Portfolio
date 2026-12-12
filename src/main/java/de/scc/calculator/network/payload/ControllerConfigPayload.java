@@ -19,7 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 /**
  * Client request for a Calculator Controller configuration edit.
  *
- * <p>Same operation strings as the original SCC 1.6.5 payload:
+ * <p>Same operation strings as the original SCC 1.7.1 payload:
  * {@code rule:}, {@code power:}, {@code compress:}, {@code timeout:} plus the
  * ported {@code recipe:} and {@code upgrade:} prefixes. The handler validates
  * reach, menu session and the player's right before touching the controller.</p>

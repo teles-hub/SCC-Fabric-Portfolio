@@ -7,7 +7,7 @@ import java.util.concurrent.locks.LockSupport;
 
 /**
  * Watchdog that reports a craftability query running past its time limit with
- * the stack trace of the thread that owns it. Ported from SCC 1.6.5; pure Java.
+ * the stack trace of the thread that owns it. Ported from SCC 1.7.1; pure Java.
  */
 final class QueryWatch {
     private static final long LATE_NANOS = 12000000L;

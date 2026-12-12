@@ -1,0 +1,42 @@
+{
+  "parent": "scc:storage_block",
+  "display": {
+    "icon": {
+      "id": "scc:item_storage_singularity"
+    },
+    "title": {
+      "translate": "advancement.scc.singularity_storage.title"
+    },
+    "description": {
+      "translate": "advancement.scc.singularity_storage.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "code": {
+      "trigger": "minecraft:placed_block",
+      "conditions": {
+        "location": [
+          {
+            "condition": "minecraft:location_check",
+            "predicate": {
+              "block": {
+                "blocks": [
+                  "scc:item_storage_singularity",
+                  "scc:fluid_storage_singularity",
+                  "scc:energy_storage_singularity",
+                  "scc:chemical_storage_singularity",
+                  "scc:source_storage_singularity",
+                  "scc:soul_storage_singularity"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

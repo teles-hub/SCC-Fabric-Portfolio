@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * World-space range box shown while a collector or distributor screen is open.
  *
- * <p>Fabric port of SCC 1.6.5 {@code CollectorOverlay}. The NeoForge
+ * <p>Fabric port of SCC 1.7.1 {@code CollectorOverlay}. The NeoForge
  * {@code @EventBusSubscriber} + {@code RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS}
  * hook became {@link #render(WorldRenderContext)}, registered on
  * {@code WorldRenderEvents.AFTER_TRANSLUCENT} in {@link PlatformClientEvents}.

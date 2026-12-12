@@ -1,0 +1,18 @@
+{
+  "type": "scc:star_forging",
+  "input": {
+    "item": "scc:huge_calculation_crafter",
+    "count": 1
+  },
+  "matter": {
+    "item": "scc:red_dwarf_ember",
+    "count": 50
+  },
+  "result": {
+    "id": "scc:huge_calculation_crafter_red_dwarf",
+    "count": 1
+  },
+  "energy": 500000,
+  "tier": "red_dwarf",
+  "event": "normal"
+}

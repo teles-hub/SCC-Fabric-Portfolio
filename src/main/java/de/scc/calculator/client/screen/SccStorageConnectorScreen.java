@@ -32,7 +32,7 @@ import net.minecraft.world.level.material.Fluids;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Storage Connector configuration screen, ported faithfully from SCC 1.6.5
+ * Storage Connector configuration screen, ported faithfully from SCC 1.7.1
  * ({@code StorageConnectorScreen}, 1019 decompiled lines): 176x270 layout,
  * collapsing side rail, animated tank/stage, priority controls, filter grid,
  * fluid-lock stage, status lines and tooltips are preserved.

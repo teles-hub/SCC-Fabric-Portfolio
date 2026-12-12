@@ -12,7 +12,7 @@ import net.minecraft.network.chat.MutableComponent;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Client half of the terminal recipe-rule editor, ported from SCC 1.6.5.
+ * Client half of the terminal recipe-rule editor, ported from SCC 1.7.1.
  *
  * <p>Fabric adaptations:</p>
  * <ul>

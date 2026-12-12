@@ -39,7 +39,7 @@ import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
 
 /**
- * Blueprint import window, ported from SCC 1.6.5 {@code BlueprintScreen}.
+ * Blueprint import window, ported from SCC 1.7.1 {@code BlueprintScreen}.
  *
  * <p>Fabric adaptations:</p>
  * <ul>

@@ -15,7 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Faithful port of SCC 1.6.5 {@code CraftingTerminalScreen}.
+ * Faithful port of SCC 1.7.1 {@code CraftingTerminalScreen}.
  *
  * <p>Name mapping: {@code CraftingTerminalMenu} is
  * {@link SccCraftingTerminalMenu}; {@code PacketDistributor} is

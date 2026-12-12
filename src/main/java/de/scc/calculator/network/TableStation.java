@@ -43,7 +43,7 @@ import java.util.function.Predicate;
 /**
  * Enchanting-table and anvil automation of the Processing Calculator.
  *
- * <p>Ported from the original SCC 1.6.5 {@code TableStation}. The vanilla menu
+ * <p>Ported from the original SCC 1.7.1 {@code TableStation}. The vanilla menu
  * flow (fake player, XP levels, anvil cost and enchant options) is unchanged.
  * NeoForge's {@code FakePlayerFactory} becomes the Fabric fake player, and the
  * original {@code NetworkView} helpers are expressed through the aggregate

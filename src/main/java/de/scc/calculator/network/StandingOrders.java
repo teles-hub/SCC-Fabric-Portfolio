@@ -23,7 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Standing orders of an SCC network, ported from SCC 1.6.5
+ * Standing orders of an SCC network, ported from SCC 1.7.1
  * {@code StandingOrders}.
  *
  * <p>The rule model, limits ({@value #MAX_RULES} rules, {@value #MAX_JOBS} jobs),

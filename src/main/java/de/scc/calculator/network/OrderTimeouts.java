@@ -1,5 +1,6 @@
 package de.scc.calculator.network;
 
+import de.scc.calculator.SccServerConfig;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -12,13 +13,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
- * Autocrafting order timeouts, ported from SCC 1.6.5 {@code OrderTimeouts}.
+ * Autocrafting order timeouts, ported from SCC 1.7.1 {@code OrderTimeouts}.
  *
  * <p>The original read {@code SccServerConfig.orderTimeout/orderTimeoutMax} and
- * pushed the player's choice with a NeoForge payload. Those config fields do not
- * exist in the port's {@link de.scc.calculator.SccConfig} yet, so the defaults
- * are mutable fields that the integration can wire later, and the payload is
- * sent through a hook instead of {@code PacketDistributor}.</p>
+ * pushed the player's choice with a NeoForge payload. The server values are read
+ * from {@link SccServerConfig} here; the player's local choice still lives in
+ * {@link #defaultSeconds} until the client config field is ported, and the
+ * payload uses the normal Fabric networking hook.</p>
  */
 public final class OrderTimeouts {
     public static final int NEVER = 536_870_911;
@@ -27,10 +28,8 @@ public final class OrderTimeouts {
 
     private static final Map<UUID, Integer> PLAYERS = new ConcurrentHashMap<>();
 
-    /** Replaces SccServerConfig.orderTimeout (seconds, 0 = built-in default). */
+    /** Player's local choice (replaces SccConfig.orderTimeout until it is ported). */
     public static volatile int defaultSeconds;
-    /** Replaces SccServerConfig.orderTimeoutMax (seconds, 0 = no limit). */
-    public static volatile int maxSeconds;
     /** Replaces PacketDistributor.sendToServer for the player's timeout choice. */
     @Nullable public static volatile Consumer<Payload> sender;
 
@@ -47,10 +46,11 @@ public final class OrderTimeouts {
 
     public static int ticks(int timeout, int playerChoice, int fallback) {
         int seconds = timeout != 0 ? timeout : (playerChoice != 0 ? playerChoice : fallback);
-        if (seconds == 0) seconds = defaultSeconds;
+        SccServerConfig config = SccServerConfig.get();
+        if (seconds == 0) seconds = config.orderTimeout;
         if (seconds == 0) return 0;
         int ticks = seconds < 0 ? NEVER : (int) Math.min(NEVER, seconds * 20L);
-        if (maxSeconds > 0) ticks = (int) Math.min(ticks, maxSeconds * 20L);
+        if (config.orderTimeoutMax > 0) ticks = (int) Math.min(ticks, config.orderTimeoutMax * 20L);
         return ticks;
     }
 

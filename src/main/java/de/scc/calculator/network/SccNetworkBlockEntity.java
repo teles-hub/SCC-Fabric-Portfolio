@@ -113,6 +113,32 @@ public abstract class SccNetworkBlockEntity extends BlockEntity implements SccHo
         label = tag.getString("SccLabel");
     }
 
+    /** Copies this part's persisted settings without the facade or cable anchor. */
+    public CompoundTag copySettings(HolderLookup.Provider registries) {
+        CompoundTag tag = new CompoundTag();
+        saveAdditional(tag, registries);
+        tag.remove("Facade");
+        tag.remove("OnCable");
+        tag.remove("Anchors");
+        return tag;
+    }
+
+    /** Applies copied settings, keeping the current facade and cable anchor. */
+    public void pasteSettings(CompoundTag tag, HolderLookup.Provider registries) {
+        if (tag == null) return;
+        ResourceLocation previousFacade = facadeId;
+        Block previousFacadeBlock = facadeBlock;
+        boolean previousOnCable = onCable;
+        loadAdditional(tag, registries);
+        if (previousFacade != null && facadeId == null) {
+            facadeId = previousFacade;
+            facadeBlock = previousFacadeBlock;
+        }
+        if (previousOnCable) onCable = true;
+        setChanged();
+        sync();
+    }
+
     /** Parts conduct by default; endpoint-specific ports may override this. */
     public boolean conducts() { return true; }
 

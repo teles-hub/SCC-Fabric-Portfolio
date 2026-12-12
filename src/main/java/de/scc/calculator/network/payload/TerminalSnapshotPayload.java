@@ -54,6 +54,13 @@ public record TerminalSnapshotPayload(
     public static final int MAX_ENTRIES = 4096;
     /** Same bound the entry variant keys already use. */
     public static final int MAX_KEY_CHARS = 4096;
+    /**
+     * Original {@code TerminalBlockEntity.SHOWN_FULL_BUDGET}: component-heavy
+     * display stacks are dropped once the full snapshot would exceed this.
+     */
+    public static final long MAX_SHOWN_BYTES = 4_194_304L;
+    /** Original {@code shownFor}: one display stack may carry at most this much NBT. */
+    public static final int MAX_SHOWN_BYTES_PER_ITEM = 49_152;
     /** Sentinel for a fill level the server could not measure; the original block entity used -1. */
     public static final int FILL_UNKNOWN = -1;
     /** Fill levels travel in per-mille, exactly like the original synced {@code fluidFill}/{@code energyFill}. */
@@ -154,12 +161,32 @@ public record TerminalSnapshotPayload(
         buffer.writeVarInt(payload.energyPermille());
         buffer.writeVarInt(payload.warnPercent());
         buffer.writeVarInt(payload.entries().size());
+        // 1.7.1 showed-data budget: keep the packet bounded even when stored
+        // item stacks carry large component payloads. Counts always stay.
+        long shownBytes = 0L;
         for (Entry entry : payload.entries()) {
             buffer.writeUtf(entry.variantKey(), MAX_KEY_CHARS);
             buffer.writeUtf(entry.label(), 128);
             buffer.writeVarLong(entry.count());
             buffer.writeVarInt(entry.kind());
-            ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, entry.display());
+            ItemStack display = entry.display();
+            if (!display.isEmpty() && !display.getComponentsPatch().isEmpty()) {
+                net.minecraft.nbt.CompoundTag shown = null;
+                try {
+                    if (display.save(buffer.registryAccess()) instanceof net.minecraft.nbt.CompoundTag saved) {
+                        shown = saved;
+                    }
+                } catch (Throwable ignored) {
+                    // An unserialisable display must not break the snapshot.
+                }
+                if (shown == null || shown.sizeInBytes() > MAX_SHOWN_BYTES_PER_ITEM
+                        || shownBytes + shown.sizeInBytes() > MAX_SHOWN_BYTES) {
+                    display = ItemStack.EMPTY;
+                } else {
+                    shownBytes += shown.sizeInBytes();
+                }
+            }
+            ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, display);
         }
         buffer.writeVarInt(payload.reservations().size());
         for (Reservation reservation : payload.reservations()) {

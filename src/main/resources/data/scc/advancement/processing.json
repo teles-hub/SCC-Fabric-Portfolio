@@ -1,0 +1,23 @@
+{
+  "parent": "scc:crafter",
+  "display": {
+    "icon": {
+      "id": "scc:processing_calculator"
+    },
+    "title": {
+      "translate": "advancement.scc.processing.title"
+    },
+    "description": {
+      "translate": "advancement.scc.processing.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "code": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

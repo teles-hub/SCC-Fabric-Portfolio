@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.TreeSet;
 
 /**
- * Recipes tab of the Calculator Controller, ported from SCC 1.6.5
+ * Recipes tab of the Calculator Controller, ported from SCC 1.7.1
  * {@code ControllerRecipeRulesPanel}.
  *
  * <p>Recipe/material tabs, rule list, rank editor with up/down/never buttons,

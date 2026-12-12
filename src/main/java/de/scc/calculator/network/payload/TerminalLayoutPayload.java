@@ -10,7 +10,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 /**
  * Client request to persist and apply a resized terminal grid layout.
  *
- * <p>The original 1.6.5 payload carries the terminal kind so the server can
+ * <p>The original 1.7.1 payload carries the terminal kind so the server can
  * write the storage and crafting buckets independently and reopen the matching
  * menu. The port keeps the block position as an additional validation guard.</p>
  */

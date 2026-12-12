@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Recent-order request/reply, matching the SCC 1.6.5 {@code RecentOrdersPayload}
+ * Recent-order request/reply, matching the SCC 1.7.1 {@code RecentOrdersPayload}
  * contract.
  *
  * <p>The client sends {@link #OP_GET} to list, {@link #OP_FORGET} to drop keys and

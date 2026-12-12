@@ -44,7 +44,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Grid/recipe helpers behind the original order path.
  *
- * <p>Ported from SCC 1.6.5. The original started an in-memory job on a
+ * <p>Ported from SCC 1.7.1. The original started an in-memory job on a
  * Calculation Crafter; the Fabric port has no such job slots, so {@link #order}
  * queues through the terminal's planner instead (the same path the crafting
  * terminal uses). The report payload also has no port equivalent, so the

@@ -28,8 +28,8 @@ public final class SccCraftJobQueue {
     public static final int MAX_REQUIREMENTS = 64;
     public static final int MAX_KEY_LENGTH = 4_000;
     public static final int MAX_REASON_LENGTH = 128;
-    public static final long MAX_AMOUNT = 1_000_000L;
-    public static final int MAX_STEPS = 2_048;
+    public static final long MAX_AMOUNT = 999_999_999L;
+    public static final int MAX_STEPS = 4_096;
     public static final int MAX_INPUTS_PER_STEP = 64;
     public static final int MAX_INGREDIENT_KEY_LENGTH = 256;
     public static final long MAX_CRAFTS = 1_000_000_000L;
@@ -907,6 +907,37 @@ public final class SccCraftJobQueue {
                 left += Math.max(0L, plannedSteps.get(i).crafts() - doneAt(i));
             }
             return left;
+        }
+
+        /**
+         * Original {@code CraftJob.outstanding}: units of {@code key} this job
+         * still promises, counting every planned step that outputs it.
+         */
+        public long outstanding(StackKey key) {
+            if (key == null || plannedSteps.isEmpty()) return 0L;
+            String encoded = key.encode();
+            long total = 0L;
+            for (int i = 0; i < plannedSteps.size(); i++) {
+                PlannedStep step = plannedSteps.get(i);
+                if (!encoded.equals(step.outputKey())) continue;
+                long crafts = Math.max(0L, step.crafts() - doneAt(i));
+                long amount;
+                try { amount = Math.multiplyExact(crafts, step.perRun()); }
+                catch (ArithmeticException overflow) { return Long.MAX_VALUE; }
+                try { total = Math.addExact(total, amount); }
+                catch (ArithmeticException overflow) { return Long.MAX_VALUE; }
+            }
+            return total;
+        }
+
+        /** Original {@code CraftJob.builds}: any planned step outputs {@code key}. */
+        public boolean builds(StackKey key) {
+            if (key == null) return false;
+            String encoded = key.encode();
+            for (PlannedStep step : plannedSteps) {
+                if (encoded.equals(step.outputKey())) return true;
+            }
+            return false;
         }
 
         /** A non-empty recipe job is dispatchable only if every step was persisted. */

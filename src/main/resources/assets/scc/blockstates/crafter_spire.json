@@ -1,0 +1,10 @@
+{
+ "variants": {
+  "formed=false": {
+   "model": "scc:block/crafter_spire"
+  },
+  "formed=true": {
+   "model": "scc:block/crafter_spire_formed"
+  }
+ }
+}

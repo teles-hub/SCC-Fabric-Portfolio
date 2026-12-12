@@ -22,7 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Calculator Controller screen, ported from SCC 1.6.5
+ * Calculator Controller screen, ported from SCC 1.7.1
  * {@code client.screen.CalculatorControllerScreen}.
  *
  * <p>Keeps the original 230x268 layout: the status block with the star core and

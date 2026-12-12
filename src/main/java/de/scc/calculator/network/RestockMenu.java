@@ -7,7 +7,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
-/** Portable terminal restock editor, ported from SCC 1.6.5 {@code RestockMenu}. */
+/** Portable terminal restock editor, ported from SCC 1.7.1 {@code RestockMenu}. */
 public class RestockMenu extends AbstractContainerMenu {
    public static int invY() {
       return 132;

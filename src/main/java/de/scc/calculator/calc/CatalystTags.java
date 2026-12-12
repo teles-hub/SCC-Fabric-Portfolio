@@ -113,7 +113,7 @@ public final class CatalystTags {
     }
 
     /**
-     * The preserved 1.6.5 tag path uses campfire_pot_recipe, while Cobblemon
+     * The preserved 1.7.1 tag path uses campfire_pot_recipe, while Cobblemon
      * 1.8.4 registers campfire_pot, cooking_pot and cooking_pot_shapeless.
      * Expand only that legacy category; all other tags keep their original
      * machine:category key.

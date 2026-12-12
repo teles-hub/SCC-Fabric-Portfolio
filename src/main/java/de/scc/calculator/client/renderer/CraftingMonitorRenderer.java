@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * World renderer for the crafting monitor face, ported from SCC 1.6.5.
+ * World renderer for the crafting monitor face, ported from SCC 1.7.1.
  *
  * <p>The port's craft jobs expose a step summary instead of the original item
  * outstanding counts, so progress falls back to the step fraction. Status

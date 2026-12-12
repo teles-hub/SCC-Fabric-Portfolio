@@ -8,7 +8,7 @@ import java.util.Locale;
 /**
  * Original SCC progression tiers used by processing calculators and network
  * nodes. Constants, built-in limits, aliases, colors and tier progression were
- * reconstructed from SCC 1.6.5 bytecode (not inferred from item names).
+ * reconstructed from SCC 1.7.1 bytecode (not inferred from item names).
  */
 public enum SccTier implements StringRepresentable {
     BASIC("basic", 40, 1, 1_000L, 0),

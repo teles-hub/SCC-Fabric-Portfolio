@@ -19,7 +19,7 @@ import net.minecraft.world.level.block.Blocks;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the SCC 1.6.5 in-game guide screen.
+ * Fabric port of the SCC 1.7.1 in-game guide screen.
  *
  * <p>Panel geometry, sidebar paging, content scrolling, table column
  * distribution, recipe grids, chapter links, keyboard/mouse navigation and

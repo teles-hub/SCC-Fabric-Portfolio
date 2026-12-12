@@ -13,7 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Client cache for stock-history replies, ported from SCC 1.6.5
+ * Client cache for stock-history replies, ported from SCC 1.7.1
  * {@code StockHistoryClient}.
  *
  * <p>{@link #get} marks the hovered stack as wanted at most every

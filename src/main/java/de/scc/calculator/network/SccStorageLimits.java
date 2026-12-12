@@ -84,7 +84,7 @@ public final class SccStorageLimits {
         try {
             if (parent != null) Files.createDirectories(parent);
             try (Writer writer = Files.newBufferedWriter(temporary)) {
-                properties.store(writer, "SCC 1.6.5 storage capacity settings (0 or negative = unlimited)");
+                properties.store(writer, "SCC 1.7.1 storage capacity settings (0 or negative = unlimited)");
             }
             try {
                 Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

@@ -19,7 +19,7 @@ import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Recipe analysis window, ported from SCC 1.6.5 {@code AnalysisScreen}.
+ * Recipe analysis window, ported from SCC 1.7.1 {@code AnalysisScreen}.
  *
  * <p>The only adaptation is {@link AnalysisManager}: the original used
  * {@code de.scc.calculator.calc.AnalysisManager}, while the port keeps its

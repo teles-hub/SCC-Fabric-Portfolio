@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 /**
  * Item/tag/fluid filter of the original SCC Breaking Calculator. The rule
  * syntax, whitelist/blacklist semantics and NBT layout are preserved from SCC
- * 1.6.5; only the NeoForge fluid lookup was replaced by the Fabric Transfer
+ * 1.7.1; only the NeoForge fluid lookup was replaced by the Fabric Transfer
  * API.
  */
 public final class ItemFilter {

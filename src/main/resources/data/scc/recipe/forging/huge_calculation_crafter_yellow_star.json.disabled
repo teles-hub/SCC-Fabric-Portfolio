@@ -1,0 +1,18 @@
+{
+  "type": "scc:star_forging",
+  "input": {
+    "item": "scc:huge_calculation_crafter_red_dwarf",
+    "count": 1
+  },
+  "matter": {
+    "item": "scc:sun_core",
+    "count": 50
+  },
+  "result": {
+    "id": "scc:huge_calculation_crafter_yellow_star",
+    "count": 1
+  },
+  "energy": 2000000,
+  "tier": "yellow_star",
+  "event": "normal"
+}

@@ -20,7 +20,7 @@ import java.util.Map.Entry;
 /**
  * Groups the items of one machine family by tier so the terminal can show a
  * single icon per family. All matching rules and constants are preserved from
- * the original SCC 1.6.5; nothing here was NeoForge-specific.
+ * the original SCC 1.7.1; nothing here was NeoForge-specific.
  */
 public final class TierFamilies {
     @Nullable

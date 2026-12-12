@@ -21,7 +21,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the 1.6.5 Calculation Crafter.
+ * Fabric port of the 1.7.1 Calculation Crafter.
  *
  * <p>It is a network machine endpoint, not a GUI block: right-clicking reports
  * the tier and the connected network. The actual crafting-table operation is

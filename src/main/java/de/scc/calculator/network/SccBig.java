@@ -24,7 +24,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Splits payloads larger than the Minecraft packet limit into parts.
  *
- * <p>Ported from the original SCC 1.6.5 {@code SccBig}. The NeoForge
+ * <p>Ported from the original SCC 1.7.1 {@code SccBig}. The NeoForge
  * {@code PacketDistributor} calls became {@link PlatformNetwork#sendToPlayer}
  * and {@link PlatformNetworkClient#sendToServer}; NeoForge's
  * {@code ConnectionType} is not needed on Fabric because

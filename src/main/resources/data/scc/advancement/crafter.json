@@ -1,0 +1,42 @@
+{
+  "parent": "scc:stored",
+  "display": {
+    "icon": {
+      "id": "scc:calculation_crafter"
+    },
+    "title": {
+      "translate": "advancement.scc.crafter.title"
+    },
+    "description": {
+      "translate": "advancement.scc.crafter.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "code": {
+      "trigger": "minecraft:placed_block",
+      "conditions": {
+        "location": [
+          {
+            "condition": "minecraft:location_check",
+            "predicate": {
+              "block": {
+                "blocks": [
+                  "scc:calculation_crafter",
+                  "scc:calculation_crafter_red_dwarf",
+                  "scc:calculation_crafter_yellow_star",
+                  "scc:calculation_crafter_blue_giant",
+                  "scc:calculation_crafter_neutron_star",
+                  "scc:calculation_crafter_singularity"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

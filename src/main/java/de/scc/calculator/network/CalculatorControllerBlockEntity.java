@@ -27,7 +27,7 @@ import java.util.UUID;
  * Calculator Controller: the network's power meter, security owner and
  * tier-upgrade entry point.
  *
- * <p>Ported from SCC 1.6.5 {@code CalculatorControllerBlockEntity}. Energy is
+ * <p>Ported from SCC 1.7.1 {@code CalculatorControllerBlockEntity}. Energy is
  * billed once per second ({@link PowerLedger}) from a local FE buffer refilled
  * from the network's real energy stores; the NeoForge capability is replaced by
  * the Fabric energy endpoint registered in {@link ControllerRegistry}.</p>

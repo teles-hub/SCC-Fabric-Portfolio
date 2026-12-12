@@ -1,0 +1,23 @@
+{
+  "parent": "scc:multistep",
+  "display": {
+    "icon": {
+      "id": "scc:job_accelerator"
+    },
+    "title": {
+      "translate": "advancement.scc.big_job.title"
+    },
+    "description": {
+      "translate": "advancement.scc.big_job.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "code": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

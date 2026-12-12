@@ -10,7 +10,7 @@ import java.util.Map;
 
 /**
  * Registry-independent long-capacity chemical tank store reconstructed from
- * SCC 1.6.5. The optional Mekanism-facing wrapper can delegate to this class.
+ * SCC 1.7.1. The optional Mekanism-facing wrapper can delegate to this class.
  */
 public final class SccChemicalStore implements SccChemicalAccess {
     private int tanks;

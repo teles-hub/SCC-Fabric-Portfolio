@@ -39,7 +39,7 @@ import net.minecraft.world.level.block.state.properties.Property;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Shared Create helpers. Ported from SCC 1.6.5 {@code compat.create.CreateKit}.
+ * Shared Create helpers. Ported from SCC 1.7.1 {@code compat.create.CreateKit}.
  *
  * <p>Fabric adaptation: NeoForge {@code IItemHandler}/{@code ItemStackHandler}/
  * {@code FluidStack} and {@code getCapability(ItemHandler.BLOCK, ...)} are the

@@ -7,7 +7,7 @@ import net.minecraft.client.Minecraft;
 /**
  * Client-side compute budget of the terminal.
  *
- * <p>Faithful port of SCC 1.6.5 {@code ClientBudget}: the same FPS scaling,
+ * <p>Faithful port of SCC 1.7.1 {@code ClientBudget}: the same FPS scaling,
  * the same pause windows after expensive work and the same once-a-minute
  * report. Only the imports change; Fabric keeps
  * {@link Minecraft#getFps()} and {@link StackKey#reportSpread()}.</p>

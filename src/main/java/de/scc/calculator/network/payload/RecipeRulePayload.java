@@ -21,7 +21,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Terminal recipe-rule edit, matching the SCC 1.6.5 {@code RecipeRulePayload}
+ * Terminal recipe-rule edit, matching the SCC 1.7.1 {@code RecipeRulePayload}
  * contract.
  *
  * <p>The client sends one encoded operation ({@code pick}, {@code front},

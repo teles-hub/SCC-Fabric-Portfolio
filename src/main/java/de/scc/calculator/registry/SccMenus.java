@@ -1,6 +1,7 @@
 package de.scc.calculator.registry;
 
 import de.scc.calculator.network.RestockMenu;
+import de.scc.calculator.network.SccGreatCrafterMenu;
 import de.scc.calculator.network.SccTerminalMenu;
 import de.scc.calculator.network.StarQuarryMenu;
 import de.scc.calculator.network.SccCraftingTerminalMenu;
@@ -31,6 +32,8 @@ public final class SccMenus {
             PlatformRegistry.registerExtendedMenu("crafting_terminal", SccCraftingTerminalMenu::new, TerminalMenuOpenData.STREAM_CODEC);
     public static final SccHolder<ExtendedScreenHandlerType<StarQuarryMenu, BlockPos>> QUARRY =
             PlatformRegistry.registerBlockMenu("star_quarry", StarQuarryMenu::new);
+    public static final SccHolder<ExtendedScreenHandlerType<SccGreatCrafterMenu, BlockPos>> GREAT_CRAFTER =
+            PlatformRegistry.registerBlockMenu("great_crafter", SccGreatCrafterMenu::new);
 
     public static final SccHolder<ExtendedScreenHandlerType<SccRedstoneEmitterMenu, BlockPos>> REDSTONE_EMITTER =
             PlatformRegistry.registerBlockMenu("redstone_emitter", SccRedstoneEmitterMenu::new);

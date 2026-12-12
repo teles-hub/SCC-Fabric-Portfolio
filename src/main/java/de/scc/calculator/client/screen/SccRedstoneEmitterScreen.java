@@ -18,7 +18,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the SCC 1.6.5 Redstone Emitter screen.
+ * Fabric port of the SCC 1.7.1 Redstone Emitter screen.
  *
  * <p>Layout, the animated stage (stock bar, threshold marker, torch and
  * sparks), the amount field with its expression hint, the minus/plus and

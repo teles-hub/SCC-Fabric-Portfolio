@@ -1,0 +1,23 @@
+{
+  "parent": "scc:crafter",
+  "display": {
+    "icon": {
+      "id": "scc:crafting_terminal"
+    },
+    "title": {
+      "translate": "advancement.scc.autocraft.title"
+    },
+    "description": {
+      "translate": "advancement.scc.autocraft.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "code": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

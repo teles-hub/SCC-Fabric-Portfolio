@@ -2,6 +2,9 @@ package de.scc.calculator;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import de.scc.calculator.data.SccBalance;
+import de.scc.calculator.network.SccStorageLimits;
+import de.scc.calculator.network.SccTier;
 import de.scc.calculator.network.StorageTier;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -22,7 +25,7 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class SccServerConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static SccServerConfig INSTANCE;
-    public boolean power = true;
+    public boolean power = false;
     public boolean requireController = true;
     public int controllerCapacity = 4000000;
     public int controllerTransfer = 100000;
@@ -102,6 +105,7 @@ public final class SccServerConfig {
     public boolean factoryLog = true;
     public boolean furnaceXp = true;
     public boolean bredSeedsAsIngredients = true;
+    public boolean enchantedAsIngredients = true;
     public boolean ae2Provider = true;
     public int cradleSpeed = 100;
     public int cradleRange = 64;
@@ -255,8 +259,32 @@ public final class SccServerConfig {
     }
 
     public static void changed() {
+        SccServerConfig config = get();
+        // Storage limits and calculator tier values live in this server config in
+        // the original; the Fabric-side store/properties file is only a legacy view.
+        for (String prefix : STORAGE_PREFIXES) {
+            for (int tier = 0; tier < TIER_SUFFIXES.length; tier++) {
+                SccStorageLimits.set(prefix, tier, config.tiered(prefix, tier));
+            }
+        }
         StorageTier.reloadLimits();
-        // shortcut: SccBalance's datapack tier overrides are not ported; storage limits are the only reloadable config here.
+        for (SccTier tier : SccTier.values()) {
+            int index = tier.ordinal();
+            long ticks = config.tiered("calcTicksPerOperation", index);
+            long jobs = config.tiered("calcParallelJobs", index);
+            long energy = config.tiered("calcEnergyPerTick", index);
+            long range = config.tiered("calcRangeBonus", index);
+            SccBalance.TierValues builtIn = tier.builtIn();
+            SccBalance.TierValues values = ticks <= 0L && jobs <= 0L && energy < 0L && range < 0L
+                    ? builtIn
+                    : new SccBalance.TierValues(
+                            ticks > 0L ? (int) Math.min(72000L, ticks) : builtIn.ticksPerOperation(),
+                            jobs > 0L ? (int) Math.min(4096L, jobs) : builtIn.parallelJobs(),
+                            energy >= 0L ? energy : builtIn.energyPerTick(),
+                            range >= 0L ? (int) Math.min(1000000L, range) : builtIn.rangeBonus());
+            tier.balance(values.ticksPerOperation(), values.parallelJobs(),
+                    values.energyRate(), values.rangeBonus());
+        }
     }
 
     public static Map<String, SccServerConfig.Setting> settings() {
@@ -1588,11 +1616,7 @@ public final class SccServerConfig {
         }
 
         if (this.powerVersion < 2) {
-            if (!this.power) {
-                this.power = true;
-                SuperCoolCalculator.LOGGER.info("[SCC] Power mode is now on by default - switch it off with /scc power off if you do not want it.");
-            }
-
+            // Cobbleverse: power is off by default. Keep an explicit value, only advance the version.
             this.powerVersion = 2;
         }
 

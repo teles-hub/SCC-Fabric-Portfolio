@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Random;
 
 /**
- * Procedural drawing effects reconstructed from the original SCC 1.6.5
+ * Procedural drawing effects reconstructed from the original SCC 1.7.1
  * {@code StarFx}. All geometry, colors and animation constants are preserved;
  * only the NeoForge-specific "active" lookup was adapted to the Fabric port,
  * where each network block declares its own {@code active} property instead of

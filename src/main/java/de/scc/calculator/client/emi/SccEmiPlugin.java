@@ -56,7 +56,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * EMI plugin, ported from SCC 1.6.5 {@code compat.emi.SccEmiPlugin}.
+ * EMI plugin, ported from SCC 1.7.1 {@code compat.emi.SccEmiPlugin}.
  *
  * <p>Registered through the {@code emi} entrypoint of {@code fabric.mod.json}
  * (the {@code @EmiEntrypoint} annotation is a Forge-only marker and is omitted).

@@ -12,6 +12,7 @@ import de.scc.calculator.platform.storage.SccItemHandler;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.fabricmc.fabric.api.transfer.v1.storage.StorageView;
 import team.reborn.energy.api.EnergyStorage;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import de.scc.calculator.platform.storage.SccTransactions;
@@ -23,6 +24,9 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Fabric-side local storage block entity. It composes SccStorageData while inheriting
@@ -179,13 +183,15 @@ public final class SccStorageBlockEntity extends SccStorageConnectorBlockEntity 
     public long[] slotUsage() { return storage.slotUsage(); }
     public boolean emptyStore() { return storage.empty(); }
 
-    /** Moves all local item entries into other writable network endpoints atomically. */
+    /** Moves all local item or fluid entries into other writable network endpoints atomically. */
     public long drainIntoNetwork() {
         Level currentLevel = level;
-        if (currentLevel == null || currentLevel.isClientSide || kind() != SccStorageBlock.Kind.ITEM
-                || itemTransfer == null) return 0L;
+        if (currentLevel == null || currentLevel.isClientSide) return 0L;
         SccNetworkView network = SccNetworkCache.view(currentLevel, worldPosition);
         if (!network.online()) return 0L;
+        // 1.7.1 drains fluid storages too; the port keeps the same transactional shape.
+        if (kind() == SccStorageBlock.Kind.FLUID) return drainFluidsIntoNetwork(network);
+        if (kind() != SccStorageBlock.Kind.ITEM || itemTransfer == null) return 0L;
         long movedTotal = 0L;
         for (net.minecraft.world.item.ItemStack snapshot : storage.items().entries().stream()
                 .map(net.minecraft.world.item.ItemStack::copy).toList()) {
@@ -200,6 +206,36 @@ public final class SccStorageBlockEntity extends SccStorageConnectorBlockEntity 
                 transaction.commit();
                 movedTotal += inserted;
             }
+        }
+        return movedTotal;
+    }
+
+    private long drainFluidsIntoNetwork(SccNetworkView network) {
+        if (fluidTransfer == null) return 0L;
+        List<FluidVariant> variants = new ArrayList<>();
+        List<Long> amounts = new ArrayList<>();
+        for (StorageView<FluidVariant> view : fluidTransfer) {
+            FluidVariant variant = view.getResource();
+            if (variant.isBlank() || view.getAmount() <= 0L || variants.contains(variant)) continue;
+            variants.add(variant);
+            amounts.add(view.getAmount());
+        }
+        long movedTotal = 0L;
+        for (int index = 0; index < variants.size(); index++) {
+            FluidVariant variant = variants.get(index);
+            try (Transaction transaction = SccTransactions.open()) {
+                long extracted = fluidTransfer.extract(variant, amounts.get(index), transaction);
+                if (extracted <= 0L) continue;
+                long inserted = network.insertFluidExcluding(this, variant, extracted, transaction);
+                long remainder = extracted - inserted;
+                if (remainder > 0L) fluidTransfer.insert(variant, remainder, transaction);
+                transaction.commit();
+                movedTotal += inserted;
+            }
+        }
+        if (movedTotal > 0L) {
+            setChanged();
+            sync();
         }
         return movedTotal;
     }
@@ -249,7 +285,8 @@ public final class SccStorageBlockEntity extends SccStorageConnectorBlockEntity 
      * no item/fluid/energy operation has fired the changed callback.
      */
     public static void serverTick(Level level, BlockPos pos, BlockState state, SccStorageBlockEntity blockEntity) {
-        if (level.isClientSide || level.getGameTime() % 20L != 0L) return;
+        // 1.7.1 staggers the 20-tick refresh across storage blocks by position.
+        if (level.isClientSide || (level.getGameTime() + (pos.asLong() & 15L)) % 20L != 0L) return;
         BlockState partState = blockEntity.getBlockState();
         if (!partState.hasProperty(FabricSccStorageBlock.FILL)) return;
         int fill = FabricSccStorageBlock.fillLevel(blockEntity.fillUsed(), blockEntity.fillTotal());

@@ -29,7 +29,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Alternative-ingredient chooser for a rejected or missing craft input.
  *
- * <p>Ported from SCC 1.6.5. Fabric adaptations only: the server send goes
+ * <p>Ported from SCC 1.7.1. Fabric adaptations only: the server send goes
  * through {@link SccBigClient} instead of {@code SccBig.toServer}, and sounds
  * come from the port's {@link SccSounds}. The terminal is still addressed by
  * its {@link BlockPos}, exactly as the original did here.</p>

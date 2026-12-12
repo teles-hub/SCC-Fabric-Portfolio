@@ -10,7 +10,8 @@ import de.scc.calculator.network.QuarrySurveyItem;
 import de.scc.calculator.network.SccFacadeItem;
 import de.scc.calculator.network.WirelessTerminalItem;
 import de.scc.calculator.network.DesignBrushItem;
-import de.scc.calculator.network.GuideItem;
+import de.scc.calculator.network.PortableScannerItem;
+import de.scc.calculator.network.SettingsCardItem;import de.scc.calculator.network.GuideItem;
 import de.scc.calculator.network.WrenchItem;
 import de.scc.calculator.network.NetworkToolItem;
 import de.scc.calculator.platform.registry.PlatformRegistry;
@@ -100,7 +101,9 @@ public final class SccItems {
     public static final SccHolder<QuarryCardItem> QUARRY_CARD_ORES = card(QuarryCardItem.Kind.ORES);
     public static final SccHolder<QuarryCardItem> QUARRY_CARD_FLUIDS = card(QuarryCardItem.Kind.FLUIDS);
     public static final SccHolder<QuarryCardItem> QUARRY_CARD_FILL = card(QuarryCardItem.Kind.FILL);
+    public static final SccHolder<QuarryCardItem> QUARRY_CARD_SMELT = card(QuarryCardItem.Kind.SMELT);
     public static final SccHolder<QuarryCardItem> QUARRY_CARD_ORBITAL = card(QuarryCardItem.Kind.ORBITAL);
+    public static final SccHolder<QuarryCardItem> QUARRY_CARD_FILTER = card(QuarryCardItem.Kind.FILTER);
 
     public static final SccHolder<DesignBrushItem> DESIGN_BRUSH = PlatformRegistry.registerItem(
             "design_brush", () -> new DesignBrushItem(new Item.Properties().stacksTo(1)));
@@ -110,6 +113,12 @@ public final class SccItems {
 
     public static final SccHolder<NetworkToolItem> NETWORK_TOOL = PlatformRegistry.registerItem(
             "network_tool", () -> new NetworkToolItem(new Item.Properties().stacksTo(1)));
+
+    public static final SccHolder<PortableScannerItem> PORTABLE_SCANNER = PlatformRegistry.registerItem(
+            "portable_scanner", () -> new PortableScannerItem(new Item.Properties().stacksTo(1)));
+
+    public static final SccHolder<SettingsCardItem> SETTINGS_CARD = PlatformRegistry.registerItem(
+            "settings_card", () -> new SettingsCardItem(new Item.Properties().stacksTo(1)));
 
     public static final SccHolder<GuideItem> GUIDE = PlatformRegistry.registerItem(
             "guide", () -> new GuideItem(new Item.Properties().stacksTo(1)));

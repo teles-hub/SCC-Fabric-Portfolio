@@ -3,7 +3,7 @@ package de.scc.calculator.client.guide;
 import net.minecraft.client.Minecraft;
 
 /**
- * Fabric port of the SCC 1.6.5 guide opener: opens {@link GuideScreen} on top
+ * Fabric port of the SCC 1.7.1 guide opener: opens {@link GuideScreen} on top
  * of the current screen, optionally jumping to a chapter/head anchor.
  */
 public final class GuideOpener {

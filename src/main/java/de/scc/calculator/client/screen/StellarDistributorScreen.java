@@ -23,7 +23,7 @@ import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Stellar Distributor screen, ported faithfully from SCC 1.6.5
+ * Stellar Distributor screen, ported faithfully from SCC 1.7.1
  * ({@code StellarDistributorScreen}, 617 decompiled lines): 176x222 layout,
  * side rail, animated distribution stage with target beams, status and count
  * lines, the scrollable target list with link/unlink and include/exclude

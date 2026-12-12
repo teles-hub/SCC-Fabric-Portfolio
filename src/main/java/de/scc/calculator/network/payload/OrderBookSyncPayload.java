@@ -8,7 +8,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /**
- * Order-book snapshot, matching the SCC 1.6.5 {@code OrderBookSyncPayload}
+ * Order-book snapshot, matching the SCC 1.7.1 {@code OrderBookSyncPayload}
  * contract: the terminal position plus one {@link CompoundTag}.
  *
  * <p>The tag carries {@code lists} (the persisted order lists), {@code watch}

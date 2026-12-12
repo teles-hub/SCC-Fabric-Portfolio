@@ -11,7 +11,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * Analysis progress panel, ported from SCC 1.6.5 {@code AnalysisHud}.
+ * Analysis progress panel, ported from SCC 1.7.1 {@code AnalysisHud}.
  *
  * <p>The in-world panel is drawn from the HUD callback. The NeoForge
  * {@code ScreenEvent.Render.Post} and {@code ScreenEvent.MouseButtonPressed.Pre}
@@ -39,6 +39,11 @@ public final class AnalysisHud {
     }
 
     private static boolean visible() {
+        if (Minecraft.getInstance().level == null) {
+            wasRunning = false;
+            doneUntil = 0L;
+            return false;
+        }
         AnalysisManager manager = AnalysisManager.get();
         boolean running = manager.isRunning() && manager.plan() == null;
         if (wasRunning && !running && manager.isReady()) {
@@ -80,7 +85,6 @@ public final class AnalysisHud {
             if (!(mouseX < buttonX) && !(mouseX >= buttonX + buttonW)
                     && !(mouseY < buttonY) && !(mouseY >= buttonY + 12)) {
                 AnalysisScreen.open(Minecraft.getInstance().screen, null);
-                buttonShown = false;
                 return false;
             }
         }

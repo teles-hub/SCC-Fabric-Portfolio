@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Client-side order-book state, ported from SCC 1.6.5 {@code OrderBookClient}.
+ * Client-side order-book state, ported from SCC 1.7.1 {@code OrderBookClient}.
  *
  * <p>The server payload contract is unchanged (see {@link OrderBookPayload});
  * the only platform adaptations are the Fabric send path and the port's

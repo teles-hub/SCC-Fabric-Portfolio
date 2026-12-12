@@ -25,7 +25,7 @@ import net.minecraft.world.item.Item.TooltipContext;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Parsed terminal search, ported from SCC 1.6.5.
+ * Parsed terminal search, ported from SCC 1.7.1.
  *
  * <p>Fabric adaptations: {@code ModList} becomes {@link FabricLoader}; the
  * Apothic affix search text is not part of the port, so the tooltip blob only

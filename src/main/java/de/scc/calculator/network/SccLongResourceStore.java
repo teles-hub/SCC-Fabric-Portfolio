@@ -6,7 +6,7 @@ import java.util.Objects;
 
 /**
  * Shared implementation for SCC's long-valued resource stores.
- * A negative capacity denotes an unlimited store, matching SCC 1.6.5.
+ * A negative capacity denotes an unlimited store, matching SCC 1.7.1.
  */
 abstract class SccLongResourceStore implements LongStoreHandler {
     private long capacity;

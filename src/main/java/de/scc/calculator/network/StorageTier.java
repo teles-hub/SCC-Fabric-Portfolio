@@ -4,7 +4,7 @@ import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.block.Block;
 
 /**
- * Storage capacity tiers reconstructed from SCC 1.6.5 bytecode.
+ * Storage capacity tiers reconstructed from SCC 1.7.1 bytecode.
  * A configured value <= 0 means unlimited, matching the original server config.
  */
 public enum StorageTier implements StringRepresentable {

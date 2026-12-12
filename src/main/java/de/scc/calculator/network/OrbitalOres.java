@@ -49,7 +49,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Dimension-aware orbital ore pool for the Star Quarry.
  *
- * <p>This is the Fabric extraction of the original 1.6.5 orbital miner. It
+ * <p>This is the Fabric extraction of the original 1.7.1 orbital miner. It
  * reads the worldgen ore features of the quarry's own dimension, applies the
  * shipped balance weights and returns real block drops with the quarry tool.
  * When worldgen cannot be inspected, callers fall back to the tier loot table.

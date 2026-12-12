@@ -22,7 +22,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Places an order for a terminal item: plan first, then send it.
  *
- * <p>Ported from SCC 1.6.5 {@code client.screen.OrderClient}. Fabric
+ * <p>Ported from SCC 1.7.1 {@code client.screen.OrderClient}. Fabric
  * adaptations:</p>
  * <ul>
  *   <li>{@code SccBig.toServer} becomes {@link SccBigClient#toServer}.</li>

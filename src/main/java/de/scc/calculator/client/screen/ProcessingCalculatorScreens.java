@@ -1,5 +1,6 @@
 package de.scc.calculator.client.screen;
 
+import de.scc.calculator.network.CustomRecipeMenu;
 import de.scc.calculator.network.ProcessingCalculatorRegistry;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -18,5 +19,6 @@ public final class ProcessingCalculatorScreens {
     public static void register() {
         MenuScreens.register(ProcessingCalculatorRegistry.PROCESSING_MENU.get(), ProcessingCalculatorScreen::new);
         MenuScreens.register(ProcessingCalculatorRegistry.TRANSFER_MENU.get(), TransferCalculatorScreen::new);
+        MenuScreens.register(CustomRecipeMenu.TYPE.get(), CustomRecipeScreen::new);
     }
 }

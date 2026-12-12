@@ -26,7 +26,7 @@ import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * SCC settings screen, ported from SCC 1.6.5 {@code SccSettingsScreen}.
+ * SCC settings screen, ported from SCC 1.7.1 {@code SccSettingsScreen}.
  *
  * <p>The row model ({@link Row}/{@link Choice}), the scrollable panel, the
  * design dropdown with its live 3D preview, the animated switches and the font
@@ -166,6 +166,20 @@ public class SccSettingsScreen extends Screen {
         this.rows.add(timeout);
         this.rows.add(new Row(2, Component.translatable("scc.settings.storageWarnings"),
                 () -> config.storageWarnings, value -> config.storageWarnings = value, null, always));
+        this.rows.add(new Row(2, Component.translatable("scc.settings.bredSeedsAsIngredients"),
+                () -> config.bredSeedsAsIngredients, value -> config.bredSeedsAsIngredients = value, null, always));
+        this.rows.add(new Row(2, Component.translatable("scc.settings.showReservedSeparately"),
+                () -> config.showReservedSeparately, value -> config.showReservedSeparately = value, null, always));
+        this.rows.add(new Row(2, Component.translatable("scc.settings.pickKeepTools"),
+                () -> config.pickKeepTools, value -> config.pickKeepTools = value, null, always));
+        this.rows.add(new Row(2, Component.translatable("scc.settings.stockTooltip"),
+                () -> config.stockTooltip, value -> config.stockTooltip = value, null, always));
+        this.rows.add(new Row(2, Component.translatable("scc.settings.enchantedAsIngredients"),
+                () -> config.enchantedAsIngredients, value -> {
+                    config.enchantedAsIngredients = value;
+                    de.scc.calculator.client.PlatformNetworkClient.sendToServer(
+                            new de.scc.calculator.network.EnchantedUse.Payload(value));
+                }, null, always));
 
         this.rows.add(new Row(0, Component.translatable("scc.settings.section.sounds"),
                 () -> config.sounds, value -> config.sounds = value, null, always));

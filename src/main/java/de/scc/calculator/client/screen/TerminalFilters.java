@@ -18,7 +18,7 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Filter popup and row filter for the terminal, ported from SCC 1.6.5.
+ * Filter popup and row filter for the terminal, ported from SCC 1.7.1.
  *
  * <p>Fabric adaptations: {@code ModList} becomes {@link FabricLoader} and
  * {@code TerminalBlockEntity.Entry} becomes

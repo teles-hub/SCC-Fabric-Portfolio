@@ -13,6 +13,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -20,15 +21,18 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import org.jetbrains.annotations.Nullable;
 import net.minecraft.world.level.storage.loot.LootParams;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Basic six-way SCC cable. It connects adjacent SCC network nodes only. */
-public final class SccCableBlock extends Block implements EntityBlock, SccFacadeFaces {
+public final class SccCableBlock extends Block implements EntityBlock, SccFacadeFaces, SimpleWaterloggedBlock {
     public static final MapCodec<SccCableBlock> CODEC = simpleCodec(SccCableBlock::new);
     public static final BooleanProperty NORTH = BooleanProperty.create("north");
     public static final BooleanProperty EAST = BooleanProperty.create("east");
@@ -37,14 +41,15 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
     public static final BooleanProperty UP = BooleanProperty.create("up");
     public static final BooleanProperty DOWN = BooleanProperty.create("down");
     public static final BooleanProperty COVERED = SccFacadeShell.COVERED;
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
-    private static final VoxelShape CORE = box(5, 5, 5, 11, 11, 11);
-    private static final VoxelShape DOWN_ARM = box(5, 0, 5, 11, 5, 11);
-    private static final VoxelShape UP_ARM = box(5, 11, 5, 11, 16, 11);
-    private static final VoxelShape NORTH_ARM = box(5, 5, 0, 11, 11, 5);
-    private static final VoxelShape SOUTH_ARM = box(5, 5, 11, 11, 11, 16);
-    private static final VoxelShape WEST_ARM = box(0, 5, 5, 5, 11, 11);
-    private static final VoxelShape EAST_ARM = box(11, 5, 5, 16, 11, 11);
+    private static final VoxelShape CORE = box(6, 6, 6, 10, 10, 10);
+    private static final VoxelShape DOWN_ARM = box(6, 0, 6, 10, 6, 10);
+    private static final VoxelShape UP_ARM = box(6, 10, 6, 10, 16, 10);
+    private static final VoxelShape NORTH_ARM = box(6, 6, 0, 10, 10, 6);
+    private static final VoxelShape SOUTH_ARM = box(6, 6, 10, 10, 10, 16);
+    private static final VoxelShape WEST_ARM = box(0, 6, 6, 6, 10, 10);
+    private static final VoxelShape EAST_ARM = box(10, 6, 6, 16, 10, 10);
     private static final Direction[] DIRECTIONS = {
             Direction.DOWN, Direction.UP, Direction.NORTH,
             Direction.SOUTH, Direction.WEST, Direction.EAST
@@ -54,7 +59,8 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
         super(properties);
         registerDefaultState(defaultBlockState()
                 .setValue(NORTH, false).setValue(EAST, false).setValue(SOUTH, false)
-                .setValue(WEST, false).setValue(UP, false).setValue(DOWN, false).setValue(COVERED, false));
+                .setValue(WEST, false).setValue(UP, false).setValue(DOWN, false)
+                .setValue(COVERED, false).setValue(WATERLOGGED, false));
     }
 
     public static BlockBehaviour.Properties deviceProperties() {
@@ -68,12 +74,13 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(NORTH, EAST, SOUTH, WEST, UP, DOWN, COVERED);
+        builder.add(NORTH, EAST, SOUTH, WEST, UP, DOWN, COVERED, WATERLOGGED);
     }
 
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
-        BlockState state = defaultBlockState();
+        BlockState state = defaultBlockState().setValue(WATERLOGGED,
+                context.getLevel().getFluidState(context.getClickedPos()).getType() == Fluids.WATER);
         for (Direction direction : DIRECTIONS) {
             state = state.setValue(propertyFor(direction), isNetworkBlock(
                     context.getLevel(), context.getClickedPos().relative(direction), direction.getOpposite()));
@@ -84,6 +91,7 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
     @Override
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                      LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (state.getValue(WATERLOGGED)) level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         BlockState updated = state.setValue(propertyFor(direction), isNetworkBlock(level, neighborPos, direction.getOpposite()));
         if (level instanceof Level world) SccNetworkCache.invalidate(world);
         return super.updateShape(updated, direction, neighborState, level, pos, neighborPos);
@@ -129,6 +137,11 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
             return InteractionResult.CONSUME;
         }
         return InteractionResult.PASS;
+    }
+
+    @Override
+    public FluidState getFluidState(BlockState state) {
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
     }
 
     @Nullable
@@ -206,11 +219,19 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
         // faces represented by their own state. Never connect merely because a
         // compatible block is adjacent: ask the endpoint for its port.
         if (entity instanceof NetworkNode node) return node.canConnect(faceTowardCable);
-        if (entity == null && (state.getBlock() instanceof SccWirelessTransmitterBlock
-                || state.getBlock() instanceof SccWirelessReceiverBlock
-                || state.getBlock() instanceof StarQuarryBlock)) {
+        if (entity == null && state.getBlock() instanceof SccWirelessTransmitterBlock) {
+            return state.getValue(SccWirelessTransmitterBlock.propertyFor(faceTowardCable));
+        }
+        if (entity == null && state.getBlock() instanceof SccWirelessReceiverBlock) {
+            return state.getValue(SccWirelessReceiverBlock.propertyFor(faceTowardCable));
+        }
+        if (entity == null && state.getBlock() instanceof StarQuarryBlock) {
             // A neighbour's BlockEntity is created after its block state. Keep
             // the structural link until the endpoint's own updateShape runs.
+            return true;
+        }
+        if (entity == null && state.getBlock() instanceof SccNetworkMember) {
+            // Multiblock parts are network members without their own entity.
             return true;
         }
         return level instanceof Level world && entity != null

@@ -20,7 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Recipe and material rules of an SCC network, ported from SCC 1.6.5
+ * Recipe and material rules of an SCC network, ported from SCC 1.7.1
  * {@code RecipeRules}.
  *
  * <p>The rule model, limits, encoding and application are unchanged. Two

@@ -6,7 +6,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Link-beam toggle state shared by the distributor screen and its rail button.
  *
- * <p>Fabric port of SCC 1.6.5 {@code DistributorOverlay}. Only the stateful half
+ * <p>Fabric port of SCC 1.7.1 {@code DistributorOverlay}. Only the stateful half
  * is ported: the world-space beam rendering ({@code DistributorOverlay.java:52-134}
  * in the original) depends on the world-space {@code client.star.StarFx}
  * ({@code ribbon}, {@code glow(RenderType)}, the {@code BEAM} render type) and on

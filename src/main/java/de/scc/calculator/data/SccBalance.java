@@ -42,7 +42,7 @@ public final class SccBalance {
      * Orbital mining values from {@code data/scc/scc_balance/orbital/ores.json}.
      *
      * <p>The Fabric core does not reload server datapacks for balance domains
-     * yet, so these are the shipped 1.6.5 defaults. They are immutable and can
+     * yet, so these are the shipped 1.7.1 defaults. They are immutable and can
      * be replaced by a datapack loader later without changing callers.
      * Registry keys are strings so this balance class stays independent of the
      * Minecraft classpath (the tier/registry contract tests compile it alone).</p>

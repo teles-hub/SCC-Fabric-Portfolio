@@ -88,6 +88,7 @@ public final class TierUpgradeItem extends Item {
             return InteractionResult.FAIL;
         }
         if (player == null || !player.getAbilities().instabuild) context.getItemInHand().shrink(1);
+        SccAdvancements.tierUpgraded(player);
         UpgradeEffect.play(level, pos, from.color(), to.color(), to.step());
         say(player, "scc.msg.upgrade.done", Component.translatable("scc.tier." + to.id()));
         return InteractionResult.SUCCESS;

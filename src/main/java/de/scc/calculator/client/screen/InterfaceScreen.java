@@ -23,7 +23,7 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the SCC 1.6.5 Interface screen.
+ * Fabric port of the SCC 1.7.1 Interface screen.
  *
  * <p>The layout, the nine template slots over the nine buffer slots, the
  * animated links, the state dots, the full/low/empty bars, the template

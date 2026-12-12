@@ -9,6 +9,7 @@ import de.scc.calculator.calc.RecipeUtil;
 import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.client.AnalysisManager;
 import de.scc.calculator.client.ClientBudget;
+import de.scc.calculator.client.ClientTerminalCache;
 import de.scc.calculator.client.JeiTransfer;
 import de.scc.calculator.client.OrderBookClient;
 import de.scc.calculator.client.PlatformNetworkClient;
@@ -73,7 +74,7 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Faithful port of SCC 1.6.5 {@code NetworkTerminalScreen} (NeoForge) to the
+ * Faithful port of SCC 1.7.1 {@code NetworkTerminalScreen} (NeoForge) to the
  * Fabric 1.21.1 port.
  *
  * <p><b>Name mapping (port convention keeps the original structure):</b></p>
@@ -1183,7 +1184,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       }
       if (!this.menu.getCarried().isEmpty()) {
          // TerminalMenu.drainAction is not part of the port (original NetworkTerminalScreen.java:1153).
-         this.send(2000005);
+         this.send(button == 1 ? SccTerminalMenu.drainAction(hasShiftDown(), hasControlDown()) : 2000005);
          return true;
       }
       int index = this.recentAt(mouseX, mouseY);
@@ -1542,7 +1543,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       }
       if (!this.menu.getCarried().isEmpty()) {
          // TerminalMenu.drainAction is not part of the port (original NetworkTerminalScreen.java:1422).
-         this.send(2000005);
+         this.send(button == 1 ? SccTerminalMenu.drainAction(hasShiftDown(), hasControlDown()) : 2000005);
          return true;
       }
       if (button == 1) {
@@ -1783,7 +1784,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
             mouseX,
             mouseY,
             true,
-            TerminalList.showReservedSeparately ? this.reservedMap() : null);
+            SccConfig.get().showReservedSeparately ? this.reservedMap() : null);
       String progress = this.searchProgress();
       // A snapshot without a local block entity is a working wireless terminal.
       if (this.visible.isEmpty() && (this.terminal() != null || this.snapshot != null)) {
@@ -1987,7 +1988,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       ArrayList<Component> lines = new ArrayList<>(SccGui.itemTooltip(this.minecraft, entry.display()));
       String amount = SccGui.num(entry.count());
       String stacks = SccGui.stacks(key == null ? StackKey.of(entry.display()) : key, entry.count());
-      long reserved = TerminalList.showReservedSeparately ? this.reservedOf(key) : 0L;
+      long reserved = SccConfig.get().showReservedSeparately ? this.reservedOf(key) : 0L;
       if (reserved > 0L) {
          long left = Math.max(0L, entry.count() - reserved);
          lines.add(1, Component.translatable("scc.gui.terminal.stock.total",
@@ -2520,7 +2521,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       }
       if (!this.menu.getCarried().isEmpty()) {
          // sendFillCarried and TerminalMenu.drainAction are not part of the port.
-         this.send(2000005);
+         this.send(button == 1 ? SccTerminalMenu.drainAction(hasShiftDown(), hasControlDown()) : 2000005);
          return true;
       }
 
@@ -3051,6 +3052,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
 
    /** Routes a bounded snapshot to whichever terminal screen is currently open. */
    public static void accept(TerminalSnapshotPayload payload) {
+      ClientTerminalCache.accept(payload);
       if (Minecraft.getInstance().screen instanceof SccNetworkTerminalScreen<?> screen
             && screen.menu.pos().equals(payload.pos())) {
          screen.snapshot = payload;

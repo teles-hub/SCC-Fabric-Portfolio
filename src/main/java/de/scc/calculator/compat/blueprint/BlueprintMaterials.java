@@ -28,7 +28,7 @@ import java.util.Set;
  * estados desconhecidos) e serializa o resultado no formato NBT consumido pelo
  * {@code BlueprintScreen}.
  *
- * <p>Port fiel de SCC 1.6.5; a API usada é toda vanilla, então não há adaptação
+ * <p>Port fiel de SCC 1.7.1; a API usada é toda vanilla, então não há adaptação
  * de plataforma. {@link StackKey} vem do bytecode original embarcado em
  * {@code src/main/resources}.</p>
  */

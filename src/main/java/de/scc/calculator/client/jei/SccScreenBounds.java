@@ -7,13 +7,13 @@ import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * JEI window bounds for the network terminals, ported from SCC 1.6.5
+ * JEI window bounds for the network terminals, ported from SCC 1.7.1
  * {@code compat/jei/SccScreenBounds}.
  *
  * <p>Fabric adaptation: the original widened the bounds with
  * {@code sccPanelLeft()}/{@code sccPanelRight()} and mapped them through
  * {@code screenX()}/{@code screenY()}
- * ({@code SccScreenBounds.java:13-16}) to cover the 1.6.5 terminal bar and job
+ * ({@code SccScreenBounds.java:13-16}) to cover the 1.7.1 terminal bar and job
  * strip. The Fabric shell has no equivalent panel accessors and draws nothing
  * outside the panel (see {@code ViewerRects}); the terminal screens also have no
  * screen scale, so {@link SccNetworkTerminalScreen#panelLeft()} and the other

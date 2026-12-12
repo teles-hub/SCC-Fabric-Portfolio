@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Expands a flat {@link CraftStep} plan into a bounded tree for the order
- * preview. Ported from SCC 1.6.5 {@code client.screen.CraftTree}; no NeoForge API.
+ * preview. Ported from SCC 1.7.1 {@code client.screen.CraftTree}; no NeoForge API.
  */
 public final class CraftTree {
     private static final int MAX_DEPTH = 12;

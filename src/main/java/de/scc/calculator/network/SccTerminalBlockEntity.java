@@ -1,5 +1,6 @@
 package de.scc.calculator.network;
 
+import de.scc.calculator.api.event.CraftingJobFinishedEvent;
 import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.network.payload.JobToastPayload;
 import de.scc.calculator.network.payload.UpgradePreviewPayload;
@@ -83,6 +84,15 @@ public class SccTerminalBlockEntity extends SccNetworkBlockEntity implements Men
             owner = UUID.fromString(job.owner());
         } catch (RuntimeException invalid) {
             return;
+        }
+        if (SccCraftJobQueue.Status.COMPLETED.key().equals(job.status())) {
+            SccSparks.done(current, worldPosition);
+            SccAdvancements.jobFinished(current, job);
+            StackKey key = StackKey.decode(job.targetKey());
+            CraftingJobFinishedEvent.post(new CraftingJobFinishedEvent(
+                    current instanceof ServerLevel server ? server : null,
+                    key == null ? ItemStack.EMPTY : key.stack(1),
+                    job.amount(), job.stepCount(), owner));
         }
         ServerPlayer player = current.getServer().getPlayerList().getPlayer(owner);
         // The queue notifies inside its lock; defer the network send to the server thread's next task.
@@ -275,6 +285,27 @@ public class SccTerminalBlockEntity extends SccNetworkBlockEntity implements Men
         return false;
     }
 
+    /** Original {@code TerminalBlockEntity.onOrder}: units still promised by running jobs. */
+    public long onOrder(@Nullable StackKey key) {
+        if (key == null) return 0L;
+        long total = 0L;
+        for (SccCraftJobQueue.Job job : craftJobs.jobs()) {
+            if (job.terminal()) continue;
+            long amount = job.outstanding(key);
+            total = total > Long.MAX_VALUE - amount ? Long.MAX_VALUE : total + amount;
+        }
+        return total;
+    }
+
+    /** Original {@code TerminalBlockEntity.building}: a running job outputs this item as a step. */
+    public boolean building(@Nullable StackKey key) {
+        if (key == null) return false;
+        for (SccCraftJobQueue.Job job : craftJobs.jobs()) {
+            if (!job.terminal() && job.builds(key)) return true;
+        }
+        return false;
+    }
+
     private void orderStone(StackKey key) {
         upgradeWaiting = key.encode();
         int needed = 0;
@@ -365,9 +396,12 @@ public class SccTerminalBlockEntity extends SccNetworkBlockEntity implements Men
             if (serverLevel.getGameTime() % 10L == 0L) {
                 terminal.tickUpgrade(serverLevel);
                 if (terminal.upgradeActive()) terminal.sendPreviewToViewers(serverLevel, terminal.upgradeTarget());
+                StorageAlerts.check(terminal, SccNetworkCache.view(serverLevel, pos));
             }
             SccAutoReserve.tick(serverLevel, pos, terminal);
+            long jobs = de.scc.calculator.SccProfiler.begin();
             SccAutocraftingScheduler.tick(serverLevel, pos, terminal);
+            de.scc.calculator.SccProfiler.end("  scc:jobs ticking", jobs);
         }
     }
 

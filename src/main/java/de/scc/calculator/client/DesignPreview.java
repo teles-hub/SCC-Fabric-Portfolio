@@ -123,8 +123,23 @@ final class DesignPreview {
     }
 
     private static void recolor(NativeImage image, SccDesigns.Design design, String texture) {
-        // ClassicDesign.recolor is not ported yet; the palette path below is the
-        // safe fallback for every design, including "classic".
+        if (ClassicDesign.ID.equals(design.id()) && ClassicDesign.applies(texture)) {
+            int width = image.getWidth();
+            int height = image.getHeight();
+            int[] source = new int[width * height];
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) source[y * width + x] = image.getPixelRGBA(x, y);
+            }
+            int[] target = source.clone();
+            if (ClassicDesign.recolor(source, target, width, texture)) {
+                for (int y = 0; y < height; y++) {
+                    for (int x = 0; x < width; x++) image.setPixelRGBA(x, y, target[y * width + x]);
+                }
+                return;
+            }
+        }
+        // Palette fallback for every other design and for textures the classic
+        // mapping does not touch.
         int[] palette = SccDesigns.palette(design);
         Map<Integer, Integer> mapping = new HashMap<>();
         for (int index = 0; index < SccDesigns.KEYS.length; index++) {

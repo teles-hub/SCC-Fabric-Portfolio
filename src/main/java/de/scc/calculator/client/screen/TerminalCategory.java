@@ -17,7 +17,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Terminal filter categories, ported from SCC 1.6.5 with no platform-specific
+ * Terminal filter categories, ported from SCC 1.7.1 with no platform-specific
  * code: the original already used only vanilla item/tag/component APIs.
  */
 public enum TerminalCategory {

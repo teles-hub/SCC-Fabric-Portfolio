@@ -10,7 +10,7 @@ import java.util.Map;
  * Remembers the round in which each stack last changed so the terminal can
  * sort by recency.
  *
- * <p>Ported from SCC 1.6.5 {@code network.StockRecency}. In the Fabric port it
+ * <p>Ported from SCC 1.7.1 {@code network.StockRecency}. In the Fabric port it
  * lives with the other terminal model classes and diffs
  * {@link TerminalSnapshotPayload.Entry} instead of the old
  * {@code TerminalBlockEntity.Entry}. Entries without a resolvable

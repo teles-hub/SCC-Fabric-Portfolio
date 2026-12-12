@@ -12,7 +12,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Manual machine choice for a Processing Calculator, matching the SCC 1.6.5
+ * Manual machine choice for a Processing Calculator, matching the SCC 1.7.1
  * {@code MachinePickPayload} contract.
  *
  * <p>The original {@code handle} accepted the pick only from the player whose

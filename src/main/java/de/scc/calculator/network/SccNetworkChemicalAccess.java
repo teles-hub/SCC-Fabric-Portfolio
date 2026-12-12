@@ -46,8 +46,15 @@ public final class SccNetworkChemicalAccess {
         long movedTotal = 0L;
         for (SccChemicalAccess part : parts) {
             if (remaining <= 0L) break;
-            long moved = insert ? part.insert(chemicalId, remaining, simulate)
-                    : part.drain(chemicalId, remaining, simulate);
+            long moved;
+            try {
+                moved = insert ? part.insert(chemicalId, remaining, simulate)
+                        : part.drain(chemicalId, remaining, simulate);
+            } catch (Throwable failure) {
+                // 1.7.1: one broken external tank must not abort the whole transfer.
+                de.scc.calculator.SccLog.caught("storage", "a tank refused a chemical with an error", failure);
+                continue;
+            }
             if (moved < 0L || moved > remaining) {
                 throw new IllegalStateException("SCC network chemical child returned invalid amount " + moved);
             }

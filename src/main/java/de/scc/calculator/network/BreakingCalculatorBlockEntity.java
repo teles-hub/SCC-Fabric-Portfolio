@@ -42,7 +42,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Breaking Calculator block entity, ported from SCC 1.6.5. It keeps the
+ * Breaking Calculator block entity, ported from SCC 1.7.1. It keeps the
  * original filter/plan/escrow logic; platform differences are limited to the
  * Fabric item/energy/network APIs.
  */
@@ -307,6 +307,9 @@ public class BreakingCalculatorBlockEntity extends SccNetworkBlockEntity {
 
     private boolean charge(ItemStack stack) {
         if (stack.isEmpty()) return true;
+        // 1.7.1 fixed a double draw by simulating the storage insert before
+        // drawing. This port inserts inside the same transaction as the draw,
+        // so a short draw rolls the insert back: the invariant already holds.
         // The context must be the real tool slot: the item energy storage writes the
         // charged variant back through it, which a constant context cannot do.
         EnergyStorage storage = EnergyStorage.ITEM.find(stack,
@@ -492,37 +495,41 @@ public class BreakingCalculatorBlockEntity extends SccNetworkBlockEntity {
         long started = System.nanoTime();
         boolean brokeAny = false;
         boolean budgetStarted = false;
-        while (budget > 0) {
-            if (budgetStarted && System.nanoTime() - started > BREAK_BUDGET_NANOS) {
-                carry = budget;
-                break;
-            }
-            boolean progress = false;
-            for (int offset = 0; offset < FILTER_SLOTS && budget > 0; offset++) {
-                int slot = (next + offset) % FILTER_SLOTS;
-                if (filters[slot] == null) continue;
-                StackKey key = turn(slot, plan);
-                if (key == null) {
-                    setStatus("empty");
-                    continue;
-                }
-                if (breakOne(view, server, pos, key, toolWithFortune, output, stock, budget)) {
-                    next = (slot + 1) % FILTER_SLOTS;
-                    budget--;
-                    broken++;
-                    progress = true;
-                    brokeAny = true;
-                    budgetStarted = true;
-                    if (!wearTool(server) || toolSpent()) budget = 0;
+        try {
+            while (budget > 0) {
+                if (budgetStarted && System.nanoTime() - started > BREAK_BUDGET_NANOS) {
+                    carry = budget;
                     break;
                 }
+                boolean progress = false;
+                for (int offset = 0; offset < FILTER_SLOTS && budget > 0; offset++) {
+                    int slot = (next + offset) % FILTER_SLOTS;
+                    if (filters[slot] == null) continue;
+                    StackKey key = turn(slot, plan);
+                    if (key == null) {
+                        setStatus("empty");
+                        continue;
+                    }
+                    if (breakOne(view, server, pos, key, toolWithFortune, output, stock, budget)) {
+                        next = (slot + 1) % FILTER_SLOTS;
+                        budget--;
+                        broken++;
+                        progress = true;
+                        brokeAny = true;
+                        budgetStarted = true;
+                        if (!wearTool(server) || toolSpent()) budget = 0;
+                        break;
+                    }
+                }
+                if (!progress) break;
             }
-            if (!progress) break;
+        } finally {
+            // 1.7.1: reserved materials are settled even when the loop throws.
+            for (Map.Entry<StackKey, int[]> entry : owed.entrySet()) {
+                settle(view, entry.getKey(), entry.getValue());
+            }
+            owed.clear();
         }
-        for (Map.Entry<StackKey, int[]> entry : owed.entrySet()) {
-            settle(view, entry.getKey(), entry.getValue());
-        }
-        owed.clear();
         if (!charged) setStatus("noenergy");
         if (!brokeAny) {
             if (status.isEmpty()) setStatus("idle");
@@ -616,7 +623,11 @@ public class BreakingCalculatorBlockEntity extends SccNetworkBlockEntity {
         taken.merge(key, 1L, Long::sum);
         for (ItemStack drop : drops) {
             ItemStack remainder = output.insertItemAnySlot(drop.copy(), false);
-            if (!remainder.isEmpty()) view.insert(remainder, false);
+            if (!remainder.isEmpty()) {
+                // 1.7.1: a network that refuses the overflow must not destroy it.
+                ItemStack refused = view.insert(remainder, false);
+                if (!refused.isEmpty()) Block.popResource(level, pos.above(), refused);
+            }
         }
         return true;
     }

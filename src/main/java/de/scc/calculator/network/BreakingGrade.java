@@ -10,7 +10,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
- * Breaking Calculator grades, reconstructed from SCC 1.6.5. The ordinal is
+ * Breaking Calculator grades, reconstructed from SCC 1.7.1. The ordinal is
  * shared with {@link SccTier}: BASIC(0) .. SINGULARITY(5).
  */
 public enum BreakingGrade {

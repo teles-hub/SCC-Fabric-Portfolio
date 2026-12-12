@@ -223,7 +223,7 @@ public final class JobDetails {
          for (SccCraftJobQueue.Requirement missing : job.missing()) {
             StackKey key = StackKey.decode(missing.key());
             out.append("miss|").append(missing.key()).append('|').append(missing.amount()).append('|')
-                  .append(key == null ? 0L : view.count(key)).append('\n');
+                  .append(key == null ? 0L : view.countFor(key, EnchantedUse.allows(owner(job)))).append('\n');
          }
       }
       for (SccCraftJobQueue.Job job : jobs) {
@@ -287,6 +287,7 @@ public final class JobDetails {
       SccCraftJobQueue.Status status = status(job);
       boolean queued = status == SccCraftJobQueue.Status.PLANNED || status == SccCraftJobQueue.Status.READY;
       String state = queued ? "queued" : reason(status);
+      boolean enchantedAllowed = EnchantedUse.allows(owner(job));
       List<SccCraftJobQueue.PlannedStep> steps = job.plannedSteps();
       int current = queued ? -1 : job.completedSteps();
 
@@ -320,7 +321,7 @@ public final class JobDetails {
 
          List<String> missing = List.of();
          boolean atCraft = index == current && done >= step.crafts();
-         if (!"d".equals(mark) && !atCraft) missing = missingFor(view, step, index == current, outputs);
+         if (!"d".equals(mark) && !atCraft) missing = missingFor(view, step, index == current, outputs, enchantedAllowed);
          if ("p".equals(mark) && !missing.isEmpty()) mark = "x";
          if ("w".equals(mark) && "missing".equals(state) && !missing.isEmpty()) mark = "x";
 
@@ -345,7 +346,7 @@ public final class JobDetails {
          StackKey key = StackKey.decode(need.key());
          if (key == null || need.amount() <= 0L) continue;
          out.append("r|").append(need.key()).append('|').append(need.amount()).append('|')
-               .append(view.count(key)).append('\n');
+               .append(view.countFor(key, EnchantedUse.allows(owner(job)))).append('\n');
          if (++shownNeeds >= MAX_STOCK) break;
       }
       return out.toString();
@@ -364,7 +365,8 @@ public final class JobDetails {
     * stock, skipping items the plan itself produces.
     */
    private static List<String> missingFor(SccNetworkView view, SccCraftJobQueue.PlannedStep step,
-                                          boolean current, Set<StackKey> outputs) {
+                                          boolean current, Set<StackKey> outputs,
+                                          boolean enchantedAllowed) {
       List<String> result = new ArrayList<>();
       if (CraftStep.isExternal(ResourceLocation.tryParse(step.recipeType()))) return result;
       for (SccCraftJobQueue.PlannedInput input : step.inputs()) {
@@ -375,11 +377,11 @@ public final class JobDetails {
          long have;
          if (current) {
             need = input.consumed() ? input.count() : 1L;
-            have = input.consumed() ? view.free(key) : view.count(key);
+            have = input.consumed() ? view.freeFor(key, enchantedAllowed) : view.countFor(key, enchantedAllowed);
          } else {
             if (outputs.contains(key)) continue;
             need = input.consumed() ? input.count() * Math.max(1L, step.crafts()) : 1L;
-            have = view.count(key);
+            have = view.countFor(key, enchantedAllowed);
          }
          if (have < need) result.add(key.encode() + "|" + need + "|" + have);
       }

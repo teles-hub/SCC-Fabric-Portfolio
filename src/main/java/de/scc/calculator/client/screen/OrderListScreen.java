@@ -58,7 +58,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Order-list and stock-watch window, ported from SCC 1.6.5 {@code OrderListScreen}.
+ * Order-list and stock-watch window, ported from SCC 1.7.1 {@code OrderListScreen}.
  *
  * <p>Fabric adaptations:</p>
  * <ul>

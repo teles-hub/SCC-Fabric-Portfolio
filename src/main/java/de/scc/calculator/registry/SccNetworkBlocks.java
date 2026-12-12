@@ -33,6 +33,9 @@ import de.scc.calculator.network.JobAcceleratorBlock;
 import de.scc.calculator.network.FocusPylonBlock;
 import de.scc.calculator.network.ConfinementCoilBlock;
 import de.scc.calculator.network.HarvesterMastBlock;
+import de.scc.calculator.network.SccGreatCrafterBlock;
+import de.scc.calculator.network.SccMultiblockDeckBlock;
+import de.scc.calculator.network.SccMultiblockPillarBlock;
 import de.scc.calculator.platform.registry.PlatformRegistry;
 import de.scc.calculator.platform.registry.SccHolder;
 import net.minecraft.world.item.Item;
@@ -64,6 +67,41 @@ public final class SccNetworkBlocks {
             crafter("calculation_crafter_neutron_star", SccTier.NEUTRON_STAR);
     public static final SccHolder<SccCalculationCrafterBlock> CALCULATION_CRAFTER_SINGULARITY =
             crafter("calculation_crafter_singularity", SccTier.SINGULARITY);
+
+    public static final SccHolder<SccMultiblockDeckBlock> CRAFTER_LATTICE =
+            PlatformRegistry.registerBlockWithItem("crafter_lattice",
+                    () -> new SccMultiblockDeckBlock(SccMultiblockDeckBlock.deviceProperties()),
+                    new Item.Properties());
+    public static final SccHolder<SccMultiblockPillarBlock> CRAFTER_SPIRE =
+            PlatformRegistry.registerBlockWithItem("crafter_spire",
+                    () -> new SccMultiblockPillarBlock(SccMultiblockPillarBlock.deviceProperties()),
+                    new Item.Properties());
+
+    public static final SccHolder<SccGreatCrafterBlock> BIG_CALCULATION_CRAFTER =
+            greatCrafter("big_calculation_crafter", SccTier.BASIC, 3);
+    public static final SccHolder<SccGreatCrafterBlock> BIG_CALCULATION_CRAFTER_RED_DWARF =
+            greatCrafter("big_calculation_crafter_red_dwarf", SccTier.RED_DWARF, 3);
+    public static final SccHolder<SccGreatCrafterBlock> BIG_CALCULATION_CRAFTER_YELLOW_STAR =
+            greatCrafter("big_calculation_crafter_yellow_star", SccTier.YELLOW_STAR, 3);
+    public static final SccHolder<SccGreatCrafterBlock> BIG_CALCULATION_CRAFTER_BLUE_GIANT =
+            greatCrafter("big_calculation_crafter_blue_giant", SccTier.BLUE_GIANT, 3);
+    public static final SccHolder<SccGreatCrafterBlock> BIG_CALCULATION_CRAFTER_NEUTRON_STAR =
+            greatCrafter("big_calculation_crafter_neutron_star", SccTier.NEUTRON_STAR, 3);
+    public static final SccHolder<SccGreatCrafterBlock> BIG_CALCULATION_CRAFTER_SINGULARITY =
+            greatCrafter("big_calculation_crafter_singularity", SccTier.SINGULARITY, 3);
+
+    public static final SccHolder<SccGreatCrafterBlock> HUGE_CALCULATION_CRAFTER =
+            greatCrafter("huge_calculation_crafter", SccTier.BASIC, 5);
+    public static final SccHolder<SccGreatCrafterBlock> HUGE_CALCULATION_CRAFTER_RED_DWARF =
+            greatCrafter("huge_calculation_crafter_red_dwarf", SccTier.RED_DWARF, 5);
+    public static final SccHolder<SccGreatCrafterBlock> HUGE_CALCULATION_CRAFTER_YELLOW_STAR =
+            greatCrafter("huge_calculation_crafter_yellow_star", SccTier.YELLOW_STAR, 5);
+    public static final SccHolder<SccGreatCrafterBlock> HUGE_CALCULATION_CRAFTER_BLUE_GIANT =
+            greatCrafter("huge_calculation_crafter_blue_giant", SccTier.BLUE_GIANT, 5);
+    public static final SccHolder<SccGreatCrafterBlock> HUGE_CALCULATION_CRAFTER_NEUTRON_STAR =
+            greatCrafter("huge_calculation_crafter_neutron_star", SccTier.NEUTRON_STAR, 5);
+    public static final SccHolder<SccGreatCrafterBlock> HUGE_CALCULATION_CRAFTER_SINGULARITY =
+            greatCrafter("huge_calculation_crafter_singularity", SccTier.SINGULARITY, 5);
 
     public static final SccHolder<InterfaceBlock> INTERFACE = PlatformRegistry.registerBlockWithItem(
             "interface", () -> new InterfaceBlock(InterfaceBlock.deviceProperties()), new Item.Properties());
@@ -146,6 +184,22 @@ public final class SccNetworkBlocks {
         return List.of(CALCULATION_CRAFTER, CALCULATION_CRAFTER_RED_DWARF,
                 CALCULATION_CRAFTER_YELLOW_STAR, CALCULATION_CRAFTER_BLUE_GIANT,
                 CALCULATION_CRAFTER_NEUTRON_STAR, CALCULATION_CRAFTER_SINGULARITY);
+    }
+
+    private static SccHolder<SccGreatCrafterBlock> greatCrafter(String name, SccTier tier, int size) {
+        int light = size == 5 ? 9 : 7;
+        return PlatformRegistry.registerBlockWithItem(name,
+                () -> new SccGreatCrafterBlock(SccGreatCrafterBlock.deviceProperties(light), tier, size),
+                new Item.Properties());
+    }
+
+    public static List<SccHolder<SccGreatCrafterBlock>> greatCrafterBlocks() {
+        return List.of(BIG_CALCULATION_CRAFTER, BIG_CALCULATION_CRAFTER_RED_DWARF,
+                BIG_CALCULATION_CRAFTER_YELLOW_STAR, BIG_CALCULATION_CRAFTER_BLUE_GIANT,
+                BIG_CALCULATION_CRAFTER_NEUTRON_STAR, BIG_CALCULATION_CRAFTER_SINGULARITY,
+                HUGE_CALCULATION_CRAFTER, HUGE_CALCULATION_CRAFTER_RED_DWARF,
+                HUGE_CALCULATION_CRAFTER_YELLOW_STAR, HUGE_CALCULATION_CRAFTER_BLUE_GIANT,
+                HUGE_CALCULATION_CRAFTER_NEUTRON_STAR, HUGE_CALCULATION_CRAFTER_SINGULARITY);
     }
 
     private static SccHolder<StarQuarryBlock> quarry(String name, SccTier tier) {

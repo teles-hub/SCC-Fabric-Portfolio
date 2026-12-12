@@ -23,7 +23,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Row ids and pending-order bookkeeping for terminal-driven orders.
  *
- * <p>Ported from the original SCC 1.6.5 {@code FuelOrders}. The row arithmetic
+ * <p>Ported from the original SCC 1.7.1 {@code FuelOrders}. The row arithmetic
  * and the short-lived {@link Pending}/{@link Open} ledger are unchanged. The
  * original {@code request} sent a {@code PlanRequestPayload} to a player's
  * client planner; this port has no client planner, so the request follows the

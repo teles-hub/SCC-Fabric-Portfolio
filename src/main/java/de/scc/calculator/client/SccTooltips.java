@@ -42,7 +42,7 @@ import net.minecraft.world.item.component.CustomData;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Extra tooltip lines for SCC items, ported from SCC 1.6.5 {@code SccTooltips}.
+ * Extra tooltip lines for SCC items, ported from SCC 1.7.1 {@code SccTooltips}.
  *
  * <p>The NeoForge {@code ItemTooltipEvent} subscriber is called from Fabric's
  * {@code ItemTooltipCallback} in {@link PlatformClientEvents}. Lines that need

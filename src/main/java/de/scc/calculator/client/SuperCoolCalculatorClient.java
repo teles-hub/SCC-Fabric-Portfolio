@@ -21,6 +21,7 @@ public class SuperCoolCalculatorClient implements ClientModInitializer {
         LOGGER.info("Inicializando cliente do SCC (Fabric 1.21.1)...");
 
         PlatformNetworkClient.registerClientReceivers();
+        de.scc.calculator.network.OrderTimeouts.sender = PlatformNetworkClient::sendToServer;
         StockHistoryClient.init();
         RecentOrdersClient.init();
         de.scc.calculator.client.screen.StockChart.init();
@@ -34,6 +35,12 @@ public class SuperCoolCalculatorClient implements ClientModInitializer {
         SccClientRegistry.registerItemProperties();
         SccClientRegistry.registerPickBlockCallbacks();
         SccGuiModels.register();
+        de.scc.calculator.client.WirelessPoseClient.register();
+        de.scc.calculator.client.FacadeItemRenderer.register();
+        de.scc.calculator.client.SccEventsClientWorld.register();
+        // Original NetStockTooltip: network stock lines on hovered items.
+        net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback.EVENT.register(
+                (stack, context, type, lines) -> NetStockTooltip.onTooltip(stack, lines));
         // Secao 5 do guia (triagem Q22). Portados: AnalysisHud (HUD de analise, via
         // PlatformClientEvents) e SccTooltips (linhas extras de tooltip). Ja estavam:
         // WrenchHud, SccNotice, JobToast, HotbarLocks, AutocraftNotices, CollectorOverlay,
@@ -45,13 +52,7 @@ public class SuperCoolCalculatorClient implements ClientModInitializer {
         // o texto do tooltip ja esta em AsleepAreas.markerTooltip).
         // Pulados por dependerem de subsistemas ausentes: NetStockTooltip.java:6,143
         // (StockQueryPayload e StockTooltips do servidor nao portados, SccConfig.stockTooltip
-        // ausente, FluidUtil e do NeoForge); WirelessPoseLayer.java:28 (WirelessPosePayload/
-        // WirelessPoseClient); SccTooltipColors.java:8 (sem evento equivalente no Fabric e as
-        // cores de TooltipRenderUtil sao constantes privadas - exigiria mixin novo);
-        // FacadeItemRenderer/SubstanceItemRenderer (Fabric nao tem IClientItemExtensions; a
-        // fachada ja usa SccGuiModels e SubstanceItemRenderer.java:19,34 depende de Mekanism);
-        // StorageFillRenderer/CraftingTerminalRenderer (StorageSymbols e os auxiliares de
-        // fachada/pose ainda ausentes).
+        // ausente, FluidUtil e do NeoForge); SubstanceItemRenderer.java:19,34 (depende de Mekanism).
         // Shaders, ceu, renderers de star/observatory/wormhole e ArmorRenderer do gear:
         // fora de escopo (sistema estelar e gear).
 

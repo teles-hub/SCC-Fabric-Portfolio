@@ -17,7 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Machine overview of a network terminal, ported from SCC 1.6.5.
+ * Machine overview of a network terminal, ported from SCC 1.7.1.
  *
  * <p>Preserved: header summary, filter and sort cycles, scrolling list, row
  * icons and state colours, tooltips and the click gestures. Fabric

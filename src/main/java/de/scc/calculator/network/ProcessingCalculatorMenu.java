@@ -3,6 +3,7 @@ package de.scc.calculator.network;
 import de.scc.calculator.calc.StackKey;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -31,6 +32,8 @@ public final class ProcessingCalculatorMenu extends AbstractContainerMenu implem
     public static final int ACTION_MODULE_BASE = 100;
     public static final int ACTION_CLEAR_PORTS = 110;
     public static final int ACTION_ORDER_TIMEOUT = 116;
+    /** Opens the custom-recipe editor menu; the low bits carry the focused slot. */
+    public static final int ACTION_CUSTOM_EDITOR_BASE = 2000;
     public static final int ACTION_ORDER_TIMEOUT_BACK = 117;
     public static final int ACTION_REVERSE = 118;
     /** Custom recipe editor: toggle whether the calculator owns its recipe book. */
@@ -299,6 +302,13 @@ public final class ProcessingCalculatorMenu extends AbstractContainerMenu implem
         }
         if (id == ACTION_ALSO_JEI && calculator instanceof CustomProcessingCalculatorBlockEntity custom) {
             custom.setAlsoJei(!custom.alsoJei());
+            return true;
+        }
+        if (id >= ACTION_CUSTOM_EDITOR_BASE && id < ACTION_CUSTOM_EDITOR_BASE + 128
+                && calculator instanceof CustomProcessingCalculatorBlockEntity
+                && player instanceof ServerPlayer serverPlayer) {
+            // The focused slot stays client-side in CustomRecipeScreen.openAt.
+            CustomRecipeMenu.open(serverPlayer, calculator.getBlockPos(), SccParts.sideOf(calculator));
             return true;
         }
         if (id == ACTION_ORDER_TIMEOUT || id == ACTION_ORDER_TIMEOUT_BACK) {

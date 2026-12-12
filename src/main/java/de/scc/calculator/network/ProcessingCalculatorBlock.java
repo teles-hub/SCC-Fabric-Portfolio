@@ -120,6 +120,7 @@ public class ProcessingCalculatorBlock extends Block implements EntityBlock {
         ProcessingCalculatorBlockEntity calculator =
                 ProcessingCalculatorBlockEntity.findAt(level, pos, hit.getDirection());
         if (calculator == null) return InteractionResult.PASS;
+        SccAdvancements.machineFound(serverPlayer, calculator);
         if (calculator.sccHost() != null) calculator.sccHost().setLastMenuSide(calculator.sccHostSide());
         if (calculator instanceof ProcessingCalculatorMachineBlockEntity machine) machine.detect();
         SimpleMenuProvider provider = new SimpleMenuProvider(

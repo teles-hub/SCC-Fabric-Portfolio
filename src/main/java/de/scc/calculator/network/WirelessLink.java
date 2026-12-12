@@ -14,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Persistent antenna address stored on wireless receiver/link items.
  *
- * <p>This is a direct Fabric-safe reconstruction of the SCC 1.6.5 item-link
+ * <p>This is a direct Fabric-safe reconstruction of the SCC 1.7.1 item-link
  * contract. It uses vanilla 1.21.1 CUSTOM_DATA rather than loader-specific item
  * capabilities or legacy stack NBT.</p>
  */

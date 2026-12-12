@@ -23,7 +23,7 @@ import java.util.Locale;
  * (.litematic) e WorldEdit/Sponge (.schem/.schematic), além da classificação
  * por extensão usada pela tela.
  *
- * <p>Port fiel de SCC 1.6.5. Todas as APIs usadas existem no Minecraft 1.21.1
+ * <p>Port fiel de SCC 1.7.1. Todas as APIs usadas existem no Minecraft 1.21.1
  * Fabric com mappings oficiais, então não há adaptação de plataforma; apenas
  * {@code NbtUtils.readBlockState}/{@code BlockStateParser} recebem o lookup de
  * blocos do registry.</p>

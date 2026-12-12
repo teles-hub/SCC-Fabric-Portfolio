@@ -14,7 +14,7 @@ import net.minecraft.world.item.Item;
  * reversible 9-to-1 / 4-to-1 table) and keeps the terminal stock consistent
  * when one member is taken or added.
  *
- * <p>Ported from SCC 1.6.5 {@code client.screen.StockFamilies}. It needs no
+ * <p>Ported from SCC 1.7.1 {@code client.screen.StockFamilies}. It needs no
  * NeoForge API in the Fabric port: only {@link StackKey}, {@link Item} and the
  * ported {@link AutoCompress.Pair} table.</p>
  */

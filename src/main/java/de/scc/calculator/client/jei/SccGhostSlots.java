@@ -14,7 +14,7 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Ghost-slot targets for JEI drag and drop, ported from SCC 1.6.5
+ * Ghost-slot targets for JEI drag and drop, ported from SCC 1.7.1
  * {@code compat/jei/SccGhostSlots}.
  *
  * <p>Fabric adaptations: NeoForge's {@code FluidStack} ingredient became JEI

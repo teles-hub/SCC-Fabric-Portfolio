@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Unloaded-area report of a network scan, ported from SCC 1.6.5
+ * Unloaded-area report of a network scan, ported from SCC 1.7.1
  * {@code AsleepAreas}.
  *
  * <p>{@code SccLang} is not part of this slice, so the same keys go through

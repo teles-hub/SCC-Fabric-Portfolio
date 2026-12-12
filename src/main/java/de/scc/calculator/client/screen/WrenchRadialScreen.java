@@ -1,5 +1,6 @@
 package de.scc.calculator.client.screen;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import de.scc.calculator.client.PlatformNetworkClient;
 import de.scc.calculator.client.SccClientRegistry;
@@ -26,7 +27,7 @@ import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
 
 /**
- * Radial wrench-mode picker, ported from SCC 1.6.5.
+ * Radial wrench-mode picker, ported from SCC 1.7.1.
  *
  * <p>The ring lists every item the wrench can lend its click to, twelve per
  * page, with the current mode highlighted. Holding the wrench key keeps it
@@ -49,6 +50,7 @@ public class WrenchRadialScreen extends Screen {
     private final List<ItemStack> icons = new ArrayList<>();
     private final InteractionHand hand;
     private final Item current;
+    private boolean sawDown;
     private int page;
     private int hovered = -1;
     private boolean centre;
@@ -120,8 +122,12 @@ public class WrenchRadialScreen extends Screen {
             return;
         }
 
-        // NeoForge exposes the bound Key; vanilla only exposes the live down state.
-        if (!SccClientRegistry.WRENCH_MENU.isDown()) {
+        // 1.21.1 KeyMapping exposes no bound key; close on release after the key
+        // was seen down, so an unbound key never closes the radial immediately.
+        boolean down = SccClientRegistry.WRENCH_MENU != null && SccClientRegistry.WRENCH_MENU.isDown();
+        if (down) {
+            this.sawDown = true;
+        } else if (this.sawDown) {
             this.confirm();
         }
     }

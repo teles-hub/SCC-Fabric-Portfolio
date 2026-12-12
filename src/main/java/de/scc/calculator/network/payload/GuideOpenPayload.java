@@ -8,7 +8,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /**
  * Server-to-client request to open the SCC Manual at a chapter/head anchor,
- * ported from SCC 1.6.5 {@code GuideOpenPayload}. The original registered it
+ * ported from SCC 1.7.1 {@code GuideOpenPayload}. The original registered it
  * with {@code playToClient}; the Fabric port registers it with
  * {@code PlatformNetwork.registerS2C} and handles it in
  * {@code PlatformNetworkClient}.

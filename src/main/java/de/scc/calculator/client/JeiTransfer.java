@@ -10,7 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Recipe-viewer transfer queue, ported from SCC 1.6.5 {@code client/JeiTransfer}.
+ * Recipe-viewer transfer queue, ported from SCC 1.7.1 {@code client/JeiTransfer}.
  *
  * <p>Fabric adaptation: NeoForge's {@code FluidStack} became
  * {@link SccFluidStack}, the port's millibucket fluid representation. The

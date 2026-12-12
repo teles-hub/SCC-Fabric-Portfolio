@@ -18,7 +18,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * Fabric port of the Focus Pylon, a corner part of the Star Forge / Stellar
  * Cradle multiblock. The core machine owns formation; {@link #setFormed} is the
  * shared entry point it uses, and the block keeps the exact shape and state
- * contract from SCC 1.6.5.
+ * contract from SCC 1.7.1.
  */
 public final class FocusPylonBlock extends Block {
     public static final MapCodec<FocusPylonBlock> CODEC = simpleCodec(FocusPylonBlock::new);

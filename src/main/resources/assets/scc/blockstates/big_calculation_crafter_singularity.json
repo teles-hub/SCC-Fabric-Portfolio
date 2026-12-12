@@ -1,0 +1,16 @@
+{
+ "variants": {
+  "active=false,formed=false": {
+   "model": "scc:block/great_crafter_singularity"
+  },
+  "active=true,formed=false": {
+   "model": "scc:block/great_crafter_singularity_active"
+  },
+  "active=false,formed=true": {
+   "model": "scc:block/great_crafter_singularity_formed"
+  },
+  "active=true,formed=true": {
+   "model": "scc:block/great_crafter_singularity_formed_active"
+  }
+ }
+}

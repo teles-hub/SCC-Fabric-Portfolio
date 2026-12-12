@@ -28,14 +28,14 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Fabric port of SCC 1.6.5 {@code LegacyCalculators}: migrates the pre-1.4
+ * Fabric port of SCC 1.7.1 {@code LegacyCalculators}: migrates the pre-1.4
  * Advanced and Custom Processing Calculators to the unified Processing
  * Calculator plus its modules.
  *
  * <p>The original {@code SccRegistry} tier catalogue is
  * {@link ProcessingCalculatorRegistry} here and {@code NetworkView} is
- * {@link SccNetworkView}. {@code LegacyNotice} is not part of this port slice,
- * so conversions are only logged; the original {@code CableBusBlock.setQuietly}
+ * {@link SccNetworkView}. Converted blocks are counted by
+ * {@link LegacyNotice}; the original {@code CableBusBlock.setQuietly}
  * maps to a plain {@link Level#setBlock} because the Fabric bus has no moving
  * flag.</p>
  */
@@ -175,6 +175,7 @@ public final class LegacyCalculators {
         SccLog.info("migrate", oldId + " at " + pos.toShortString()
                 + (side != null ? " (panel " + side.getSerializedName() + ")" : "")
                 + " is now a Processing Calculator with modules " + ProcessorModules.describe(modules));
+        LegacyNotice.count(level, 1);
         return true;
     }
 

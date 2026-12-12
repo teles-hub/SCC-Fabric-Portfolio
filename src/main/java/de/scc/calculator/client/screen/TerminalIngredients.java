@@ -8,13 +8,18 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Resolves the terminal storage cell under the cursor for recipe viewers,
- * ported from SCC 1.6.5 {@code TerminalIngredients}.
+ * ported 1:1 from SCC 1.7.1 {@code TerminalIngredients}.
  *
- * <p>Fabric adaptation: the original reached into {@code NetworkTerminalScreen}
- * for its order dialog, jobs panel and GUI scale, none of which exist in the
- * Fabric shell; the port therefore maps straight through
- * {@link SccNetworkTerminalScreen#storageEntryAt(double, double)} and the shared
- * grid geometry. Chemical rows keep the original "no ingredient" answer.</p>
+ * <p>Name mapping: {@code NetworkTerminalScreen} &rarr;
+ * {@link SccNetworkTerminalScreen}, and its {@code TerminalBlockEntity.Entry}
+ * rows &rarr; {@link TerminalSnapshotPayload.Entry}.</p>
+ *
+ * <p>Platform differences: the original checked {@code Entry.isChemical()};
+ * the bounded snapshot marks non-source chemicals with
+ * {@link TerminalSnapshotPayload#KIND_CHEMICAL} (source chemicals are
+ * {@code KIND_SOURCE}), so the same rows are skipped. Source and soul rows
+ * carry no display stack in the snapshot, unlike the original's
+ * {@code item().display()}, so they yield no ingredient spot.</p>
  */
 public final class TerminalIngredients {
     private TerminalIngredients() {
@@ -26,8 +31,32 @@ public final class TerminalIngredients {
             return null;
         }
 
-        TerminalSnapshotPayload.Entry entry = terminal.storageEntryAt(mouseX, mouseY);
-        if (entry == null || entry.kind() == TerminalSnapshotPayload.KIND_CHEMICAL) {
+        double x = mouseX;
+        double y = mouseY;
+        if (terminal.sccScale() != 1.0F) {
+            x = terminal.vx(x);
+            y = terminal.vy(y);
+        }
+
+        if (terminal.orderDialog.isOpen()) {
+            return terminal.orderDialog.spotAt(x, y);
+        }
+
+        if (terminal.jobsPanel.isOpen()) {
+            return null;
+        }
+
+        int gridX = terminal.gridLeft();
+        int gridY = terminal.listY();
+        int rows = terminal.listRows();
+        int columns = terminal.cols();
+        int index = SccGui.gridIndexAt(x, y, gridX, gridY, columns, rows, terminal.scroll);
+        if (index < 0 || index >= terminal.visible.size()) {
+            return null;
+        }
+
+        TerminalSnapshotPayload.Entry entry = terminal.visible.get(index);
+        if (entry.kind() == TerminalSnapshotPayload.KIND_CHEMICAL) {
             return null;
         }
 
@@ -36,18 +65,9 @@ public final class TerminalIngredients {
             return null;
         }
 
-        int gridX = terminal.gridLeft();
-        int gridY = terminal.gridTop();
-        int columns = terminal.getMenu().cols();
-        int index = SccGui.gridIndexAt(mouseX, mouseY, gridX, gridY, columns,
-                terminal.getMenu().rows(), terminal.scroll);
-        if (index < 0) {
-            return null;
-        }
-
         int local = index - terminal.scroll * columns;
-        int x = gridX + local % columns * 18;
-        int y = gridY + local / columns * 18;
-        return new ViewerAreas.Spot(stack, new Rect2i(x, y, 18, 18));
+        int spotX = gridX + local % columns * 18;
+        int spotY = gridY + local / columns * 18;
+        return new ViewerAreas.Spot(stack, new Rect2i(spotX, spotY, 18, 18));
     }
 }

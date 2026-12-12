@@ -30,7 +30,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The SCC wrench, ported from SCC 1.6.5.
+ * The SCC wrench, ported from SCC 1.7.1.
  *
  * <p>Right-click turns a block, or toggles a monitor between its flat and 3D
  * display. Shift-right-click peels a facade first, then a device hosted on a

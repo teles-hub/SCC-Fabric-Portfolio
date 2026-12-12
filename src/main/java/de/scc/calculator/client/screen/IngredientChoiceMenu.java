@@ -12,7 +12,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Popup listing the alternative ingredients of a {@link IngredientChoices.Choice}.
- * Ported from SCC 1.6.5; pure client UI, no platform-specific calls.
+ * Ported from SCC 1.7.1; pure client UI, no platform-specific calls.
  */
 final class IngredientChoiceMenu {
     static final int W = 230;

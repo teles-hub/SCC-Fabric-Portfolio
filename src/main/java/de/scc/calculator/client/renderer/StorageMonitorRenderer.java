@@ -32,7 +32,7 @@ import net.minecraft.world.level.material.Fluids;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * World renderer for the storage monitor face, ported from SCC 1.6.5.
+ * World renderer for the storage monitor face, ported from SCC 1.7.1.
  *
  * <p>NeoForge fluid extensions do not exist on Fabric. The fluid face keeps the
  * bucket item and adds the tint reported by Fabric's {@link FluidRenderHandler},

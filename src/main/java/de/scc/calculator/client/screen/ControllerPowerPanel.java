@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Power tab of the Calculator Controller, ported from SCC 1.6.5
+ * Power tab of the Calculator Controller, ported from SCC 1.7.1
  * {@code ControllerPowerPanel}.
  *
  * <p>The generation/consumption bars, 96-sample chart with hover tooltip, group

@@ -7,7 +7,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /**
- * Serverbound craft plan built by the client, as in SCC 1.6.5: a terminal
+ * Serverbound craft plan built by the client, as in SCC 1.7.1: a terminal
  * position plus the newline-separated {@code CraftStep} lines produced by the
  * crafting simulation.
  *

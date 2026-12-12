@@ -17,7 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * EMI runtime bridge, ported from SCC 1.6.5 {@code compat.emi.EmiIntegration}.
+ * EMI runtime bridge, ported from SCC 1.7.1 {@code compat.emi.EmiIntegration}.
  *
  * <p>Fabric adaptation: the original's window test used
  * {@code ViewerRects.terminalBounds} for terminals and

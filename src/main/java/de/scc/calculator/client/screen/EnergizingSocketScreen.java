@@ -11,7 +11,7 @@ import net.minecraft.world.entity.player.Inventory;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Energizing Socket screen, ported faithfully from SCC 1.6.5
+ * Energizing Socket screen, ported faithfully from SCC 1.7.1
  * ({@code client.powah.EnergizingSocketScreen}, 158 decompiled lines):
  * 176x190 layout, orb stage with spark ring, rod bolts, rate line, buffer bar,
  * state lines, tooltips and title are preserved.

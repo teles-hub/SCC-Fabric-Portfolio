@@ -18,6 +18,10 @@ import de.scc.calculator.network.SccTerminalBlockEntity;
 import de.scc.calculator.network.SccTerminalMenus;
 import de.scc.calculator.network.SccTerminalSnapshots;
 import de.scc.calculator.network.OrderBook;
+import de.scc.calculator.network.OrderTimeouts;
+import de.scc.calculator.network.ScannerContents;
+import de.scc.calculator.network.StarQuarryBlockEntity;
+import de.scc.calculator.network.EnchantedUse;
 import de.scc.calculator.calc.StackKey;
 import net.minecraft.core.registries.BuiltInRegistries;
 import de.scc.calculator.network.payload.StorageOverviewPayload;
@@ -44,6 +48,10 @@ import de.scc.calculator.network.payload.CraftChoicesPayload;
 import de.scc.calculator.network.payload.TerminalLayoutPayload;
 import de.scc.calculator.network.payload.TerminalSnapshotPayload;
 import de.scc.calculator.network.payload.TerminalSnapshotRequestPayload;
+import de.scc.calculator.network.payload.ScannerRefreshPayload;
+import de.scc.calculator.network.payload.ScannerViewPayload;
+import de.scc.calculator.network.payload.QuarryEstimatePayload;
+import de.scc.calculator.network.payload.ConnectorFilterPayload;
 import de.scc.calculator.network.payload.UpgradeFxPayload;
 import de.scc.calculator.network.payload.JobDetailPayload;
 import de.scc.calculator.network.payload.JobToastPayload;
@@ -79,7 +87,9 @@ import de.scc.calculator.network.payload.WrenchModePayload;
 import de.scc.calculator.network.payload.RestockPayload;
 import de.scc.calculator.network.payload.WirelessOpenPayload;
 import de.scc.calculator.network.payload.WirelessToolPayload;
+import de.scc.calculator.network.payload.DoctorPayload;
 import de.scc.calculator.network.payload.GuideOpenPayload;
+import de.scc.calculator.network.payload.WirelessPosePayload;
 import de.scc.calculator.network.payload.NetworkToolPayload;
 import de.scc.calculator.network.payload.ReportRequestPayload;
 import de.scc.calculator.network.payload.ControllerConfigPayload;
@@ -125,7 +135,8 @@ public final class PlatformNetwork {
     private static final ConcurrentMap<UUID, Long> LAST_CRAFT_JOB_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_CRAFT_PLAN_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_TERMINAL_SNAPSHOT_REQUEST = new ConcurrentHashMap<>();
-    private static final ConcurrentMap<UUID, Long> LAST_TERMINAL_LAYOUT_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_SCANNER_REQUEST = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, Long> LAST_CONNECTOR_FILTER = new ConcurrentHashMap<>();    private static final ConcurrentMap<UUID, Long> LAST_TERMINAL_LAYOUT_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_CONTROLLER_UPGRADE_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_BREAKING_FILTER_REQUEST = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, Long> LAST_DESIGN_BRUSH_REQUEST = new ConcurrentHashMap<>();
@@ -138,6 +149,11 @@ public final class PlatformNetwork {
         registerS2C(StorageOverviewPayload.TYPE, StorageOverviewPayload.STREAM_CODEC);
         registerC2S(TerminalSnapshotRequestPayload.TYPE, TerminalSnapshotRequestPayload.STREAM_CODEC);
         registerS2C(TerminalSnapshotPayload.TYPE, TerminalSnapshotPayload.STREAM_CODEC);
+        registerC2S(ScannerRefreshPayload.TYPE, ScannerRefreshPayload.STREAM_CODEC);
+        registerS2C(ScannerViewPayload.TYPE, ScannerViewPayload.STREAM_CODEC);
+        registerS2C(QuarryEstimatePayload.TYPE, QuarryEstimatePayload.STREAM_CODEC);
+        registerC2S(ConnectorFilterPayload.TYPE, ConnectorFilterPayload.STREAM_CODEC);
+        registerC2S(EnchantedUse.Payload.TYPE, EnchantedUse.Payload.STREAM_CODEC);
         registerC2S(TerminalLayoutPayload.TYPE, TerminalLayoutPayload.STREAM_CODEC);
         registerC2S(NetworkDepositRequestPayload.TYPE, NetworkDepositRequestPayload.STREAM_CODEC);
         registerC2S(NetworkWithdrawRequestPayload.TYPE, NetworkWithdrawRequestPayload.STREAM_CODEC);
@@ -146,12 +162,16 @@ public final class PlatformNetwork {
         registerC2S(BreakingFilterPayload.TYPE, BreakingFilterPayload.STREAM_CODEC);
         registerC2S(DesignBrushPayload.TYPE, DesignBrushPayload.STREAM_CODEC);
         registerC2S(WrenchModePayload.TYPE, WrenchModePayload.STREAM_CODEC);
+        registerC2S(OrderTimeouts.Payload.TYPE, OrderTimeouts.Payload.CODEC);
         // Quarry survey field save is serverbound (original SccPackets playToServer).
         registerC2S(QuarrySurveyPayload.TYPE, QuarrySurveyPayload.STREAM_CODEC);
         registerS2C(NetworkToolPayload.TYPE, NetworkToolPayload.STREAM_CODEC);
         SccBig.allow(NetworkToolPayload.TYPE, NetworkToolPayload.STREAM_CODEC, PacketFlow.CLIENTBOUND);
         // GuideOpenPayload is clientbound (original playToClient).
         registerS2C(GuideOpenPayload.TYPE, GuideOpenPayload.STREAM_CODEC);
+        registerS2C(DoctorPayload.TYPE, DoctorPayload.STREAM_CODEC);
+        registerS2C(WirelessPosePayload.TYPE, WirelessPosePayload.STREAM_CODEC);
+        de.scc.calculator.data.BalanceLoader.registerPayloads();
         registerC2S(ReportRequestPayload.TYPE, ReportRequestPayload.STREAM_CODEC);
         registerS2C(NetworkActionResultPayload.TYPE, NetworkActionResultPayload.STREAM_CODEC);
         registerC2S(OrderBookPayload.TYPE, OrderBookPayload.STREAM_CODEC);
@@ -201,6 +221,13 @@ public final class PlatformNetwork {
         registerC2S(RestockPayload.TYPE, RestockPayload.STREAM_CODEC);
         registerC2S(WirelessOpenPayload.TYPE, WirelessOpenPayload.STREAM_CODEC);
         registerC2S(WirelessToolPayload.TYPE, WirelessToolPayload.STREAM_CODEC);
+        registerC2S(de.scc.calculator.network.WirelessAccess.PickPayload.TYPE,
+                de.scc.calculator.network.WirelessAccess.PickPayload.STREAM_CODEC);
+        // Stock tooltips: the client asks for hovered keys, the server answers (bidirectional in the original).
+        registerC2S(de.scc.calculator.network.WirelessAccess.StockQueryPayload.TYPE,
+                de.scc.calculator.network.WirelessAccess.StockQueryPayload.STREAM_CODEC);
+        registerS2C(de.scc.calculator.network.WirelessAccess.StockQueryPayload.TYPE,
+                de.scc.calculator.network.WirelessAccess.StockQueryPayload.STREAM_CODEC);
         // Logic editor: server snapshots and live values are large, so the
         // clientbound payload travels through SccBig; edits go back the same way.
         registerS2C(LogicPayload.TYPE, LogicPayload.STREAM_CODEC);
@@ -219,6 +246,9 @@ public final class PlatformNetwork {
         if (serverReceiversRegistered) return;
         handleC2S(StorageOverviewRequestPayload.TYPE, PlatformNetwork::handleStorageOverviewRequest);
         handleC2S(TerminalSnapshotRequestPayload.TYPE, PlatformNetwork::handleTerminalSnapshotRequest);
+        handleC2S(ScannerRefreshPayload.TYPE, PlatformNetwork::handleScannerRefresh);
+        handleC2S(ConnectorFilterPayload.TYPE, PlatformNetwork::handleConnectorFilter);
+        handleC2S(EnchantedUse.Payload.TYPE, EnchantedUse::handle);
         handleC2S(TerminalLayoutPayload.TYPE, PlatformNetwork::handleTerminalLayoutRequest);
         handleC2S(NetworkDepositRequestPayload.TYPE, PlatformNetwork::handleNetworkDepositRequest);
         handleC2S(NetworkWithdrawRequestPayload.TYPE, PlatformNetwork::handleNetworkWithdrawRequest);
@@ -227,6 +257,7 @@ public final class PlatformNetwork {
         handleC2S(BreakingFilterPayload.TYPE, PlatformNetwork::handleBreakingFilter);
         handleC2S(DesignBrushPayload.TYPE, PlatformNetwork::handleDesignBrush);
         handleC2S(WrenchModePayload.TYPE, WrenchModePayload::handle);
+        handleC2S(OrderTimeouts.Payload.TYPE, OrderTimeouts.Payload::handle);
         handleC2S(QuarrySurveyPayload.TYPE, QuarrySurveyPayload::handle);
         handleC2S(ReportRequestPayload.TYPE, PlatformNetwork::handleReportRequest);
         handleC2S(OrderBookPayload.TYPE, PlatformNetwork::handleOrderBookRequest);
@@ -246,6 +277,10 @@ public final class PlatformNetwork {
         handleC2S(RestockPayload.TYPE, RestockPayload::handle);
         handleC2S(WirelessOpenPayload.TYPE, WirelessOpenPayload::handle);
         handleC2S(WirelessToolPayload.TYPE, WirelessToolPayload::handle);
+        handleC2S(de.scc.calculator.network.WirelessAccess.PickPayload.TYPE,
+                de.scc.calculator.network.WirelessAccess::handlePick);
+        handleC2S(de.scc.calculator.network.WirelessAccess.StockQueryPayload.TYPE,
+                de.scc.calculator.network.WirelessAccess::handleStockQuery);
         handleC2S(LocatePayload.TYPE, LocatePayload::handle);
         handleC2S(LocateSearchPayload.TYPE, LocateSearchPayload::handle);
         handleC2S(LogicEditPayload.TYPE, LogicEditPayload::handle);
@@ -340,6 +375,31 @@ public final class PlatformNetwork {
         }
 
         sendToPlayer(player, SccTerminalSnapshots.build(network, pos, level.getGameTime()));
+    }
+
+    private static void handleScannerRefresh(ScannerRefreshPayload request, ServerPlayer player) {
+        BlockPos pos = request.pos();
+        if (!withinTerminalRange(player, pos)) return;
+        long now = System.nanoTime();
+        Long previous = LAST_SCANNER_REQUEST.put(player.getUUID(), now);
+        if (previous != null && now - previous < 100_000_000L) return;
+        ServerLevel level = networkLevel(player, pos);
+        if (level == null || !level.hasChunkAt(pos)) return;
+        ScannerContents.send(player, level, pos, request.side(), request.face(), false);
+    }
+
+    private static void handleConnectorFilter(ConnectorFilterPayload request, ServerPlayer player) {
+        BlockPos pos = request.pos();
+        if (!withinTerminalRange(player, pos)) return;
+        long now = System.nanoTime();
+        Long previous = LAST_CONNECTOR_FILTER.put(player.getUUID(), now);
+        if (previous != null && now - previous < 100_000_000L) return;
+        ServerLevel level = networkLevel(player, pos);
+        if (level == null || !level.hasChunkAt(pos)) return;
+        if (!(level.getBlockEntity(pos) instanceof StarQuarryBlockEntity quarry)) return;
+        if (!quarry.mayEdit(player)) return;
+        quarry.editFilter(request.slot(), request.value().isEmpty() ? null : request.value());
+        quarry.setChanged();
     }
 
     private static void handleTerminalLayoutRequest(TerminalLayoutPayload request, ServerPlayer player) {
@@ -582,25 +642,50 @@ public final class PlatformNetwork {
         long extracted = 0L;
         long requested = Math.max(1, Math.min(NetworkWithdrawRequestPayload.MAX_AMOUNT, request.amount()));
         int maxStack = Math.max(1, single.getMaxStackSize());
+        // Original TerminalMenu.handleExtract: the cursor is the first target.
+        // A different item on the cursor falls back to the inventory.
+        if (!(player.containerMenu instanceof net.minecraft.world.inventory.AbstractContainerMenu menu)) {
+            sendActionResult(player, pos, "unavailable", 0L);
+            return;
+        }
+        ItemStack carried = menu.getCarried();
+        boolean cursorTarget = carried.isEmpty()
+                || (StackKey.of(carried) != null && StackKey.of(carried).equals(key)
+                && carried.getCount() < maxStack);
+        if (!carried.isEmpty() && cursorTarget) {
+            requested = Math.min(requested, maxStack - carried.getCount());
+        }
+        ItemStack taken = ItemStack.EMPTY;
         try (Transaction transaction = Transaction.openOuter()) {
             long remaining = requested;
             while (remaining > 0L) {
                 int chunk = (int) Math.min(remaining, maxStack);
                 long moved = network.itemTransferStorage().extract(ItemVariant.of(single), chunk, transaction);
                 if (moved <= 0L) break;
-                // A failed inventory insert must not lose the committed extraction;
-                // mirror the original terminal and drop the overflow at the player.
-                ItemStack taken = key.stack((int) moved);
-                if (!player.getInventory().add(taken)) player.drop(taken, false);
+                taken = taken.isEmpty()
+                        ? key.stack((int) moved)
+                        : taken.copyWithCount(taken.getCount() + (int) moved);
                 extracted += moved;
                 remaining -= moved;
                 if (moved < chunk) break;
             }
             if (extracted > 0L) {
                 transaction.commit();
-                player.getInventory().setChanged();
                 status = extracted >= requested ? "extracted" : "partial";
             }
+        }
+        if (!taken.isEmpty()) {
+            if (carried.isEmpty()) {
+                menu.setCarried(taken);
+            } else if (cursorTarget) {
+                carried.grow(taken.getCount());
+                menu.setCarried(carried);
+            } else if (!player.getInventory().add(taken)) {
+                // A failed inventory insert must not lose the committed extraction.
+                player.drop(taken, false);
+            }
+            player.getInventory().setChanged();
+            menu.broadcastChanges();
         }
         sendActionResult(player, pos, status, extracted);
         if (extracted > 0L) sendStorageOverview(player, pos, request.pageIndex());

@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Sparkline charts for watch/history tooltips, ported from SCC 1.6.5
+ * Sparkline charts for watch/history tooltips, ported from SCC 1.7.1
  * {@code StockChart}.
  *
  * <p>NeoForge's {@code RegisterClientTooltipComponentFactoriesEvent} becomes

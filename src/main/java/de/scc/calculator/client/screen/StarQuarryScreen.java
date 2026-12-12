@@ -1,6 +1,9 @@
 package de.scc.calculator.client.screen;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import de.scc.calculator.client.QuarryEstimateClient;
+import de.scc.calculator.client.PlatformNetworkClient;
+import de.scc.calculator.network.ItemFilter;
 import de.scc.calculator.network.QuarryArea;
 import de.scc.calculator.network.QuarryCardItem;
 import de.scc.calculator.network.QuarrySurvey;
@@ -9,10 +12,12 @@ import de.scc.calculator.network.QuarryTierProfile;
 import de.scc.calculator.network.SccTier;
 import de.scc.calculator.network.StarQuarryBlockEntity;
 import de.scc.calculator.network.StarQuarryMenu;
+import de.scc.calculator.network.payload.QuarryEstimatePayload;
 import de.scc.calculator.registry.SccItems;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.BiFunction;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -23,15 +28,19 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Star Quarry control panel, ported faithfully from SCC 1.6.5
+ * Star Quarry control panel, ported faithfully from SCC 1.7.1
  * ({@code StarQuarryScreen}, 869 non-empty decompiled lines): layout, rail,
  * area rows, top-view map, hologram, status line, tabs, tooltips, typed field
  * entry and mouse-wheel stepping are preserved.
@@ -58,12 +67,12 @@ import org.jetbrains.annotations.Nullable;
  * </ul>
  *
  * <p>Omitted because the Fabric port has no equivalent data source (their
- * layout space stays reserved): the per-ore estimate/found lists and the
- * unknown / sampled / deferred hints, because {@code StarQuarryBlockEntity}
- * exposes neither map ({@code StarQuarryBlockEntity.java:151} returns only the
- * area total) nor those counters, and the fill-item name/icon, because
- * {@code fillItem} is private without an accessor
- * ({@code StarQuarryBlockEntity.java:106}). The energy, last cost, voided and
+ * layout space stays reserved): the found list and the deferred hint, because
+ * {@code StarQuarryBlockEntity} exposes no found map nor deferred counter, and
+ * the fill-item name/icon, because {@code fillItem} is private without an
+ * accessor ({@code StarQuarryBlockEntity.java:106}). The per-ore estimate,
+ * unknown and sampled hints come from {@link QuarryEstimateClient} (fed by
+ * {@code QuarryEstimatePayload} from the server-side scan). The energy, last cost, voided and
  * fill counters come from {@link StarQuarryMenu} data slots; the survey bonus
  * is derived from the survey tool linked to this quarry in the survey slot.</p>
  */
@@ -94,7 +103,11 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
    private SccButton fluids;
    private SccButton tabEstimate;
    private SccButton tabFound;
+   private SccButton tabFilter;
+   private SccButton filterListButton;
    private boolean showFound;
+   private boolean showFilter;
+   private int estimateScroll;
    private boolean refillOn;
    private boolean fluidsOn;
    @Nullable
@@ -178,14 +191,26 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
 
       this.tabEstimate = new SccButton(Component.translatable("scc.gui.quarry.estimate").getString(), () -> {
          this.showFound = false;
+         this.showFilter = false;
       }).bounds(this.leftPos + 8, this.topPos + 152, 70, 11);
       this.tabFound = new SccButton(Component.translatable("scc.gui.quarry.found").getString(), () -> {
          this.showFound = true;
+         this.showFilter = false;
       }).bounds(this.leftPos + 80, this.topPos + 152, 70, 11);
+      this.tabFilter = new SccButton(Component.translatable("scc.gui.quarry.filter").getString(), () -> {
+         this.showFilter = true;
+      }).bounds(this.leftPos + 152, this.topPos + 152, 60, 11);
+      this.filterListButton = new SccButton("", () -> {
+         ItemFilter filter = this.cardFilter();
+         if (filter != null) this.setFilterEntry(-1, filter.blacklist() ? "0" : "1");
+      }).bounds(this.leftPos + 176, this.topPos + 152 + 18, 16, 16);
       this.tabEstimate.tabStyle = true;
       this.tabFound.tabStyle = true;
+      this.tabFilter.tabStyle = true;
       this.buttons.add(this.tabEstimate);
       this.buttons.add(this.tabFound);
+      this.buttons.add(this.tabFilter);
+      this.buttons.add(this.filterListButton);
       if (this.running() || this.mined() > 0L) {
          this.showFound = true;
       }
@@ -316,8 +341,11 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
             Component.translatable("scc.gui.quarry.refill").getString());
       SccSettings.toggle(this.fluids, "bucket", this.fluidsOn, "scc.gui.quarry.fluids", "scc.gui.quarry.fluids.tip",
             Component.translatable("scc.gui.quarry.fluids").getString());
-      this.tabEstimate.selected = !this.showFound;
-      this.tabFound.selected = this.showFound;
+      this.tabEstimate.selected = !this.showFound && !this.showFilter;
+      this.tabFound.selected = this.showFound && !this.showFilter;
+      this.tabFilter.selected = this.showFilter;
+      this.filterListButton.hidden = !this.showFilter;
+      this.filterListButton.active = this.showFilter;
    }
 
    @Override
@@ -367,7 +395,7 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
          this.renderStatus(graphics);
          this.renderPower(graphics);
          this.renderFillAndSurvey(graphics);
-         this.renderTabs(graphics);
+         this.renderTabs(graphics, mouseX, mouseY);
          this.renderTooltips(graphics, mouseX, mouseY, area);
       }
    }
@@ -467,7 +495,7 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
             this.leftPos + 8, surveyY - 11, 54, this.surveyBonus() ? SccGui.TEXT : SccGui.MUTED);
    }
 
-   private void renderTabs(GuiGraphics graphics) {
+   private void renderTabs(GuiGraphics graphics, int mouseX, int mouseY) {
       int listY = this.topPos + LIST_Y + 13;
       String raw = this.menu.status();
       if (this.showFound && this.menu.voided() > 0L) {
@@ -476,16 +504,105 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
                this.leftPos + 154, this.topPos + LIST_Y + 2, this.imageWidth - 162, SccGui.MUTED);
       }
 
-      String message = this.showFound
-            ? (this.menu.voided() <= 0L && this.mined() <= 0L ? "scc.gui.quarry.found.empty" : null)
-            : (raw != null && raw.startsWith("estimate_") ? "scc.gui.quarry.estimate.running" : null);
-      // The per-ore estimate/found maps have no port equivalent
-      // (StarQuarryBlockEntity.java:151 only exposes the area total), so rows
-      // cannot be listed; only hints that are still derivable are kept.
-      if (message != null) {
+      if (this.showFound) {
+         if (this.menu.voided() <= 0L && this.mined() <= 0L) {
+            SccGui.clipped(graphics, this.font, Component.translatable("scc.gui.quarry.found.empty").getString(),
+                   this.leftPos + 10, listY + 2, this.imageWidth - 20, SccGui.MUTED);
+         }
+         return;
+      }
+
+      if (this.showFilter) {
+         ItemFilter filter = this.cardFilter();
+         for (int slot = 0; slot < 9; slot++) {
+            String entry = filter == null ? null : filter.entry(slot);
+            if (entry == null) continue;
+            int x = this.filterX(slot);
+            int y = this.filterY();
+            Item icon = ItemFilter.iconOf(entry);
+            ItemStack stack = icon == null
+                    ? new ItemStack(net.minecraft.world.item.Items.BARRIER) : new ItemStack(icon);
+            graphics.renderItem(stack, x, y);
+            if (mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16) {
+               SccGui.tooltip(graphics, this.font, List.of(Component.literal(entry)), mouseX, mouseY);
+            }
+         }
+         String label = filter == null || filter.isEmpty()
+                 ? Component.translatable("scc.gui.quarry.filter.empty").getString()
+                 : Component.translatable(filter.blacklist() ? "scc.gui.quarry.filter.black"
+                 : "scc.gui.quarry.filter.white").getString();
+         SccGui.clipped(graphics, this.font, label, this.leftPos + 196, this.topPos + 152 + 22, 84, SccGui.MUTED);
+         return;
+      }
+
+      // Estimate tab: the same sampled map the original read from its block entity,
+      // now delivered by QuarryEstimatePayload.
+      QuarryEstimatePayload estimate = QuarryEstimateClient.get(this.menu.pos());
+      List<Map.Entry<String, Long>> rows = new ArrayList<>();
+      if (estimate != null) {
+         int size = Math.min(estimate.ores().size(), estimate.counts().size());
+         for (int index = 0; index < size; index++) {
+            rows.add(Map.entry(estimate.ores().get(index), (long) estimate.counts().get(index)));
+         }
+      }
+      rows.sort((left, right) -> Long.compare(right.getValue(), left.getValue()));
+      int maxScroll = Math.max(0, (rows.size() + 3 - 1) / 3 - 3);
+      this.estimateScroll = Math.max(0, Math.min(maxScroll, this.estimateScroll));
+      if (rows.isEmpty()) {
+         String message = estimate == null || !estimate.done()
+               ? "scc.gui.quarry.estimate.running" : "scc.gui.quarry.estimate.none";
          SccGui.clipped(graphics, this.font, Component.translatable(message).getString(),
                this.leftPos + 10, listY + 2, this.imageWidth - 20, SccGui.MUTED);
       }
+
+      String hover = null;
+      int columnWidth = (this.imageWidth - 16) / 3;
+      for (int index = this.estimateScroll * 3; index < rows.size() && index < (this.estimateScroll + 3) * 3; index++) {
+         int row = index / 3 - this.estimateScroll;
+         int column = index % 3;
+         int x = this.leftPos + 8 + column * columnWidth;
+         int y = listY + row * 10;
+         ItemStack icon = estimateIcon(rows.get(index).getKey());
+         graphics.pose().pushPose();
+         graphics.pose().translate(x + 1, y + 1, 0.0F);
+         graphics.pose().scale(0.5F, 0.5F, 1.0F);
+         graphics.renderItem(icon, 0, 0);
+         graphics.pose().popPose();
+         String count = SccGui.shortNumber(rows.get(index).getValue());
+         graphics.drawString(this.font, count, x + 11, y + 1, SccGui.TEXT, false);
+         SccGui.clipped(graphics, this.font, icon.getHoverName().getString(),
+               x + 13 + this.font.width(count), y + 1,
+               columnWidth - 15 - this.font.width(count), SccGui.MUTED);
+         if (mouseX >= x && mouseX < x + columnWidth && mouseY >= y && mouseY < y + 10) {
+            hover = icon.getHoverName().getString() + ": " + SccGui.num(rows.get(index).getValue());
+         }
+      }
+
+      if (estimate != null && estimate.unknown() > 0) {
+         SccGui.clipped(graphics, this.font,
+               Component.translatable("scc.gui.quarry.estimate.unknown", SccGui.num(estimate.unknown())).getString(),
+               this.leftPos + 154, this.topPos + LIST_Y + 2, this.imageWidth - 162, SccGui.WARN);
+      } else if (estimate != null && estimate.step() > 1) {
+         SccGui.clipped(graphics, this.font,
+               Component.translatable("scc.gui.quarry.estimate.sampled", estimate.step()).getString(),
+               this.leftPos + 154, this.topPos + LIST_Y + 2, this.imageWidth - 162, SccGui.MUTED);
+      }
+
+      if (hover != null) {
+         SccGui.tooltip(graphics, this.font, List.of(Component.literal(hover)), mouseX, mouseY);
+      }
+   }
+
+   /** Original icon(): block id first, then item id, barrier when neither exists. */
+   private static ItemStack estimateIcon(String id) {
+      ResourceLocation location = ResourceLocation.tryParse(id);
+      if (location == null) return new ItemStack(Items.BARRIER);
+      Item item = BuiltInRegistries.BLOCK.containsKey(location)
+            ? BuiltInRegistries.BLOCK.get(location).asItem() : Items.AIR;
+      if (item == Items.AIR && BuiltInRegistries.ITEM.containsKey(location)) {
+         item = BuiltInRegistries.ITEM.get(location);
+      }
+      return new ItemStack(item == Items.AIR ? Items.BARRIER : item);
    }
 
    private void renderTooltips(GuiGraphics graphics, int mouseX, int mouseY, QuarryArea area) {
@@ -828,9 +945,54 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
 
    @Override
    public List<ViewerAreas.GhostSlot> sccGhostSlots() {
-      // The Fabric menu has no fill-item action and the block entity no setter,
-      // so the fill slot cannot accept an item yet.
-      return List.of();
+      List<ViewerAreas.GhostSlot> slots = new ArrayList<>();
+      if (this.showFilter) {
+         for (int index = 0; index < 9; index++) {
+            int slot = index;
+            slots.add(new ViewerAreas.GhostSlot(
+                    new net.minecraft.client.renderer.Rect2i(this.filterX(index) - 1, this.filterY() - 1, 18, 18),
+                    stack -> this.setFilterEntry(slot, ItemFilter.itemEntry(stack.getItem()))));
+         }
+      }
+      return slots;
+   }
+
+   private int filterX(int slot) {
+      return this.leftPos + 11 + slot * 18;
+   }
+
+   private int filterY() {
+      return this.topPos + 152 + 19;
+   }
+
+   private int filterSlotIndex() {
+      int unlocked = this.unlockedCards();
+      for (int slot = 0; slot < unlocked; slot++) {
+         ItemStack stack = this.menu.getSlot(slot).getItem();
+         if (stack.getItem() instanceof QuarryCardItem card && card.kind() == QuarryCardItem.Kind.FILTER) {
+            return slot;
+         }
+      }
+      return -1;
+   }
+
+   @Nullable
+   private ItemFilter cardFilter() {
+      int slot = this.filterSlotIndex();
+      return slot < 0 ? null : QuarryCardItem.filterOf(this.menu.getSlot(slot).getItem());
+   }
+
+   private void setFilterEntry(int slot, @Nullable String value) {
+      int cardSlot = this.filterSlotIndex();
+      if (cardSlot < 0) return;
+      ItemFilter filter = QuarryCardItem.filterOf(this.menu.getSlot(cardSlot).getItem());
+      if (slot < 0) {
+         filter.setBlacklist("1".equals(value));
+      } else {
+         filter.set(slot, value);
+      }
+      QuarryCardItem.writeFilter(this.menu.getSlot(cardSlot).getItem(), filter);
+      PlatformNetworkClient.sendConnectorFilter(this.menu.pos(), slot, value == null ? "" : value);
    }
 
    private int cardSlotAt(double mouseX, double mouseY) {
@@ -865,6 +1027,32 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
 
    @Override
    protected boolean sccMouseClicked(double mouseX, double mouseY, int button) {
+      if (this.showFilter) {
+         for (int slot = 0; slot < 9; slot++) {
+            int x = this.filterX(slot);
+            int y = this.filterY();
+            if (mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16) {
+               ItemFilter filter = this.cardFilter();
+               String entry = filter == null ? null : filter.entry(slot);
+               if (button == 0) {
+                  Item icon = entry == null ? null : ItemFilter.iconOf(entry);
+                  List<String> tags = icon == null ? List.of() : ItemFilter.tagsOf(icon);
+                  String tag = ItemFilter.tagOf(entry);
+                  int current = tag == null ? -1 : tags.indexOf(tag);
+                  if (current >= 0 && current + 1 < tags.size()) {
+                     this.setFilterEntry(slot, ItemFilter.tagEntry(tags.get(current + 1), icon));
+                  } else if (current >= 0 || entry == null || tags.isEmpty()) {
+                     this.setFilterEntry(slot, null);
+                  } else {
+                     this.setFilterEntry(slot, ItemFilter.tagEntry(tags.get(0), icon));
+                  }
+               } else if (button == 1) {
+                  this.setFilterEntry(slot, null);
+               }
+               return true;
+            }
+         }
+      }
       int field = this.numberFieldAt(mouseX, mouseY);
       if (field >= 0 && button == 0) {
          this.commitTyped();
@@ -890,6 +1078,11 @@ public final class StarQuarryScreen extends SccContainerScreen<StarQuarryMenu> i
             && mouseY >= this.topPos + 18 && mouseY < this.topPos + 18 + 72) {
          int row = (int) ((mouseY - this.topPos - 18.0) / 12.0);
          this.step(row, scrollY > 0.0 ? 1 : -1);
+         return true;
+      }
+
+      if (!this.showFound && mouseY >= this.topPos + LIST_Y + 13 && mouseY < this.topPos + LIST_Y + 43) {
+         this.estimateScroll = Math.max(0, this.estimateScroll + (scrollY < 0 ? 1 : -1));
          return true;
       }
 

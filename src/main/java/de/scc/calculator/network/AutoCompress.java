@@ -31,7 +31,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Fabric port of SCC 1.6.5 {@code AutoCompress}: builds the reversible 9-to-1
+ * Fabric port of SCC 1.7.1 {@code AutoCompress}: builds the reversible 9-to-1
  * and 4-to-1 recipe table of the server and uses it to pack and split item
  * families on a network.
  *

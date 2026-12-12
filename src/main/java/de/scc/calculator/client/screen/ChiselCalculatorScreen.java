@@ -14,7 +14,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Chisel Calculator screen, faithful to SCC 1.6.5.
+ * Chisel Calculator screen, faithful to SCC 1.7.1.
  *
  * <p>The original base class {@code SccContainerScreen} is part of the port, so
  * the screen keeps its window chrome, pin, resize grip and drag handling. Its

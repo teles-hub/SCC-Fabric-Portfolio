@@ -37,7 +37,7 @@ import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
- * Interactive craft-tree window, ported from SCC 1.6.5.
+ * Interactive craft-tree window, ported from SCC 1.7.1.
  *
  * <p>Fabric adaptations only: {@link AnalysisManager} lives in the port's
  * client package, and the recipe-rule actions go through the ported

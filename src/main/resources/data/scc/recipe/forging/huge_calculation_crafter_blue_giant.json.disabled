@@ -1,0 +1,18 @@
+{
+  "type": "scc:star_forging",
+  "input": {
+    "item": "scc:huge_calculation_crafter_yellow_star",
+    "count": 1
+  },
+  "matter": {
+    "item": "scc:blue_plasma",
+    "count": 50
+  },
+  "result": {
+    "id": "scc:huge_calculation_crafter_blue_giant",
+    "count": 1
+  },
+  "energy": 8000000,
+  "tier": "blue_giant",
+  "event": "normal"
+}

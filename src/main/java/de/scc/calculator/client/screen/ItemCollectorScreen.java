@@ -23,7 +23,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Item Collector screen, ported faithfully from SCC 1.6.5
+ * Item Collector screen, ported faithfully from SCC 1.7.1
  * ({@code ItemCollectorScreen}, 581 decompiled lines): 176x220 layout, side
  * rail, animated sweep stage with orbiting loot, range/interval controls,
  * nine ghost filter slots with item/tag/deny marks and tooltips, pattern box,

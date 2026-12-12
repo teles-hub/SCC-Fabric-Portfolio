@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Job distribution across monitor walls, ported from SCC 1.6.5.
+ * Job distribution across monitor walls, ported from SCC 1.7.1.
  *
  * <p>Every monitor wall shows the same ordered list of active craft jobs. A
  * monitor with a fixed slot (1..9) always shows that job; the remaining ones

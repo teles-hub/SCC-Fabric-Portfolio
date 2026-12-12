@@ -22,7 +22,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 
 /**
- * Quarry Survey Tool editor, ported faithfully from SCC 1.6.5
+ * Quarry Survey Tool editor, ported faithfully from SCC 1.7.1
  * ({@code QuarrySurveyScreen}, 512 decompiled lines): the panel layout, the six
  * slider rows (offset X/Z/top, size width/length/depth) with drag and scroll
  * steps, the number fields with typing and commit, the map sketch (reach box,

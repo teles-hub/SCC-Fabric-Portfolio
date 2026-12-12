@@ -1,0 +1,18 @@
+{
+  "type": "scc:star_forging",
+  "input": {
+    "item": "scc:big_calculation_crafter_blue_giant",
+    "count": 1
+  },
+  "matter": {
+    "item": "scc:neutronium",
+    "count": 18
+  },
+  "result": {
+    "id": "scc:big_calculation_crafter_neutron_star",
+    "count": 1
+  },
+  "energy": 11520000,
+  "tier": "neutron_star",
+  "event": "normal"
+}

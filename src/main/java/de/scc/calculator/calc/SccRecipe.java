@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.function.ToLongFunction;
 
 /**
- * Immutable normalized recipe model reconstructed from SCC 1.6.5 bytecode.
+ * Immutable normalized recipe model reconstructed from SCC 1.7.1 bytecode.
  * The algorithmic behavior in this class follows the original class file.
  */
 public record SccRecipe(

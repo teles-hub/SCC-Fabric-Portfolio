@@ -21,7 +21,7 @@ import java.util.Set;
 
 /**
  * Client-to-server request to locate several stack keys at once, matching the
- * SCC 1.6.5 {@code LocateSearchPayload} contract.
+ * SCC 1.7.1 {@code LocateSearchPayload} contract.
  *
  * <p>Like {@link LocatePayload}, the original bound the request to the open
  * terminal menu on the same position. The answer reuses

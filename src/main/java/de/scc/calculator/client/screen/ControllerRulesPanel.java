@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Rules tab of the Calculator Controller, ported from SCC 1.6.5
+ * Rules tab of the Calculator Controller, ported from SCC 1.7.1
  * {@code ControllerRulesPanel}.
  *
  * <p>The rule list (icons, mode, status line, toggle/delete, tooltips) and the

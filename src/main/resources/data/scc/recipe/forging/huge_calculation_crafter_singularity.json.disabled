@@ -1,0 +1,18 @@
+{
+  "type": "scc:star_forging",
+  "input": {
+    "item": "scc:huge_calculation_crafter_neutron_star",
+    "count": 1
+  },
+  "matter": {
+    "item": "scc:dark_matter",
+    "count": 64
+  },
+  "result": {
+    "id": "scc:huge_calculation_crafter_singularity",
+    "count": 1
+  },
+  "energy": 128000000,
+  "tier": "singularity",
+  "event": "normal"
+}

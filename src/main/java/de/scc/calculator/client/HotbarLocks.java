@@ -15,7 +15,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Hotbar slot locks, ported from SCC 1.6.5 {@code HotbarLocks}.
+ * Hotbar slot locks, ported from SCC 1.7.1 {@code HotbarLocks}.
  *
  * <p>The port's pick handling does not read the locked-slot mask yet (original
  * {@code SccClientEvents.wirelessPick}), so locks are persisted and drawn on the

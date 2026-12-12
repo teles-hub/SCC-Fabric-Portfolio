@@ -24,7 +24,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Villager trade offers of the terminal, keyed by their result.
  *
- * <p>Ported from SCC 1.6.5 {@code TradeBook}. Offers are parsed by the already
+ * <p>Ported from SCC 1.7.1 {@code TradeBook}. Offers are parsed by the already
  * ported {@link VillagerTrades}; the pick ids, best-offer ranking, thread-local
  * override and trade plans are unchanged.</p>
  *

@@ -20,7 +20,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the SCC 1.6.5 {@code TransmitterScreen}.
+ * Fabric port of the SCC 1.7.1 {@code TransmitterScreen}.
  *
  * <p>The panel layout, animated stage, range badge, state counters, receiver
  * list with scrollbar, bottom buttons, two-step relink dialog, tooltips, scroll
@@ -128,7 +128,9 @@ public final class SccTransmitterScreen extends SccContainerScreen<SccTransmitte
       if (transmitter == null || this.minecraft == null || this.minecraft.player == null) {
          return false;
       }
-      return this.minecraft.player.hasPermissions(2) || WirelessAccess.canConfigure(this.minecraft.player, transmitter);
+      // The menu resolves the ACL on the server and syncs the answer; the client
+      // cannot resolve team rights on its own.
+      return this.menu.canConfigure();
    }
 
    private List<Row> rows(@Nullable SccWirelessTransmitterBlockEntity transmitter, String dim) {

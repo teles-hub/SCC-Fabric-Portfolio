@@ -10,7 +10,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Machine status request/reply, matching the SCC 1.6.5
+ * Machine status request/reply, matching the SCC 1.7.1
  * {@code MachineStatusPayload} contract.
  *
  * <p>{@link #MODE_ONE} asks for one Processing Calculator (identified by

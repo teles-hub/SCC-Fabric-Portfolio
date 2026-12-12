@@ -25,7 +25,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 /**
- * Network inspection and distributor-linking tool, ported from SCC 1.6.5.
+ * Network inspection and distributor-linking tool, ported from SCC 1.7.1.
  *
  * <p>Right-clicking a network block builds a text report on the server and
  * sends it to the client's {@code NetworkToolScreen}. Shift-right-clicking

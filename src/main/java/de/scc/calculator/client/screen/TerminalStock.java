@@ -7,7 +7,7 @@ import net.minecraft.Util;
 /**
  * Short-lived terminal stock cache: a snapshot stays valid for 30 seconds.
  *
- * <p>Ported from SCC 1.6.5 {@code client.TerminalStock}; it lives with the other
+ * <p>Ported from SCC 1.7.1 {@code client.TerminalStock}; it lives with the other
  * terminal model classes in this port.</p>
  */
 public final class TerminalStock {

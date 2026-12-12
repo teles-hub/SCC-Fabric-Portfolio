@@ -6,7 +6,7 @@ import net.minecraft.network.chat.Component;
 
 /**
  * Amount-field maths: accepted characters, expression evaluation and the inline
- * result hint. Ported unchanged from the original SCC 1.6.5 terminal helpers.
+ * result hint. Ported unchanged from the original SCC 1.7.1 terminal helpers.
  */
 public final class AmountMath {
     public static final long INVALID = Long.MIN_VALUE;

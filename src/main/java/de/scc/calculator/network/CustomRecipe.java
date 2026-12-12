@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Custom Processing Calculator recipe, ported from SCC 1.6.5
+ * Custom Processing Calculator recipe, ported from SCC 1.7.1
  * {@code de.scc.calculator.network.CustomRecipe}.
  *
  * <p>The recipe model, limits, encoding and decoding are unchanged. This class

@@ -13,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Draws the wrench's current lending mode above the hotbar area, ported from
- * SCC 1.6.5 {@code WrenchHud}. The original hooked the HOTBAR GUI layer; Fabric
+ * SCC 1.7.1 {@code WrenchHud}. The original hooked the HOTBAR GUI layer; Fabric
  * renders this after the HUD, at the same top-left coordinates.
  */
 public final class WrenchHud {

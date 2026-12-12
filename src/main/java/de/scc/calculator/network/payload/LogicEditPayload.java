@@ -16,7 +16,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Client-to-server logic editor edit, matching the SCC 1.6.5
+ * Client-to-server logic editor edit, matching the SCC 1.7.1
  * {@code LogicEditPayload} contract.
  *
  * <p>{@link #SAVE} carries the encoded plan, {@link #PING} keeps the live view

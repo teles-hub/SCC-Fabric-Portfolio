@@ -23,7 +23,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Restock editor of the portable wireless terminal, ported from SCC 1.6.5.
+ * Restock editor of the portable wireless terminal, ported from SCC 1.7.1.
  *
  * <p>{@code JeiTransfer} is not part of the port, so the recipe-transfer branch of
  * {@code containerTick} is absent. Ghost slots, the carried stack and JEI

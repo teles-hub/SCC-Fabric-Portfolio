@@ -23,7 +23,7 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the SCC 1.6.5 Requester screen.
+ * Fabric port of the SCC 1.7.1 Requester screen.
  *
  * <p>Layout, the six keep-stock rows, interval presets, batch and amount
  * editors, enabled/state indicators, the server-side plan progress bar,

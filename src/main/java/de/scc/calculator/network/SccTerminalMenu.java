@@ -1,8 +1,17 @@
 package de.scc.calculator.network;
 
 import de.scc.calculator.registry.SccMenus;
+import de.scc.calculator.platform.storage.SccTransactions;
+import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
+import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
+import net.fabricmc.fabric.api.transfer.v1.storage.StorageUtil;
+import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -13,7 +22,7 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Server-authoritative menu for wired, cable-bus hosted and wireless SCC terminals.
  *
- * <p>The original 1.6.5 menu carries the resizable storage geometry in the menu
+ * <p>The original 1.7.1 menu carries the resizable storage geometry in the menu
  * opening data, so both sides create identical player-inventory slots before the
  * first frame. Resizing persists the per-player rows/cols and reopens the menu,
  * exactly like the original {@code TerminalLayoutPayload} flow.</p>
@@ -72,6 +81,12 @@ public final class SccTerminalMenu extends AbstractContainerMenu implements SccT
     public boolean wireless() { return wireless; }
     public boolean wirelessCrafting() { return wirelessCrafting; }
 
+    @Override
+    public void removed(Player player) {
+        super.removed(player);
+        if (wireless && player instanceof ServerPlayer serverPlayer) WirelessPose.clear(serverPlayer);
+    }
+
     public int rows() { return rows; }
     public int cols() { return cols; }
     public int shift() { return shift; }
@@ -115,8 +130,10 @@ public final class SccTerminalMenu extends AbstractContainerMenu implements SccT
         if (level == null || !level.hasChunkAt(pos)) return ItemStack.EMPTY;
         SccNetworkView view = SccNetworkCache.view(level, pos);
         if (view.truncated()) return ItemStack.EMPTY;
+        int before = source.getItem().getCount();
         ItemStack remainder = view.insert(source.getItem().copy(), false);
         source.set(remainder);
+        if (remainder.getCount() < before) SccAdvancements.itemStored(serverPlayer);
         return ItemStack.EMPTY;
     }
 
@@ -140,5 +157,46 @@ public final class SccTerminalMenu extends AbstractContainerMenu implements SccT
             return bus.parts().stream().anyMatch(SccTerminalBlockEntity.class::isInstance);
         }
         return false;
+    }
+
+    /** Original {@code TerminalMenu.drainAction}: drain carried fluid into the network. */
+    public static final int ACTION_DRAIN_CARRIED = 2_000_009;
+    public static final int ACTION_DRAIN_CARRIED_ONE = 2_000_015;
+    public static final int ACTION_DRAIN_CARRIED_STORE = 2_000_016;
+
+    public static int drainAction(boolean one, boolean store) {
+        return store ? ACTION_DRAIN_CARRIED_STORE : (one ? ACTION_DRAIN_CARRIED_ONE : ACTION_DRAIN_CARRIED);
+    }
+
+    @Override
+    public boolean clickMenuButton(Player player, int id) {
+        if (id != ACTION_DRAIN_CARRIED && id != ACTION_DRAIN_CARRIED_ONE && id != ACTION_DRAIN_CARRIED_STORE) {
+            return false;
+        }
+        if (!(player instanceof ServerPlayer serverPlayer) || !stillValid(player)) return false;
+        ServerLevel level = WirelessAccess.networkLevel(serverPlayer, pos);
+        if (level == null || !level.hasChunkAt(pos)) return false;
+        SccNetworkView view = SccNetworkCache.view(level, pos);
+        if (!SccSecurity.check(serverPlayer, view, SccSecurity.Right.PUT)) return true;
+        Storage<FluidVariant> target = view.fluidTransferStorage();
+        if (target == null) return false;
+        Storage<FluidVariant> source = ContainerItemContext.ofPlayerCursor(serverPlayer, this)
+                .find(FluidStorage.ITEM);
+        if (source == null) return false;
+        long limit = id == ACTION_DRAIN_CARRIED_ONE ? FluidBuckets.BUCKET : Long.MAX_VALUE;
+        long moved = 0L;
+        try (Transaction transaction = SccTransactions.open()) {
+            moved = StorageUtil.move(source, target, variant -> true, limit, transaction);
+            if (moved > 0L) transaction.commit();
+        } catch (RuntimeException ignored) {
+            moved = 0L;
+        }
+        if (moved <= 0L) return false;
+        if (id == ACTION_DRAIN_CARRIED_STORE) {
+            ItemStack result = getCarried();
+            if (!result.isEmpty()) setCarried(view.insert(result, false));
+        }
+        broadcastChanges();
+        return true;
     }
 }

@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * Craftables advertised by the AE2/RS terminal integration text.
  *
- * <p>Ported from SCC 1.6.5 {@code client.Ae2Book}. AE2 is not part of the
+ * <p>Ported from SCC 1.7.1 {@code client.Ae2Book}. AE2 is not part of the
  * Fabric build, so nothing feeds {@link #set(String)} from a live AE2 screen;
  * the class still keeps the original bookkeeping so callers (CraftSim) see the
  * exact degraded path: an empty book means {@link #canCraft(StackKey)} is

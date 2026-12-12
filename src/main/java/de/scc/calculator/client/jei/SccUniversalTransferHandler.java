@@ -22,7 +22,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Universal JEI transfer handler for the network terminal and the requester,
- * ported from SCC 1.6.5 {@code compat/jei/CustomRecipeTransferHandler}.
+ * ported from SCC 1.7.1 {@code compat/jei/CustomRecipeTransferHandler}.
  *
  * <p>Fabric adaptation: the NeoForge fluid ingredient became JEI Fabric's
  * {@link IJeiFluidIngredient}, converted to the port's {@link SccFluidStack}.

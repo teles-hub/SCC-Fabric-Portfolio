@@ -18,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Design Brush picker, ported from SCC 1.6.5 {@code DesignBrushScreen}.
+ * Design Brush picker, ported from SCC 1.7.1 {@code DesignBrushScreen}.
  *
  * <p>Same panel as the original: a scrollable design list with colour
  * swatches on the left and the description column with the 3D block preview on

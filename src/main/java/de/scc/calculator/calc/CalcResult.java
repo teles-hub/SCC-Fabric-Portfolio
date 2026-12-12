@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Immutable calculation output reconstructed from the SCC 1.6.5 bytecode. */
+/** Immutable calculation output reconstructed from the SCC 1.7.1 bytecode. */
 public record CalcResult(
         StackKey target,
         long amount,

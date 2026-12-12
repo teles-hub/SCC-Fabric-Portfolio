@@ -24,7 +24,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Optional FTB Quests bridge used by the restock ticker, ported from SCC 1.6.5.
+ * Optional FTB Quests bridge used by the restock ticker, ported from SCC 1.7.1.
  *
  * <p>Everything goes through reflection so SCC loads without FTB Quests. The
  * only platform change is {@code ModList} to {@link FabricLoader}; network stock

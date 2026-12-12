@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * Custom pattern recipes sent by the terminal, keyed by their output.
  *
- * <p>Ported from the original SCC 1.6.5 {@code CustomRecipeBook}. The same
+ * <p>Ported from the original SCC 1.7.1 {@code CustomRecipeBook}. The same
  * {@code category \t id \t encoded} lines are decoded with
  * {@link CustomProcessingCalculatorBlockEntity#decodeDurable} and turned into
  * {@link SccRecipe}s through {@link CustomRecipe#toSccRecipe}, exactly like

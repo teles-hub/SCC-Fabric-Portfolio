@@ -6,12 +6,16 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import de.scc.calculator.client.screen.StorageOverviewScreen;
 import de.scc.calculator.client.screen.SccNetworkTerminalScreen;
+import de.scc.calculator.client.screen.ScannerScreen;
 import de.scc.calculator.client.screen.JobsPanel;
 import de.scc.calculator.network.payload.StorageOverviewPayload;
 import de.scc.calculator.network.payload.StorageOverviewRequestPayload;
 import de.scc.calculator.network.payload.TerminalLayoutPayload;
 import de.scc.calculator.network.payload.TerminalSnapshotPayload;
 import de.scc.calculator.network.payload.TerminalSnapshotRequestPayload;
+import de.scc.calculator.network.payload.QuarryEstimatePayload;
+import de.scc.calculator.network.payload.ConnectorFilterPayload;
+import de.scc.calculator.network.payload.ScannerViewPayload;
 import de.scc.calculator.network.payload.NetworkDepositRequestPayload;
 import de.scc.calculator.network.payload.NetworkActionResultPayload;
 import de.scc.calculator.network.payload.NetworkWithdrawRequestPayload;
@@ -34,11 +38,15 @@ import de.scc.calculator.network.payload.RecentOrdersPayload;
 import de.scc.calculator.network.payload.LocateResultPayload;
 import de.scc.calculator.network.payload.NetCheckPayload;
 import de.scc.calculator.network.payload.NetworkToolPayload;
+import de.scc.calculator.data.BalanceLoader;
+import de.scc.calculator.network.payload.DoctorPayload;
 import de.scc.calculator.network.payload.GuideOpenPayload;
+import de.scc.calculator.network.payload.WirelessPosePayload;
 import de.scc.calculator.client.guide.GuideOpener;
 import de.scc.calculator.client.screen.NetCheckScreen;
 import de.scc.calculator.client.screen.NetworkToolScreen;
 import de.scc.calculator.network.SccBig;
+import de.scc.calculator.network.WirelessAccess;
 import de.scc.calculator.network.payload.LogicPayload;
 import de.scc.calculator.network.payload.MachineStatusPayload;
 import de.scc.calculator.network.SccCraftingTerminalMenu;
@@ -53,6 +61,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.core.BlockPos;
 
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -71,6 +82,13 @@ public final class PlatformNetworkClient {
     private static Consumer<OrderBookSyncPayload> secondaryOrderBookReceiver;
     private static Consumer<CraftJobSyncPayload> secondaryCraftJobReceiver;
     private static Consumer<CraftChoicesPayload> secondaryCraftChoicesReceiver;
+
+    /** Latest stock-tooltip reply (original {@code NetStockTooltip} cache); rendering is still pending. */
+    private static final Map<String, Long> STOCK_COUNTS = new ConcurrentHashMap<>();
+    private static final Map<String, Long> STOCK_RESERVED = new ConcurrentHashMap<>();
+
+    public static long stockCount(String key) { return STOCK_COUNTS.getOrDefault(key, -1L); }
+    public static long stockReserved(String key) { return STOCK_RESERVED.getOrDefault(key, 0L); }
 
     /** Allows terminal screens to receive bounded action results without coupling this transport to a screen class. */
     public static void registerSecondaryScreenReceivers(Consumer<NetworkActionResultPayload> actionReceiver) {
@@ -96,6 +114,12 @@ public final class PlatformNetworkClient {
         });
         handleS2C(TerminalSnapshotPayload.TYPE, (payload, context) -> {
             SccNetworkTerminalScreen.accept(payload);
+        });
+        handleS2C(ScannerViewPayload.TYPE, (payload, context) -> {
+            ScannerScreen.receive(payload);
+        });
+        handleS2C(QuarryEstimatePayload.TYPE, (payload, context) -> {
+            QuarryEstimateClient.accept(payload);
         });
         handleS2C(NetworkActionResultPayload.TYPE, (payload, context) -> {
             StorageOverviewScreen.acceptActionResult(payload);
@@ -157,6 +181,15 @@ public final class PlatformNetworkClient {
         handleS2C(GuideOpenPayload.TYPE, (payload, context) -> {
             GuideOpener.open(payload.chapter(), payload.head());
         });
+        handleS2C(DoctorPayload.TYPE, (payload, context) -> {
+            SccDoctor.show(payload);
+        });
+        handleS2C(WirelessPosePayload.TYPE, (payload, context) -> {
+            WirelessPoseClient.accept(payload.player(), payload.kind());
+        });
+        handleS2C(BalanceLoader.SyncPayload.TYPE, (payload, context) -> {
+            payload.handle();
+        });
         handleS2C(MachineStatusPayload.TYPE, (payload, context) -> {
             MachineStatusClient.receive(payload);
         });
@@ -174,6 +207,17 @@ public final class PlatformNetworkClient {
                     JOB_DETAIL_RECEIVER.accept(detail);
                 }
             });
+        });
+        handleS2C(WirelessAccess.StockQueryPayload.TYPE, (payload, context) -> {
+            List<String> keys = payload.keys();
+            List<Long> counts = payload.counts();
+            STOCK_COUNTS.clear();
+            STOCK_RESERVED.clear();
+            for (int index = 0; index < keys.size(); index++) {
+                STOCK_COUNTS.put(keys.get(index), index < counts.size() ? counts.get(index) : -1L);
+                STOCK_RESERVED.put(keys.get(index), index + keys.size() < counts.size()
+                        ? counts.get(index + keys.size()) : 0L);
+            }
         });
         clientReceiversRegistered = true;
     }
@@ -208,6 +252,10 @@ public final class PlatformNetworkClient {
 
     public static void requestTerminalSnapshot(BlockPos pos) {
         sendToServer(new TerminalSnapshotRequestPayload(pos));
+    }
+
+    public static void sendConnectorFilter(BlockPos pos, int slot, String value) {
+        sendToServer(new ConnectorFilterPayload(pos, slot, value));
     }
 
     public static void sendTerminalLayout(BlockPos pos, int kind, int rows, int cols) {

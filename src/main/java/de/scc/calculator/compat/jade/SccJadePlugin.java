@@ -15,6 +15,8 @@ import de.scc.calculator.network.DestructorBlockEntity;
 import de.scc.calculator.network.EnergizingSocketBlock;
 import de.scc.calculator.network.EnergizingSocketBlockEntity;
 import de.scc.calculator.network.FabricSccStorageBlock;
+import de.scc.calculator.network.GravityLiftBlock;
+import de.scc.calculator.network.GravityLiftBlockEntity;
 import de.scc.calculator.network.InterfaceBlock;
 import de.scc.calculator.network.InterfaceBlockEntity;
 import de.scc.calculator.network.ItemCollectorBlock;
@@ -86,6 +88,7 @@ public final class SccJadePlugin implements IWailaPlugin {
     private static final NewBlocksProvider NEW_BLOCKS = new NewBlocksProvider();
     private static final SecurityProvider SECURITY = new SecurityProvider();
     private static final QuarryProvider QUARRY = new QuarryProvider();
+    private static final SkyFeaturesProvider SKY_FEATURES = new SkyFeaturesProvider();
     private static final CableBusProvider CABLE_BUS =
             new CableBusProvider(CABLE, PROCESSOR, TERMINAL, TRANSFER, SECURITY, CONNECTOR, EMITTER);
 
@@ -121,6 +124,7 @@ public final class SccJadePlugin implements IWailaPlugin {
         registration.registerBlockDataProvider(NEW_BLOCKS, EnergizingSocketBlockEntity.class);
         registration.registerBlockDataProvider(SECURITY, SecurityTerminalBlockEntity.class);
         registration.registerBlockDataProvider(QUARRY, StarQuarryBlockEntity.class);
+        registration.registerBlockDataProvider(SKY_FEATURES, GravityLiftBlockEntity.class);
     }
 
     @Override
@@ -155,6 +159,7 @@ public final class SccJadePlugin implements IWailaPlugin {
                 EnergizingSocketBlock.class);
         show(registration, SECURITY, SecurityTerminalBlock.class);
         show(registration, QUARRY, StarQuarryBlock.class);
+        show(registration, SKY_FEATURES, GravityLiftBlock.class);
     }
 
     @SafeVarargs

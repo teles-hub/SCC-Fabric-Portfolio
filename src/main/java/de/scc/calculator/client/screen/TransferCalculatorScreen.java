@@ -28,7 +28,7 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Transfer Calculator screen, ported faithfully from SCC 1.6.5
+ * Transfer Calculator screen, ported faithfully from SCC 1.7.1
  * ({@code TransferCalculatorScreen}, 903 decompiled lines): stage animation,
  * rail buttons, import/export tabs, the 9x3 filter grid with its gestures,
  * the side configuration cross, tooltips and every state are preserved.

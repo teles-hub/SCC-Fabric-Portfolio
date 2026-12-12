@@ -29,7 +29,7 @@ import java.util.List;
 
 /**
  * Client-to-server request to locate every place holding a stack key, matching
- * the SCC 1.6.5 {@code LocatePayload} contract.
+ * the SCC 1.7.1 {@code LocatePayload} contract.
  *
  * <p>The original accepted the request only while a terminal menu was open on
  * the same position and answered with {@link LocateResultPayload}. The Fabric

@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Per-player recent-order list, ported from SCC 1.6.5 {@code RecentOrders}.
+ * Per-player recent-order list, ported from SCC 1.7.1 {@code RecentOrders}.
  *
  * <p>The ten-row cap, the 1024-character key cap, the 200-tick wish merge and
  * the on-disk format are unchanged. NeoForge's {@code ServerStoppedEvent}

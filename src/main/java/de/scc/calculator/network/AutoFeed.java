@@ -15,7 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
-/** Auto-feed from the wireless terminal network, ported from SCC 1.6.5. */
+/** Auto-feed from the wireless terminal network, ported from SCC 1.7.1. */
 public final class AutoFeed {
    private static final int HUNGRY = 6;
 

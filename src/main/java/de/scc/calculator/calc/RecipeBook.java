@@ -1,5 +1,6 @@
 package de.scc.calculator.calc;
 
+import de.scc.calculator.SccLog;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
@@ -14,7 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Recipe index reconstructed from SCC 1.6.5 bytecode.
+ * Recipe index reconstructed from SCC 1.7.1 bytecode.
  *
  * <p>The indexing, duplicate handling, blocked ingredient cleanup, cooking
  * fallback, and lookup behavior are based on the original class file. SCC's
@@ -112,7 +113,7 @@ public final class RecipeBook {
             boolean oneIsFastCooking = FAST_COOKING.contains(recipe.typeId().toString())
                     || FAST_COOKING.contains(existing.typeId().toString());
             if (!oneIsFastCooking
-                    && existing.typeId().getNamespace().equals(recipe.typeId().getNamespace())) {
+                    && !existing.typeId().getNamespace().equals(recipe.typeId().getNamespace())) {
                 return;
             }
 
@@ -251,7 +252,7 @@ public final class RecipeBook {
         String secondType = second.typeId().toString();
         boolean firstCooking = SMELTING.equals(firstType) || FAST_COOKING.contains(firstType);
         boolean secondCooking = SMELTING.equals(secondType) || FAST_COOKING.contains(secondType);
-        if (firstCooking && secondCooking && firstType.equals(secondType)) {
+        if (!firstCooking || !secondCooking || firstType.equals(secondType)) {
             return false;
         }
         return first.output().equals(second.output())
@@ -385,7 +386,10 @@ public final class RecipeBook {
 
     public void sort() {
         adoptLonelyCooking();
-        shadowed = 0;
+        if (shadowed > 0) {
+            SccLog.info("recipes", shadowed + " fan recipes left out - Create runs another recipe for the same input");
+            shadowed = 0;
+        }
         for (List<SccRecipe> recipes : byOutput.values()) {
             recipes.sort((left, right) -> left.id().compareTo(right.id()));
         }

@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Black-hole dump window of the storage terminal.
  *
- * <p>Ported from SCC 1.6.5 {@code client.screen.HoleDialog}. Layout, fields,
+ * <p>Ported from SCC 1.7.1 {@code client.screen.HoleDialog}. Layout, fields,
  * limits and validation are the original ones. Fabric adaptations:</p>
  * <ul>
  *   <li>{@code HoleInfoPayload} is not part of the port, so {@link Info}

@@ -20,7 +20,7 @@ import java.util.List;
  * <p>Every group with at least two distinct items becomes one recipe per
  * non-base variant. A "base" is an item that is vanilla or crafted by a vanilla
  * recipe; bases are preferred as the ingredient so a chiseled block is never
- * consumed to make another chiseled block. Ported from SCC 1.6.5
+ * consumed to make another chiseled block. Ported from SCC 1.7.1
  * {@code ChiselGroups}.</p>
  */
 public final class ChiselGroups {

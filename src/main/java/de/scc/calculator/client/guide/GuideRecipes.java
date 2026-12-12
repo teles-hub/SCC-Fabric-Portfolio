@@ -22,7 +22,7 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Fabric port of the SCC 1.6.5 guide recipe lookup.
+ * Fabric port of the SCC 1.7.1 guide recipe lookup.
  *
  * <p>Resolution order, cache invalidation per {@link RecipeManager}, shaped vs
  * shapeless grid placement and the one-second ingredient cycling of

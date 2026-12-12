@@ -10,7 +10,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import java.util.Set;
 
 /**
- * Order-book request, matching the SCC 1.6.5 {@code OrderBookPayload} contract:
+ * Order-book request, matching the SCC 1.7.1 {@code OrderBookPayload} contract:
  * a terminal position, an operation name and a {@link CompoundTag} whose keys
  * depend on the operation.
  *

@@ -59,12 +59,23 @@ public final class PlatformClientEvents {
 
     public static void registerClientEvents() {
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> SccConfig.save());
+        // Original ScreenEvent.Opening: remember whether a recipe viewer was opened from an SCC screen.
+        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> RecipeViewerContext.track(screen));
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
+                (handler, client) -> {
+                    FacadeTracker.clear();
+                    ClientTerminalCache.clear();
+                });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            SccHitch.tick(client);
+            FacadeTracker.tick();
+            SccNetworkHum.tick(client);
             de.scc.calculator.client.UpgradeFxClient.tick();
             AnalysisManager.get().tick(SccConfig.get().analysisMillisPerTick);
             // Original SccClientEvents.clientTick: notice ageing and the job-detail key.
             SccNotice.tick();
             JobToast.tick(client);
+            NetStockTooltip.tick();
             // Original SccClientEvents.tickFlip: the manual eases open while GuideScreen shows.
             GuideItem.flip = ease(GuideItem.flip, client.screen instanceof GuideScreen);
             if (client.player == null || client.level == null) return;

@@ -30,7 +30,7 @@ import org.jetbrains.annotations.Nullable;
  * Client half of the virtual module slots: hover hints, a multi-candidate
  * picker and the order dialog.
  *
- * <p>The picker, hint and input handling follow the original SCC 1.6.5
+ * <p>The picker, hint and input handling follow the original SCC 1.7.1
  * {@code ModuleSlotClient} line by line. The original order window is
  * {@code OrderDialog}, which needs the client crafting simulator; this port
  * keeps a compact local dialog instead and sends the explicit amount through

@@ -63,6 +63,8 @@ public final class SccRegistry {
                     if (!id.getNamespace().equals(SuperCoolCalculator.MOD_ID)) continue;
                     // Substance is a synthetic recipe-graph token for fluids, not a player-facing item.
                     if (id.getPath().equals("substance")) continue;
+                    // The Energizing Socket is only a Powah bridge; Powah is not part of Cobbleverse.
+                    if (id.getPath().equals("energizing_socket")) continue;
                     output.accept(item);
                 }
             });
@@ -194,7 +196,8 @@ public final class SccRegistry {
                 || !SccItems.QUARRY_SURVEY_TOOL.isBound() || !SccItems.QUARRY_CARD_VOID.isBound()
                 || !SccItems.QUARRY_CARD_SILK.isBound() || !SccItems.QUARRY_CARD_FORTUNE.isBound()
                 || !SccItems.QUARRY_CARD_ORES.isBound() || !SccItems.QUARRY_CARD_FLUIDS.isBound()
-                || !SccItems.QUARRY_CARD_FILL.isBound() || !SccItems.QUARRY_CARD_ORBITAL.isBound()) {
+                || !SccItems.QUARRY_CARD_FILL.isBound() || !SccItems.QUARRY_CARD_SMELT.isBound()
+                || !SccItems.QUARRY_CARD_ORBITAL.isBound()) {
             throw new IllegalStateException("SCC core item, network cable, quarry, BlockEntities or creative tab were not registered");
         }
         for (SccHolder<? extends Item> holder : List.<SccHolder<? extends Item>>of(

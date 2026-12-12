@@ -1,0 +1,33 @@
+{
+  "display": {
+    "icon": {
+      "id": "scc:guide"
+    },
+    "title": {
+      "translate": "advancement.scc.root.title"
+    },
+    "description": {
+      "translate": "advancement.scc.root.description"
+    },
+    "frame": "task",
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": false,
+    "background": "scc:textures/block/terminal_side.png"
+  },
+  "criteria": {
+    "code": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "scc:guide",
+              "scc:calculator_controller"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

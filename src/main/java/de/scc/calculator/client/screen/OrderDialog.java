@@ -45,7 +45,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Amount/plan/confirm window of the storage terminal.
  *
- * <p>Ported from SCC 1.6.5 {@code client.screen.OrderDialog}. Fabric
+ * <p>Ported from SCC 1.7.1 {@code client.screen.OrderDialog}. Fabric
  * adaptations:</p>
  * <ul>
  *   <li>{@code AnalysisManager} lives in the port's {@code client} package and

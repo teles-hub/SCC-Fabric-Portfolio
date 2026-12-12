@@ -32,7 +32,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Recipe compatibility helpers reconstructed from the SCC 1.6.5 bytecode.
+ * Recipe compatibility helpers reconstructed from the SCC 1.7.1 bytecode.
  *
  * <p>This is a Fabric-side source implementation. Optional recipe extensions are
  * discovered reflectively; the class has no NeoForge/FML compile-time dependency.

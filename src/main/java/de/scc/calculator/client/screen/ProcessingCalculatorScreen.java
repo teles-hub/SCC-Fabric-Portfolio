@@ -49,9 +49,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Processing Calculator configuration screen, ported from SCC 1.6.5
+ * Processing Calculator configuration screen, ported from SCC 1.7.1
  * {@code ProcessorConfigScreen} (2924 decompiled lines). The original class name
- * does not exist in the 1.6.5 tree: the processing family's screen is
+ * does not exist in the 1.7.1 tree: the processing family's screen is
  * {@code ProcessorConfigScreen}, fed by {@code ProcessorConfigMenu}; this port
  * keeps the file name used by the Fabric project and adapts the menu binding.
  *
@@ -829,8 +829,9 @@ public class ProcessingCalculatorScreen extends SccContainerScreen<ProcessingCal
          return;
       }
       CustomRecipeScreen.openAt = slot;
-      this.minecraft.setScreen(new CustomRecipeScreen(this.menu, this.minecraft.player.getInventory(),
-            Component.translatable("scc.gui.custom.title")));
+      // The server owns the menu: ask it to open CustomRecipeMenu.
+      this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId,
+            ProcessingCalculatorMenu.ACTION_CUSTOM_EDITOR_BASE + slot);
    }
 
    private void drawPattern(GuiGraphics graphics, int mouseX, int mouseY) {

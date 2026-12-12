@@ -16,7 +16,7 @@ import java.util.Set;
  * Copy-on-write overlay over a stock map: reads fall through to the base map
  * while edits are kept in a small delta map on top. Removed base entries are
  * remembered as {@code null} values in the delta. All behaviour is preserved
- * from the original SCC 1.6.5; nothing here was NeoForge-specific.
+ * from the original SCC 1.7.1; nothing here was NeoForge-specific.
  */
 final class StockLayer extends AbstractMap<StackKey, Long> {
     private final Map<StackKey, Long> base;

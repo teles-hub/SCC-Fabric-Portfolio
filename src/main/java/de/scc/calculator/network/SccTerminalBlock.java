@@ -84,8 +84,9 @@ public final class SccTerminalBlock extends Block implements EntityBlock {
             MenuProvider menuProvider = menuProviderAt(level, pos,
                     hit == null ? null : hit.getDirection());
             if (menuProvider != null) {
-                if (menuProvider instanceof SccTerminalBlockEntity terminal && terminal.sccHost() != null) {
-                    terminal.sccHost().setLastMenuSide(terminal.sccHostSide());
+                if (menuProvider instanceof SccTerminalBlockEntity terminal) {
+                    SccAdvancements.terminalOpened(serverPlayer, terminal.network());
+                    if (terminal.sccHost() != null) terminal.sccHost().setLastMenuSide(terminal.sccHostSide());
                 }
                 TerminalMenuOpenData data = new TerminalMenuOpenData(pos, level.dimension(), false, false,
                         SccTerminalLayouts.rowsOf(serverPlayer), SccTerminalLayouts.colsOf(serverPlayer));

@@ -29,7 +29,7 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Client-side terminal row model, ported from SCC 1.6.5 {@code TerminalList}.
+ * Client-side terminal row model, ported from SCC 1.7.1 {@code TerminalList}.
  *
  * <p>Fabric adaptation: the original read a live {@code TerminalBlockEntity};
  * the port receives the bounded {@link TerminalSnapshotPayload}. Item, fluid,
@@ -51,12 +51,6 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class TerminalList {
     private static final int MAX_CRAFTABLE = 1500;
-    /*
-     * Port session copy of the original SccConfig.showReservedSeparately
-     * (SccConfig.java:89, default true); the port's config does not carry the
-     * terminal display options yet.
-     */
-    public static boolean showReservedSeparately = true;
     private static final Map<StackKey, String> NAMES = new IdentityHashMap<>();
     private static final Map<StackKey, String> LOWER = new IdentityHashMap<>();
     private static String cachedQuery = null;
@@ -115,7 +109,7 @@ public final class TerminalList {
             }
         }
 
-        Map<StackKey, Long> reserved = showReservedSeparately ? reservedMap(snapshot) : Map.of();
+        Map<StackKey, Long> reserved = SccConfig.get().showReservedSeparately ? reservedMap(snapshot) : Map.of();
         rows.sort(reserved.isEmpty()
                 ? sort.comparator()
                 : sort.comparator(entry -> countWithoutReserved(entry, reserved)));

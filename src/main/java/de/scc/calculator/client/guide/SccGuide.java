@@ -7,7 +7,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Public add-on API for the in-game guide, ported from SCC 1.6.5.
+ * Public add-on API for the in-game guide, ported from SCC 1.7.1.
  *
  * <p>Port note: the original lives in {@code de.scc.calculator.api}, but every
  * member it exposes is client-only ({@link Guide}, {@link GuideScreen},

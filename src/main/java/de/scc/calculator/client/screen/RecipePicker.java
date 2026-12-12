@@ -44,7 +44,7 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Recipe picker card list shown by {@link CraftTreePanel}, ported from SCC 1.6.5.
+ * Recipe picker card list shown by {@link CraftTreePanel}, ported from SCC 1.7.1.
  *
  * <p>Fabric adaptations only:</p>
  * <ul>

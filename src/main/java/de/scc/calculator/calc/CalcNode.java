@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Calculation-tree node, reconstructed from the SCC 1.6.5 class file. */
+/** Calculation-tree node, reconstructed from the SCC 1.7.1 class file. */
 public final class CalcNode {
     public enum Kind {
         BASE,

@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * EMI recipe source, ported from SCC 1.6.5 {@code compat.emi.EmiRecipeSource}.
+ * EMI recipe source, ported from SCC 1.7.1 {@code compat.emi.EmiRecipeSource}.
  *
  * <p>The original extends {@code ViewerRecipeSource}, a deadline-only hook in
  * this port, so this class keeps the {@link RecipeSource} contract itself and
@@ -370,6 +370,14 @@ public final class EmiRecipeSource implements RecipeSource, SccRecipeProviders.P
                 }
                 int count = (int) Math.max(1L, Math.min(4096L, Math.max(stack.getAmount(), item.getCount())));
                 float stackChance = stack.getChance();
+                if (!(stackChance >= 1.0F) && !(stackChance <= 0.0F)) {
+                    // The EMI stack states its chance.
+                } else {
+                    // Original fallback: mod recipes expose the chance through
+                    // different methods; the reflective reader covers them.
+                    float recipeChance = de.scc.calculator.calc.ChanceReader.chanceOf(holder, key);
+                    if (recipeChance > 0.0F && recipeChance < 1.0F) stackChance = recipeChance;
+                }
                 if (!(stackChance >= 1.0F) && !(stackChance <= 0.0F)) {
                     if (chanceKey == null) {
                         chanceKey = key;

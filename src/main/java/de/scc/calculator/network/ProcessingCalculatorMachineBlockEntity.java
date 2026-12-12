@@ -54,8 +54,65 @@ public class ProcessingCalculatorMachineBlockEntity extends ProcessingCalculator
         return SccNetworkCache.view(level, worldPosition);
     }
 
+    @Nullable private ComposterStation composter;
+    @Nullable private StoneSaw stoneSaw;
+    @Nullable private SmithingBench bench;
+    @Nullable private ItemHandlerStorage benchStorage;
+    @Nullable private EnderEnchanter.View enderEnchanter;
+    @Nullable private ItemHandlerStorage enchanterStorage;
+
+    @Override
+    protected void saveAdditional(net.minecraft.nbt.CompoundTag tag,
+                                  net.minecraft.core.HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
+        if (stoneSaw != null) stoneSaw.save(tag, registries);
+        if (bench != null) bench.save(tag, registries);
+    }
+
+    @Override
+    protected void loadAdditional(net.minecraft.nbt.CompoundTag tag,
+                                  net.minecraft.core.HolderLookup.Provider registries) {
+        super.loadAdditional(tag, registries);
+        if (level == null) return;
+        if (StoneSaw.isSaw(level.getBlockState(machinePos()))) {
+            if (stoneSaw == null) stoneSaw = new StoneSaw(() -> level, this::expectedOutputKey, this::setChanged);
+            stoneSaw.load(tag, registries);
+        }
+        if (SmithingBench.isTable(level.getBlockState(machinePos())) || tag.contains("bench", 10)) {
+            if (bench == null) bench = new SmithingBench(() -> level, this::setChanged);
+            bench.load(tag, registries);
+        }
+    }
+
     @Nullable public ProcessingCalculatorMachine machineHandler() {
         if (level == null || !level.hasChunkAt(machinePos())) return null;
+        BlockState machineState = level.getBlockState(machinePos());
+        if (ComposterStation.isComposter(machineState)) {
+            if (composter == null) composter = new ComposterStation(() -> level, this::machinePos);
+            return new ProcessingCalculatorMachine(composter.storage());
+        }
+        if (StoneSaw.isSaw(machineState)) {
+            if (stoneSaw == null) stoneSaw = new StoneSaw(() -> level, this::expectedOutputKey, this::setChanged);
+            return new ProcessingCalculatorMachine(stoneSaw.at(machineState).storage());
+        }
+        if (SmithingBench.isTable(machineState)) {
+            if (bench == null) bench = new SmithingBench(() -> level, this::setChanged);
+            if (benchStorage == null) benchStorage = new ItemHandlerStorage(bench);
+            return new ProcessingCalculatorMachine(benchStorage);
+        }
+        if (!level.isClientSide && EnderEnchanter.isEnchanter(level.getBlockEntity(machinePos()))) {
+            if (enderEnchanter == null || !enderEnchanter.samePos(machinePos())) {
+                enderEnchanter = new EnderEnchanter.View(() -> level, machinePos(), worldPosition,
+                        this::networkView, () -> {
+                            StackKey key = expectedOutputKey();
+                            return key == null ? ItemStack.EMPTY : key.stack(1);
+                        });
+                enchanterStorage = null;
+            }
+            if (enchanterStorage == null) enchanterStorage = new ItemHandlerStorage(enderEnchanter);
+            return new ProcessingCalculatorMachine(enchanterStorage);
+        }
+
         Direction side = facing().getOpposite();
         Storage<ItemVariant> storage = ItemStorage.SIDED.find(level, machinePos(), side);
         if (storage == null && level.getBlockEntity(machinePos()) instanceof Container container) {
@@ -296,6 +353,7 @@ public class ProcessingCalculatorMachineBlockEntity extends ProcessingCalculator
         ProcessingCalculatorMachine machine = machineHandler();
         if (machine == null) return;
         StackKey expected = expectedOutputKey();
+        int moved = 0;
         for (int slot = 0; slot < machine.getSlots(); slot++) {
             ItemStack stack = machine.getStackInSlot(slot);
             if (stack.isEmpty()) continue;
@@ -313,8 +371,12 @@ public class ProcessingCalculatorMachineBlockEntity extends ProcessingCalculator
             if (extracted.isEmpty()) continue;
             ItemStack remaining = view.insert(extracted, false);
             if (!remaining.isEmpty()) machine.insertItem(slot, remaining, false);
-            countTowardsExpected(key, extracted.getCount() - remaining.getCount());
+            int movedNow = extracted.getCount() - remaining.getCount();
+            moved += movedNow;
+            countTowardsExpected(key, movedNow);
         }
+        // Original: furnace experience is collected only when items actually moved.
+        if (moved > 0) FurnaceXp.collect(this, view);
     }
 
     protected void insertIntoNetwork(ItemStack stack) {

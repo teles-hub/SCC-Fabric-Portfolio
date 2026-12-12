@@ -169,7 +169,7 @@ public final class SccRequesterMenu extends AbstractContainerMenu {
         if (row < 0) return false;
 
         if (inRange(id, ACTION_FLUID_BASE)) {
-            toggleFluid(requester, row);
+            requester.toggleFluid(row);
             return true;
         }
         if (inRange(id, ACTION_PICK_BASE)) {
@@ -226,21 +226,6 @@ public final class SccRequesterMenu extends AbstractContainerMenu {
             requester.setAmount(row, Math.min(SccRequesterBlockEntity.MAX_AMOUNT, held.getCount()));
         }
         requester.setEnabled(row, true);
-    }
-
-    /**
-     * Mirrors the original {@code RequesterBlockEntity.toggleFluid}: flips the
-     * persisted flag and re-syncs the row. The port's block entity has no
-     * dedicated setter, so the row is re-published through {@link
-     * SccRequesterBlockEntity#setItem(int, StackKey)} with the same item.
-     */
-    private static void toggleFluid(SccRequesterBlockEntity requester, int row) {
-        SccRequesterBlockEntity.Row rule = requester.row(row);
-        if (rule.item == null) return;
-        rule.fluid = !rule.fluid;
-        if (rule.fluid && rule.amount > 64L) rule.amount = 16L;
-        rule.have = 0L;
-        requester.setItem(row, rule.item);
     }
 
     private static int rowOf(int id) {

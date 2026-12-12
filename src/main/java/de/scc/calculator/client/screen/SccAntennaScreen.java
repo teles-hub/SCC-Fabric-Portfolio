@@ -17,7 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Antenna link configuration, ported line by line from the original SCC 1.6.5
+ * Antenna link configuration, ported line by line from the original SCC 1.7.1
  * {@code NetworkAntennaScreen}.
  *
  * <p>Adapted for the Fabric port: {@code NetworkAntennaMenu} is

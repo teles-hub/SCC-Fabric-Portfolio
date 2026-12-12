@@ -28,7 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Calculator screen, ported from SCC 1.6.5 {@code CalculatorScreen}.
+ * Calculator screen, ported from SCC 1.7.1 {@code CalculatorScreen}.
  *
  * <p>Layout, tabs (base resources / tree + steps), row list, colours, tooltips,
  * keyboard shortcuts and mouse interactions are kept as in the original. Only

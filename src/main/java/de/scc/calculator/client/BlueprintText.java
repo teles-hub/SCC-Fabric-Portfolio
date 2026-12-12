@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * tabelas separadas por tab/;/, com aspas, e cabeçalhos de tabela para localizar
  * a coluna de quantidade.
  *
- * <p>Port fiel de SCC 1.6.5. Apenas APIs vanilla são usadas; a resolução de
+ * <p>Port fiel de SCC 1.7.1. Apenas APIs vanilla são usadas; a resolução de
  * nomes percorre o registry de itens carregado, então itens de mods instalados
  * também são reconhecidos.</p>
  */

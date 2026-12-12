@@ -32,7 +32,7 @@ import java.util.function.Supplier;
 /**
  * Fabric-side adapter for Cobblemon's Campfire Pot.
  *
- * <p>The original SCC 1.6.5 bridge was inspected with {@code javap -c -p}.
+ * <p>The original SCC 1.7.1 bridge was inspected with {@code javap -c -p}.
  * This port keeps its externally visible slot layout and transfer rules while
  * replacing NeoForge's IItemHandler with the project's SccItemHandler.
  * Cobblemon classes are intentionally discovered by name/reflection so this

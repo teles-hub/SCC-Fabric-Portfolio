@@ -27,7 +27,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 /**
- * World renderer for the calculator monitor face, ported from SCC 1.6.5.
+ * World renderer for the calculator monitor face, ported from SCC 1.7.1.
  *
  * <p>The wall background/scale comes from {@link MonitorWalls}; the job and its
  * animation state ({@code shownProgress}, {@code doneFlash}, {@code shownJob})

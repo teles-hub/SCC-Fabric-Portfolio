@@ -10,7 +10,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Job panel request/answer, matching the SCC 1.6.5 {@code JobDetailPayload}
+ * Job panel request/answer, matching the SCC 1.7.1 {@code JobDetailPayload}
  * contract.
  *
  * <p>{@code via} selects the view (terminal, crafting monitor or finished-job

@@ -16,7 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Custom recipe book entry saved from {@code CustomRecipeScreen}, ported from
- * SCC 1.6.5 {@code de.scc.calculator.network.CustomRecipePayload}.
+ * SCC 1.7.1 {@code de.scc.calculator.network.CustomRecipePayload}.
  *
  * <p>Wire format: block position, slot and the {@link SccWire} text of the
  * encoded rich recipe (empty text clears the slot). The original also carried

@@ -66,6 +66,12 @@ public final class SccNetworkScanner {
                         SccNetworkTopology.Kind.MACHINE, alias.toString(),
                         SccNetworkTopology.ALL_PORTS, false);
             }
+            if (level.getBlockState(pos).getBlock() instanceof SccNetworkMember) {
+                // Great Crafter parts are network members without a block entity,
+                // like the original NetworkProxy members.
+                return new SccNetworkTopology.Node(cell, SccNetworkTopology.Kind.DEVICE, "",
+                        SccNetworkTopology.ALL_PORTS);
+            }
             return null;
         }, MAX_NODES);
         if (unresolvedBoundary[0] && !topology.truncated()) {
@@ -86,7 +92,8 @@ public final class SccNetworkScanner {
         BlockEntity entity = level.getBlockEntity(pos);
         return (entity instanceof NetworkNode node && node.connectionMask() != 0)
                 || entity instanceof StarQuarryBlockEntity
-                || (entity != null && SccMachineAdapters.machineAlias(level, pos) != null);
+                || (entity != null && SccMachineAdapters.machineAlias(level, pos) != null)
+                || level.getBlockState(pos).getBlock() instanceof SccNetworkMember;
     }
 
     public static boolean adjacentNode(Level level, BlockPos pos, Direction direction) {

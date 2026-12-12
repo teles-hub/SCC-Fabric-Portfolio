@@ -12,21 +12,34 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
-import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Material-rule list of the Calculator Controller, ported from SCC 1.6.5
+ * Material-rule list of the Calculator Controller, matching SCC 1.7.1
  * {@code ControllerMaterialPanel}.
  *
  * <p>Layout, cards, tag chooser, rank slots, tooltips and the rank/move clicks
- * are preserved. The panel has no {@code Screen} owner to open
- * {@code ItemPickerScreen} on, so picks use the item in the player's main hand;
- * {@code SccSettings}/{@code StarFx} are replaced by
+ * are preserved. {@code SccSettings}/{@code StarFx} are replaced by
  * {@link ControllerPanelSupport}.</p>
+ *
+ * <p>Platform differences kept on purpose:</p>
+ * <ul>
+ *   <li>The panel is not a {@code Screen} in this port, so the owner passed to
+ *       {@link ItemPickerScreen} is {@code Minecraft.getInstance().screen} (the
+ *       controller screen at pick time) instead of a constructor field.</li>
+ *   <li>{@code Item.builtInRegistryHolder()} is gone in 1.21.1, so the tag
+ *       chooser reads tags through
+ *       {@code BuiltInRegistries.ITEM.wrapAsHolder(item)}.</li>
+ *   <li>{@link #tooltip()} returns an empty list instead of {@code null}
+ *       because {@link ControllerScreenState.ControllerPanel} declares a
+ *       non-null list; the screen skips empty tips, so the UI is unchanged.</li>
+ *   <li>Rule operations go through {@link ControllerPanelSupport#send} as
+ *       {@code recipe:} controller config ops (see that class); the original
+ *       {@code CraftSim.previewRule} local preview is kept.</li>
+ * </ul>
  */
 final class ControllerMaterialPanel implements ControllerScreenState.ControllerPanel,
         ControllerScreenState.RuleEditor {
@@ -101,21 +114,22 @@ final class ControllerMaterialPanel implements ControllerScreenState.ControllerP
 
     private void pickInto(String key) {
         if (ControllerPanelSupport.locked(state)) return;
-        ItemStack held = ControllerPanelSupport.heldItem();
-        if (held.isEmpty()) return;
-        StackKey stack = StackKey.of(held.getItem());
-        if (stack != null) send("move\t" + key + "\t" + stack.encode() + "\t1");
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.setScreen(new ItemPickerScreen(minecraft.screen, picked -> {
+            if (picked == null) return;
+            StackKey stack = StackKey.of(picked.item());
+            if (stack != null) send("move\t" + key + "\t" + stack.encode() + "\t1");
+        }));
     }
 
     private void startTagRule() {
         if (ControllerPanelSupport.locked(state)) return;
-        ItemStack held = ControllerPanelSupport.heldItem();
-        if (held.isEmpty()) {
-            choosingFor = null;
-            return;
-        }
-        choosingFor = StackKey.of(held.getItem());
-        scroll = 0;
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.setScreen(new ItemPickerScreen(minecraft.screen, picked -> {
+            if (picked == null) return;
+            choosingFor = StackKey.of(picked.item());
+            scroll = 0;
+        }));
     }
 
     private void renderCard(GuiGraphics graphics, String key, @Nullable RecipeRules.Rule rule,
@@ -294,6 +308,7 @@ final class ControllerMaterialPanel implements ControllerScreenState.ControllerP
     private void send(String operation) {
         if (ControllerPanelSupport.locked(state)) return;
         ControllerPanelSupport.send(state.menu().pos(), "recipe:" + operation);
+        CraftSim.previewRule(operation);
         SccLog.info("material", "controller material rule: " + operation.replace('\t', ' '));
     }
 

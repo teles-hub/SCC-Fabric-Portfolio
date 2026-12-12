@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
 import net.fabricmc.fabric.api.transfer.v1.storage.StoragePreconditions;
 import net.fabricmc.fabric.api.transfer.v1.storage.StorageView;
 import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
+import de.scc.calculator.SccLog;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -26,7 +27,14 @@ public final class SccNetworkFluidStorage implements Storage<FluidVariant> {
         long inserted = 0L;
         for (Storage<FluidVariant> part : parts) {
             if (remaining <= 0L) break;
-            long moved = part.insert(resource, remaining, transaction);
+            long moved;
+            try {
+                moved = part.insert(resource, remaining, transaction);
+            } catch (Throwable failure) {
+                // 1.7.1: one broken external tank must not abort the whole insertion.
+                SccLog.caught("storage", "a tank refused a fluid with an error", failure);
+                continue;
+            }
             validateMoved(moved, remaining, "fluid insertion");
             inserted += moved;
             remaining -= moved;

@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Craft report panel, ported from SCC 1.6.5 {@code client.screen.ReportScreen}.
+ * Craft report panel, ported from SCC 1.7.1 {@code client.screen.ReportScreen}.
  *
  * <p>The only platform adaptation is {@code TerminalStock}: the original
  * imported it from {@code de.scc.calculator.client}, the port keeps it in this

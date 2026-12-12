@@ -2,7 +2,7 @@ package de.scc.calculator.calc;
 
 import java.util.Set;
 
-/** Incremental recipe-source contract reconstructed from SCC 1.6.5 bytecode. */
+/** Incremental recipe-source contract reconstructed from SCC 1.7.1 bytecode. */
 public interface RecipeSource {
     String name();
 

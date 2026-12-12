@@ -27,7 +27,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Reads Create's sequenced assembly recipes through reflection, exactly as SCC
- * 1.6.5 did. Create is not part of this Fabric build: no Create class is ever
+ * 1.7.1 did. Create is not part of this Fabric build: no Create class is ever
  * found, so every entry point keeps the original absence guard and returns the
  * same empty result it returned when Create was missing on NeoForge.
  */
