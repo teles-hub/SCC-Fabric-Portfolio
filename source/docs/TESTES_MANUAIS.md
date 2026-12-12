@@ -132,7 +132,7 @@ K1. Terminal wireless na mao: pose do braco e camada do item (WirelessPose).
 K2. Storage: barra/simbolos de preenchimento (StorageFillRenderer).
 K3. Tooltip das telas SCC com as cores novas.
 K4. Fachada 3D do item (fora da GUI) e chave de x-ray do wrench.
-K4. Receitas de mods com chance: o tooltip deve mostrar a chance (ChanceReader).
+K5. Receitas de mods com chance: o tooltip deve mostrar a chance (ChanceReader).
 
 L. MIGRACAO E SUBREDE
 L1. Calculadora legada no mundo: converter e ver o aviso unico no chat/toast.
