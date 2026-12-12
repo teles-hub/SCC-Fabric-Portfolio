@@ -1,43 +1,180 @@
-# SCC Fabric — port não oficial
+# SCC Fabric — Port não oficial
 
-**Port independente e não oficial do SCC (Super Cool Calculator) para Minecraft 1.21.1 / Fabric, em Java 21.**
+**Port independente e não oficial do SCC – Super Cool Calculator para Minecraft 1.21.1.**
 
 > Versão em inglês: [README.en.md](README.en.md).
 
-O SCC original foi criado por **XxRonaldxX** para NeoForge e é distribuído sob a licença MIT. Este repositório publica o port do SCC 1.7.1 para Fabric, incluindo redes de cabos, armazenamento, terminais, análise de receitas e a infraestrutura de autocrafting.
+O resumo do port não oficial do mod *SCC – Super Cool Calculator* (criado por XxRonaldxX, licença MIT) para Minecraft 1.21.1/Fabric, escrito em Java 21. Inclui redes de cabos, armazenamento, terminais, análise de receitas e autocrafting. O build limpo foi executado com sucesso e a release `v1.7.1-fabric-cv1.8.0` contém o JAR remapeado e o JAR de fontes, mas **não houve validação em jogo**.
 
-## Alvo
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-green)](https://www.minecraft.net/)
+[![Fabric](https://img.shields.io/badge/Mod%20Loader-Fabric-blue)](https://fabricmc.net/)
+[![Java](https://img.shields.io/badge/Java-21-orange)](https://www.oracle.com/java/)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Status](https://img.shields.io/badge/Status-In%20development-yellow)](#14-limita%C3%A7%C3%B5es-atuais)
 
-- Minecraft 1.21.1
-- Fabric Loader 0.19.5 + Fabric API 0.116.18
-- Cobblemon 1.8.4
-- Cobbleverse 1.8.0
-- Java 21
+## 1. Sobre o projeto
 
-## O que tem
+O SCC Fabric adapta os sistemas não-combativos do **SCC – Super Cool Calculator** ao ecossistema de mods do Fabric. O mod original foi criado para NeoForge por **XxRonaldxX** e é distribuído sob a licença MIT.
 
-- Calculadora de receitas e planejador de craft com árvore de dependências.
-- Rede de cabos, armazenamentos (item, fluido, energia, químico, source, soul), terminais, requester, antena wireless e conectores.
-- Calculation Crafter, Great Crafter multibloco (big 3×3 e huge 5×5), Star Quarry, máquinas de processamento e integrações de bancada (fornalha, pot Cobblemon, composter, stone saw, smithing, entre outras).
-- Interfaces com JEI/EMI/REI/Jade como integrações opcionais; o alvo Cobbleverse usa REI.
+Este repositório contém a publicação do código-fonte dessa adaptação: análise de receitas, logística e redes de cabos, blocos de armazenamento, terminais, infraestrutura de autocrafting e um processador opcional para o Campfire Pot do Cobblemon.
 
-## Build
+Este é um **port independente e não oficial**. Não é uma release oficial nem uma continuação autorizada pelo autor original.
+
+## 2. Projeto original e créditos
+
+| Papel | Crédito |
+|---|---|
+| Projeto original | **SCC – Super Cool Calculator** |
+| Criador original | **XxRonaldxX** |
+| Plataforma original | NeoForge, Minecraft 1.21.1 |
+| Licença original | MIT |
+| Port e adaptação para Fabric | **Cauê Teles** |
+
+Links confirmados do trabalho original:
+
+- Código-fonte e issue tracker: https://github.com/xXxRonaldxXx/SuperCoolCalculator
+- Página no CurseForge indicada pelo projeto original: https://www.curseforge.com/minecraft/mc-mods/scc-super-cool-calculator
+
+Toda a autoria original permanece com XxRonaldxX. Não há parceria, autorização pessoal ou suporte oficial alegados.
+
+## 3. Objetivo e escopo
+
+O objetivo é preservar as ideias centrais do mod original enquanto se reconstrói a camada específica da plataforma para Fabric. O port foca no subconjunto não-combativo e **não** é uma restauração um-para-um completa de todas as features do upstream.
+
+Ambiente-alvo:
+
+- Minecraft **1.21.1**
+- Alvo de bytecode Java **21**
+- Fabric Loader **0.19.5+** e Fabric API **0.116.18+**
+- Cobblemon **1.8.4** / Cobbleverse **1.8.0** usado como perfil de compatibilidade
+- Integrações opcionais sugeridas nos metadados: JEI, EMI, REI, Jade e Accessories
+
+## 4. Sistemas de armazenamento
+
+O código inclui blocos de armazenamento de itens, upgrades de tier e conectores de armazenamento, com dados de registro e receitas para os tiers disponíveis. O conjunto de dados foi checado estaticamente quanto a registros válidos e referências de receita.
+
+Transações de item, fluido e energia em runtime não foram exercitadas em um mundo jogável.
+
+## 5. Rede e infraestrutura de cabos
+
+O port inclui blocos de cabo, um cable bus, conectores, blocos de rede e endpoints wireless. Os dados publicados usam o identificador registrado `scc:network_cable`, e as auditorias estáticas não reportaram referências de cabo quebradas.
+
+Travessia de rede ao vivo, comportamento de transferência e distribuição de energia não foram validados em gameplay.
+
+## 6. Sistema de receitas
+
+O conjunto ativo contém receitas shaped, shapeless, de upgrade de armazenamento e de facade. Registro de receitas, tratamento de ingredientes e helpers de compatibilidade fazem parte do código.
+
+JEI e EMI são pontos de integração opcionais; o comportamento em runtime não foi verificado numa sessão de cliente.
+
+## 7. Autocrafting
+
+O código inclui agendamento, journaling, reserva de materiais, barreiras de salvamento e infraestrutura relacionada à recuperação. Verificações de invariantes foram aplicadas às regras de ordenação e durabilidade durante o desenvolvimento.
+
+Nenhum job de autocrafting de ponta a ponta foi executado num mundo Minecraft real.
+
+## 8. Integração com Cobblemon
+
+Um processador SCC para o Campfire Pot do Cobblemon é implementado pelo contrato de processador do projeto, usando `SavedData` para o estado da operação e reflexão para compatibilidade com a API do Cobblemon. A API do Cobblemon 1.8.4 foi conferida contra o artefato binário durante o desenvolvimento.
+
+Nenhuma interação de cozimento ou com o Campfire Pot foi realizada em jogo. Limitações conhecidas do caminho de salvamento permanecem: não há fsync nem garantia de transação atômica, e journals acima do máximo configurado podem se perder ao carregar.
+
+## 9. Interfaces e terminais
+
+Classes de terminal, menu e tela e sua cobertura de receitas estão presentes no código. O código também contém o Calculator Controller, os monitores de cálculo/crafting/armazenamento, o Chisel Calculator e o Design Brush, com seus menus, telas e previews. Abertura de GUI, sincronização e interação do jogador não foram testadas com um cliente conectado.
+
+## 10. Stack de tecnologia
+
+| Tecnologia | Uso |
+|---|---|
+| Java 21 | Linguagem e alvo de bytecode |
+| Fabric Loader / Fabric API | Runtime do mod |
+| Fabric Loom / Gradle | Build e ferramentas de dependência |
+| Mapeamentos do Minecraft 1.21.1 | Mapeamentos de desenvolvimento |
+| Cobblemon 1.8.4 | Integração opcional do Campfire Pot |
+| JEI / EMI / REI / Jade / Accessories | Pontos de compatibilidade opcionais |
+| Python e PowerShell | Harnesses de validação estática usados durante o desenvolvimento |
+
+## 11. Desenvolvimento e validação
+
+O desenvolvimento usou worktrees isolados, harnesses estáticos automatizados e verificações de startup headless do servidor. Resultados registrados incluem:
+
+- Um build Gradle bem-sucedido a partir do checkout público limpo: `./gradlew build`, com alvo de bytecode Java 21.
+- 84 harnesses automatizados e 6 auditorias estáticas, todos reportando zero falhas no workspace privado de desenvolvimento.
+- Startup headless do Fabric chegando a `Done`, sem tags SCC quebradas ou referências de cabo inválidas.
+- Startup headless parcial com mods, usando um conjunto reduzido; as mensagens restantes foram atribuídas aos data fixers do Cobblemon upstream.
+
+Essas checagens foram feitas no workspace privado de desenvolvimento. Os scripts de harness e as ferramentas de auditoria não estão incluídos nesta árvore pública, então visitantes não conseguem reproduzi-los a partir deste checkout. Um workflow do GitHub Actions em `.github/workflows/build.yml` agora executa o `build` público em pushes e pull requests para a `main` e publica o JAR remapeado como artefato; os harnesses privados continuam não reproduzidos ali.
+
+O build público foi executado com JDK 27 disponível na máquina de build, enquanto a configuração do Gradle manteve o alvo de bytecode Java 21; um toolchain JDK 21 não estava instalado localmente.
+
+São checagens de build e headless apenas. Elas **não** constituem validação em gameplay.
+
+## 12. Desenvolvimento assistido por ferramentas
+
+Ferramentas de codificação assistida por IA, incluindo OpenCode e assistentes de código, foram usadas para apoiar análise de código, implementação, documentação e revisão. As sugestões foram revisadas e conferidas contra os requisitos do projeto e as checagens automatizadas antes de serem incorporadas.
+
+O trabalho continua sendo um port e adaptação conduzido por humanos; ferramentas de IA não são creditadas como autoras do projeto original.
+
+## 13. Compilando do código-fonte
+
+Clone o repositório e rode o Gradle Wrapper:
+
+```powershell
+.\gradlew.bat build
+```
 
 ```bash
 ./gradlew build
 ```
 
-O JAR sai em `build/libs/`. Uma cópia do build atual está em [`jar/`](jar/).
+O script de build mira bytecode Java 21 e, no `check`, resolve o artefato da API do Cobblemon do Modrinth para verificar a compatibilidade binária da API. Nenhum JAR de terceiros ou dump de bytecode é commitado neste repositório.
 
-## Estado e limitações
+### Layout do código
 
-Port em desenvolvimento sobre a base do SCC 1.7.1. A trilha F de fidelidade revisou todas as classes do escopo contra o original, com veredito registrado por classe: a maioria é adaptada por diferenças de plataforma (Fabric/Cobbleverse), outras são fiéis e as que dependem do subsistema estelar ou de mods ausentes no alvo foram descartadas com motivo.
+| Pacote | Responsabilidade visível no código |
+|---|---|
+| `de.scc.calculator.api` | Costuras públicas usadas por integrações opcionais e terminais |
+| `de.scc.calculator.calc` | Recipe book, fontes de receita, motor de cálculo, plano de craft e os helpers independentes `StackKey`, `ItemGraph`, `AnalysisJob` e `Consumption` |
+| `de.scc.calculator.client` | Ciclo de vida do cliente, telas e transfer handler do JEI |
+| `de.scc.calculator.compat` | Integrações opcionais, incluindo o processador do Campfire Pot do Cobblemon |
+| `de.scc.calculator.network` | Cabos, armazenamento, menus, fila de jobs, payloads e lógica de reserva/escrow |
+| `de.scc.calculator.platform` | Adaptadores e registros do lado Fabric |
+| `de.scc.calculator.recipe`, `.registry`, `.data`, `.hooks`, `.mixin` | Adaptadores de receita, registro, dados de balanceamento, hooks de evento e o mixin |
 
-O gate local e o `gradlew build` estão verdes. **Não houve validação em jogo**: nada é declarado validado no Minecraft sem teste real no cliente.
+Os recursos em `src/main/resources` contêm metadados do mod, registros, receitas, arquivos de idioma, texturas e fontes empacotadas com seus avisos OFL.
 
-Esta é uma publicação de código-fonte de um port independente. Não é uma release oficial nem uma continuação autorizada pelo autor original.
+### Verificação reproduzível
 
-## Créditos e licença
+Os comandos abaixo foram executados a partir de um clone novo do repositório público. `build` compila todas as fontes e roda `check`; `check` depende de `verifyCobblemonBinaryApi`, que baixa o JAR do Cobblemon 1.8.4 do Modrinth para o cache do Gradle e usa o binário `javap` local para verificar 13 assinaturas de método/campo. O JAR baixado é dependência só de inspeção e nunca é empacotado no JAR do mod.
 
-- SCC original: XxRonaldxX (MIT).
-- Este port: trabalho independente sobre o original, sob a mesma licença MIT ([LICENSE](LICENSE)).
+```powershell
+.\gradlew.bat build --console=plain --no-daemon
+```
+
+```bash
+./gradlew build --console=plain --no-daemon
+```
+
+Resultado observado neste checkout: `BUILD SUCCESSFUL in 1m 57s`, 8 tarefas acionáveis executadas, incluindo `compileJava`, `jar`, `remapJar`, `check` e as 13 asserções da API binária do Cobblemon. A máquina de build tinha JDK 27 instalado; o Gradle continuou compilando com `options.release = 21`. Um workflow do GitHub Actions agora executa o mesmo build na `main` com JDK 27 (exigido pela resolução do toolchain do Gradle); validação em mundo de jogo continua ausente.
+
+## 14. Limitações atuais
+
+- Nenhum cliente real, mundo com jogador conectado ou sessão de GUI foi usado para validação.
+- Crafting, transações de armazenamento, rede de cabos, comportamento wireless e cozimento no Cobblemon continuam sem teste em gameplay.
+- As integrações opcionais com JEI, EMI, Jade e Accessories, e o perfil completo do modpack Cobbleverse, não foram verificados em runtime.
+- As mensagens do data fixer do Cobblemon observadas num startup parcial com mods são externas ao SCC.
+- Implementações Java independentes dos helpers de stack-key, item-graph, analysis-job e consumption estão incluídas. Foram escritas a partir dos contratos usados pela árvore pública, sem reutilizar bytecode original ou dumps internos de bytecode, e permitem que um checkout limpo compile.
+- O projeto está em desenvolvimento ativo e não é uma release pronta para produção.
+
+## 15. Licença e atribuição
+
+O projeto SCC original é licenciado sob a MIT License. O aviso de copyright original, `Copyright (c) 2026 XxRonaldxX`, é preservado no arquivo [LICENSE](LICENSE) e nos metadados do mod.
+
+As fontes empacotadas são distribuídas sob a SIL Open Font License 1.1; seus avisos estão incluídos em `src/main/resources/assets/scc/font/licenses/`.
+
+Port e adaptação: **Cauê Teles**.
+
+## 16. Aviso
+
+O SCC Fabric é uma adaptação não oficial e mantida de forma independente. Não é afiliado, endossado ou suportado oficialmente por XxRonaldxX. Todos os conceitos originais e a propriedade intelectual aplicável permanecem creditados aos seus respectivos criadores.
