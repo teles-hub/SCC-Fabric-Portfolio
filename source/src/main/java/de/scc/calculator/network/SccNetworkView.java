@@ -64,8 +64,6 @@ public final class SccNetworkView {
     private long bredIndexAt = Long.MIN_VALUE;
     private Map<Item, List<StackKey>> bredIndex = Map.of();
     private Map<Item, List<StackKey>> enchantedIndex = Map.of();
-    /** Original NetworkView.offline: "" online, otherwise "nocontroller" or "nopower". */
-    @Nullable private String offline;
 
     private SccNetworkView(Level level, BlockPos origin, List<BlockPos> nodes,
                            List<BlockPos> cables, List<SccStorageBlockEntity> storages,
@@ -146,8 +144,8 @@ public final class SccNetworkView {
                 BlockPos pos = new BlockPos(node.position().x(), node.position().y(), node.position().z());
                 nodes.add(pos.immutable());
                 if (node.kind() == SccNetworkTopology.Kind.CABLE) cables.add(pos.immutable());
-                else if (node.kind() == SccNetworkTopology.Kind.TERMINAL) terminals.add(pos.immutable());
-                else if (node.kind() == SccNetworkTopology.Kind.DEVICE) devices.add(pos.immutable());
+                else if (node.kind() == SccNetworkTopology.Kind.TERMINAL) addOnce(terminals, pos);
+                else if (node.kind() == SccNetworkTopology.Kind.DEVICE) addOnce(devices, pos);
                 else if (node.kind() == SccNetworkTopology.Kind.MACHINE) {
                     ResourceLocation alias = ResourceLocation.tryParse(node.machineAlias());
                     if (alias != null) machines.add(new MachineEndpoint(pos.immutable(), alias));
@@ -165,9 +163,9 @@ public final class SccNetworkView {
                         } else if (part instanceof SccStorageConnectorBlockEntity connectorPart) {
                             connectors.add(connectorPart);
                         } else if (part instanceof SccTerminalBlockEntity) {
-                            terminals.add(pos.immutable());
+                            addOnce(terminals, pos);
                         } else if (part instanceof SccNetworkBlockEntity) {
-                            devices.add(pos.immutable());
+                            addOnce(devices, pos);
                         }
                     }
                 }
@@ -280,27 +278,19 @@ public final class SccNetworkView {
     /**
      * Why the network is offline, exactly like the original
      * {@code NetworkScanner.checkPower}: {@code ""} (online), {@code "nocontroller"}
-     * or {@code "nopower"}. Computed once per view, like the original field.
+     * or {@code "nopower"}. Recomputed on every call like the original, which
+     * re-ran checkPower for each cache hit.
      */
     public String offlineReason() {
-        if (offline != null) return offline;
         SccServerConfig config = SccServerConfig.get();
         List<CalculatorControllerBlockEntity> controllers = ControllerRegistry.controllers(this);
-        String reason;
-        if (config.requireController && controllers.isEmpty()) {
-            reason = "nocontroller";
-        } else if (!config.power) {
-            reason = "";
-        } else {
-            reason = controllers.isEmpty() ? "nocontroller" : "nopower";
-            for (CalculatorControllerBlockEntity controller : controllers) {
-                if (controller.online()) {
-                    reason = "";
-                    break;
-                }
-            }
+        if (config.requireController && controllers.isEmpty()) return "nocontroller";
+        if (!config.power) return "";
+        if (controllers.isEmpty()) return "nocontroller";
+        for (CalculatorControllerBlockEntity controller : controllers) {
+            if (controller.online()) return "";
         }
-        return offline = reason;
+        return "nopower";
     }
 
     /** A loaded, adapter-recognized machine attached to this network component. */
@@ -765,6 +755,11 @@ public final class SccNetworkView {
         int count = 0;
         for (SccStorageBlockEntity storage : storages) if (storage.kind() == kind) count++;
         return count;
+    }
+
+    private static void addOnce(List<BlockPos> list, BlockPos pos) {
+        BlockPos immutable = pos.immutable();
+        if (!list.contains(immutable)) list.add(immutable);
     }
 
     private static long saturatedAdd(long left, long right) {

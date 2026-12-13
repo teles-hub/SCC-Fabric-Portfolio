@@ -281,7 +281,8 @@ public final class SccStorageConnectorMenu extends AbstractContainerMenu {
     }
 
     @Override public boolean stillValid(Player player) {
-        return player.blockPosition().distSqr(pos) <= 64.0D && findHosted(player, pos, selectedSide) != null;
+        return player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) <= 64.0D
+                && findHosted(player, pos, selectedSide) != null;
     }
 
     private void addPlayerInventory(Inventory inventory) {

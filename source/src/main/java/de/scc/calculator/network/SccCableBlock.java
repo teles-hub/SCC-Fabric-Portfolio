@@ -4,6 +4,8 @@ import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import de.scc.calculator.platform.SccMachineAdapters;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -92,6 +94,9 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                      LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (state.getValue(WATERLOGGED)) level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
+        // An unloaded neighbour is unknown, not gone: keep the existing arm
+        // instead of erasing a link just because its chunk is not loaded.
+        if (!level.hasChunkAt(neighborPos)) return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
         BlockState updated = state.setValue(propertyFor(direction), isNetworkBlock(level, neighborPos, direction.getOpposite()));
         if (level instanceof Level world) SccNetworkCache.invalidate(world);
         return super.updateShape(updated, direction, neighborState, level, pos, neighborPos);
@@ -101,6 +106,24 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
     public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
         SccNetworkCache.invalidate(level);
+        if (!level.isClientSide && !oldState.is(state.getBlock())) level.scheduleTick(pos, this, 1);
+    }
+
+    /**
+     * Re-derives every arm once after placement or chunk load. Placement can
+     * run before a neighbour's BlockEntity exists (and chunk load before the
+     * neighbour chunk), so the initial state is not always the final one.
+     */
+    @Override
+    protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        BlockState updated = state;
+        for (Direction direction : DIRECTIONS) {
+            BlockPos neighbor = pos.relative(direction);
+            if (!level.hasChunkAt(neighbor)) continue;
+            updated = updated.setValue(propertyFor(direction),
+                    isNetworkBlock(level, neighbor, direction.getOpposite()));
+        }
+        if (updated != state) level.setBlock(pos, updated, 3);
     }
 
     @Override
@@ -124,7 +147,9 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
     }
 
     @Override protected VoxelShape getOcclusionShape(BlockState state, net.minecraft.world.level.BlockGetter world, BlockPos pos) {
-        return SccFacadeShell.occlusion(state, super.getOcclusionShape(state, world, pos));
+        // Original CableBlock occludes only when a facade covers it; the thin
+        // arms must not hide neighbour faces.
+        return SccFacadeShell.occlusion(state, Shapes.empty());
     }
 
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,

@@ -14,9 +14,8 @@ import java.util.WeakHashMap;
 public final class SccNetworkCache {
     private static final long CACHE_TICKS = 10L;
     /**
-     * Upper bound per dimension. Each scan inserts one entry per network node,
-     * so without a cap a long session would keep every position ever scanned.
-     * Expired entries are purged first; fresh ones are evicted oldest-first.
+     * Upper bound per dimension. Expired entries are purged first; fresh ones
+     * are evicted oldest-first.
      */
     private static final int MAX_ENTRIES_PER_LEVEL = 4096;
     private static final Map<Level, Map<BlockPos, Entry>> CACHE = new WeakHashMap<>();
@@ -26,7 +25,9 @@ public final class SccNetworkCache {
     private SccNetworkCache() { }
 
     public static synchronized SccNetworkView peek(Level level, BlockPos pos) {
-        if (level == null || pos == null) return null;
+        // Like the original NetworkCache: only the server caches. A client view
+        // is derived from synced block entities and must be rebuilt on demand.
+        if (level == null || pos == null || level.isClientSide) return null;
         Map<BlockPos, Entry> byOrigin = CACHE.get(level);
         if (byOrigin == null) return null;
         Entry entry = byOrigin.get(pos);
@@ -42,6 +43,7 @@ public final class SccNetworkCache {
 
     public static synchronized SccNetworkView view(Level level, BlockPos pos) {
         if (level == null || pos == null) return SccNetworkView.empty(level, pos);
+        if (level.isClientSide) return SccNetworkScanner.scan(level, pos);
         SccNetworkView cached = peek(level, pos);
         if (cached != null) return cached;
         misses++;
@@ -50,10 +52,10 @@ public final class SccNetworkCache {
         de.scc.calculator.SccProfiler.end("* network scan", profile);
         Map<BlockPos, Entry> byOrigin = CACHE.computeIfAbsent(level, ignored -> new HashMap<>());
         purge(level, byOrigin);
-        Entry entry = new Entry(level.getGameTime(), scanned);
-        for (BlockPos node : scanned.nodes()) byOrigin.put(node.immutable(), entry);
-        byOrigin.put(pos.immutable(), entry);
-        // One scan can be larger than the cap; trim again so the map stays bounded.
+        // Cache under the requested origin only: SccNetworkView.origin() drives
+        // location-dependent work (drops, accelerator lookups) and must never
+        // come from another node of the same component.
+        byOrigin.put(pos.immutable(), new Entry(level.getGameTime(), scanned));
         purge(level, byOrigin);
         return scanned;
     }

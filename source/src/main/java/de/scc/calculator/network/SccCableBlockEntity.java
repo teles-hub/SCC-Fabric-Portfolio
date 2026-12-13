@@ -20,6 +20,19 @@ public final class SccCableBlockEntity extends SccNetworkBlockEntity {
     }
 
     /**
+     * Mirrors the original NetworkBlockEntity.onLoad: cable links are
+     * re-derived once the block entity and its neighbours exist. Fabric has no
+     * onLoad hook, but setLevel runs both on placement and on chunk load.
+     */
+    @Override
+    public void setLevel(Level level) {
+        super.setLevel(level);
+        if (sccHost() == null && level != null && !level.isClientSide) {
+            level.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
+        }
+    }
+
+    /**
      * A cable exposes only the faces represented by its current connection
      * arms. This keeps topology traversal aligned with the block's visible
      * adjacency and prevents a cable from bridging through a disconnected face.

@@ -50,8 +50,11 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
         public boolean writes() { return writes; }
         public Flow next() { return values()[(ordinal() + 1) % values().length]; }
         static Flow parse(String value) {
-            try { return value == null ? BOTH : valueOf(value); }
-            catch (IllegalArgumentException ignored) { return BOTH; }
+            // 1.7.1 saved the lowercase id ("both"/"import"/"export"); accept both
+            // spellings so worlds and block items keep their setting.
+            if (value == null || value.isBlank()) return BOTH;
+            for (Flow candidate : values()) if (candidate.name().equalsIgnoreCase(value)) return candidate;
+            return BOTH;
         }
     }
 
@@ -141,6 +144,13 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
     @Nullable public UUID placedBy() { return placedBy; }
     public void setPlacedBy(@Nullable UUID owner) { placedBy = owner; setChangedAndSync(); }
 
+    /** Copied settings never carry the owner, like the original connector. */
+    @Override public CompoundTag copySettings(HolderLookup.Provider registries) {
+        CompoundTag tag = super.copySettings(registries);
+        tag.remove("placedBy");
+        return tag;
+    }
+
     public Direction facing() {
         // A hosted connector sits on one face of the Cable Bus and its front
         // must point outward, toward the external storage. Older saved parts
@@ -160,6 +170,11 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
             if (subnetItems == null || subnetItems.iface != iface) subnetItems = new SubnetPort.Items(this, iface);
             return subnetItems.getSlots() > 0 ? subnetItems : null;
         }
+        // An SCC block that exposes the network aggregate (cable, cable bus,
+        // terminal) must never be read as an external inventory: the connector
+        // would bridge the network into itself and building the aggregate view
+        // would recurse without end.
+        if (isNetworkTarget(storagePos())) return null;
         Storage<ItemVariant> sided = ItemStorage.SIDED.find(level, storagePos(), side);
         if (sided != null) return sided;
         // Vanilla chests and simple mod inventories implement Container; expose them
@@ -178,12 +193,26 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
             if (subnetFluids == null || subnetFluids.iface != iface) subnetFluids = new SubnetPort.Fluids(this, iface);
             return subnetFluids.getTanks() > 0 ? subnetFluids : null;
         }
+        if (isNetworkTarget(storagePos())) return null;
         return FluidStorage.SIDED.find(level, storagePos(), facing().getOpposite());
     }
 
     @Nullable protected EnergyStorage externalEnergy() {
         if (!isExternalConnector() || level == null || !level.hasChunkAt(storagePos())) return null;
+        if (isNetworkTarget(storagePos())) return null;
         return EnergyStorage.SIDED.find(level, storagePos(), facing().getOpposite());
+    }
+
+    /** SCC blocks whose Fabric storage is the network aggregate, not an external inventory. */
+    private boolean isNetworkTarget(BlockPos pos) {
+        if (SccCableBlock.isConduit(level.getBlockState(pos))) return true;
+        var entity = level.getBlockEntity(pos);
+        if (entity instanceof SccCableBusBlockEntity) return true;
+        if (entity instanceof SccTerminalBlockEntity) return true;
+        // A plain connector or the creative storage must not be chained into
+        // another connector; real storage blocks are legitimate targets.
+        return entity instanceof SccStorageConnectorBlockEntity connector
+                && !(connector instanceof SccStorageBlockEntity);
     }
 
     public boolean hasItemEndpoint() { return externalItems() != null; }
@@ -300,6 +329,8 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
     }
 
     public void setLockedFluid(@Nullable Fluid fluid) {
+        // 1.7.1 always locked to the source fluid of a flowing variant.
+        if (fluid instanceof net.minecraft.world.level.material.FlowingFluid flowing) fluid = flowing.getSource();
         FluidVariant next = fluid == null || fluid == Fluids.EMPTY ? FluidVariant.blank() : FluidVariant.of(fluid);
         if (!next.equals(lockedFluid)) { lockedFluid = next; setChangedAndSync(); }
     }
@@ -311,8 +342,7 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
         if (external == null) return false;
         for (StorageView<FluidVariant> view : external) {
             if (!view.isResourceBlank()) {
-                lockedFluid = view.getResource();
-                setChangedAndSync();
+                setLockedFluid(view.getResource().getFluid());
                 return true;
             }
         }
@@ -326,6 +356,13 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
     }
     protected boolean matchesFluidFilter(FluidVariant variant) {
         if (variant == null || variant.isBlank() || fluidFilterEmpty()) return false;
+        boolean found = fluidFilter.stream().anyMatch(entry -> !entry.isBlank() && entry.equals(variant));
+        return blacklist ? !found : found;
+    }
+
+    /** Original {@code ItemFilter.acceptsFluid}: an empty filter accepts every fluid. */
+    protected boolean acceptsFluid(FluidVariant variant) {
+        if (variant == null || variant.isBlank() || fluidFilterEmpty()) return true;
         boolean found = fluidFilter.stream().anyMatch(entry -> !entry.isBlank() && entry.equals(variant));
         return blacklist ? !found : found;
     }
@@ -422,7 +459,9 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
         voidPerKind = !voidOverflow && tag.getBoolean("voidKind");
         voidedItems = Math.max(0L, tag.getLong("voidedCount"));
         voidedFluid = Math.max(0L, tag.getLong("voidedFluid"));
-        placedBy = tag.hasUUID("placedBy") ? tag.getUUID("placedBy") : null;
+        // Loading settings onto a live part (paste, re-read) must keep the
+        // original owner when the payload carries none.
+        placedBy = tag.hasUUID("placedBy") ? tag.getUUID("placedBy") : placedBy;
         lockedFluid = FluidVariant.blank();
         ResourceLocation fluidId = ResourceLocation.tryParse(tag.getString("lockFluid"));
         if (fluidId != null) {
@@ -509,7 +548,8 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
 
     private final class ConnectorFluidStorage implements Storage<FluidVariant> {
         @Override public long insert(FluidVariant resource, long maxAmount, TransactionContext transaction) {
-            if (resource.isBlank() || maxAmount <= 0 || !flow.writes() || !allowsFluid(resource)) return 0;
+            if (resource.isBlank() || maxAmount <= 0 || !flow.writes() || !allowsFluid(resource)
+                    || !acceptsFluid(resource)) return 0;
             Storage<FluidVariant> external = externalFluids();
             if (external == null) return 0;
             long inserted = external.insert(resource, maxAmount, transaction);
@@ -560,20 +600,20 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
         @Override public long insert(long maxAmount, TransactionContext transaction) {
             if (maxAmount <= 0 || !flow.writes()) return 0;
             EnergyStorage external = externalEnergy();
-            return external == null ? 0 : external.insert(maxAmount, transaction);
+            return external == null || !external.supportsInsertion() ? 0 : external.insert(maxAmount, transaction);
         }
         @Override public long extract(long maxAmount, TransactionContext transaction) {
             if (maxAmount <= 0 || !flow.reads()) return 0;
             EnergyStorage external = externalEnergy();
-            return external == null ? 0 : external.extract(maxAmount, transaction);
+            return external == null || !external.supportsExtraction() ? 0 : external.extract(maxAmount, transaction);
         }
         @Override public long getAmount() {
             EnergyStorage external = externalEnergy();
-            return external == null || !flow.reads() ? 0 : external.getAmount();
+            return external == null || !flow.reads() || !external.supportsExtraction() ? 0 : external.getAmount();
         }
         @Override public long getCapacity() {
             EnergyStorage external = externalEnergy();
-            return external == null ? 0 : external.getCapacity();
+            return external == null || !flow.reads() || !external.supportsExtraction() ? 0 : external.getCapacity();
         }
     }
 }

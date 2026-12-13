@@ -105,6 +105,23 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         SccNetworkCache.invalidate(level);
     }
 
+    /**
+     * Hosted parts never receive world neighbour updates themselves, so the
+     * bus forwards the ones the original CableBusBlock forwarded: machines
+     * re-detect their target and transfer calculators wake up.
+     */
+    @Override protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock,
+                                             BlockPos neighborPos, boolean movedByPiston) {
+        super.neighborChanged(state, level, pos, neighborBlock, neighborPos, movedByPiston);
+        if (level.isClientSide || !(level.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus)) return;
+        for (BlockEntity part : bus.parts()) {
+            // shortcut: detect() lives on the machine subclass in this port, not
+            // on ProcessingCalculatorBlockEntity, upgrade if the base gains it.
+            if (part instanceof ProcessingCalculatorMachineBlockEntity machine) machine.detect();
+            if (part instanceof TransferCalculatorBlockEntity transfer) transfer.wake();
+        }
+    }
+
     @Override public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
         if (!state.is(newState.getBlock())) {
             if (!MOVING.get() && level.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus) {
@@ -120,8 +137,12 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
                                                            Player player, BlockHitResult hit) {
         if (level.isClientSide) return InteractionResult.SUCCESS;
         if (!(level.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus)) return InteractionResult.PASS;
-        Direction side = hit.getDirection();
-        BlockState hostedState = bus.partState(side);
+        // The part must be resolved from its shape, like the original
+        // SccParts.sideAt: the raw block face is only the fallback when the
+        // click misses every hosted part's box.
+        Direction side = SccParts.sideAt(bus, pos, hit);
+        BlockState hostedState = side == null ? null : bus.partState(side);
+        BlockHitResult partHit = partHit(hit, side, pos);
         if (player.isShiftKeyDown() && hostedState != null) {
             BlockEntity hosted = bus.removePart(side);
             if (hosted != null && level instanceof net.minecraft.server.level.ServerLevel server) {
@@ -139,12 +160,7 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         }
         if (player.isShiftKeyDown() && hostedState == null && bus.hasCable()) {
             if (bus.partCount() == 0) {
-                BlockState cableState = de.scc.calculator.registry.SccNetworkBlocks.CABLE.get().defaultBlockState();
-                for (Direction direction : DIRECTIONS) {
-                    cableState = cableState.setValue(SccCableBlock.propertyFor(direction),
-                            state.getValue(propertyFor(direction)));
-                }
-                level.setBlock(pos, cableState, 3);
+                toCable(level, pos, state, bus);
             } else {
                 boolean dropCable = bus.onCable() && !player.getAbilities().instabuild;
                 setCablePresent(level, pos, bus, false);
@@ -161,7 +177,7 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
             PlatformMenuHelper.openBlockMenu(serverPlayer, provider, pos);
             return InteractionResult.CONSUME;
         }
-        return hostedState == null ? InteractionResult.PASS : hostedState.useWithoutItem(level, player, hit);
+        return hostedState == null ? InteractionResult.PASS : hostedState.useWithoutItem(level, player, partHit);
     }
 
     @Override protected boolean isSignalSource(BlockState state) { return true; }
@@ -193,16 +209,18 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
             }
             return ItemInteractionResult.SUCCESS;
         }
-        BlockState hostedState = bus.partState(hit.getDirection());
+        Direction hitSide = SccParts.sideAt(bus, pos, hit);
+        BlockState hostedState = hitSide == null ? null : bus.partState(hitSide);
         if (hostedState != null) {
-            ItemInteractionResult used = hostedState.useItemOn(stack, level, player, hand, hit);
+            BlockHitResult partHit = partHit(hit, hitSide, pos);
+            ItemInteractionResult used = hostedState.useItemOn(stack, level, player, hand, partHit);
             if (used == ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
                     && !player.isShiftKeyDown()
                     && hostedState.getBlock() instanceof SccTerminalBlock) {
                 // A hosted terminal has no world BlockEntity of its own. Mirror
                 // the vanilla empty-hand fallback here so the menu still opens
                 // when the player is holding an item.
-                InteractionResult opened = hostedState.useWithoutItem(level, player, hit);
+                InteractionResult opened = hostedState.useWithoutItem(level, player, partHit);
                 if (opened.consumesAction()) {
                     return opened == InteractionResult.SUCCESS
                             ? ItemInteractionResult.SUCCESS : ItemInteractionResult.CONSUME;
@@ -245,13 +263,25 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         if (level == null || level.isClientSide || face == null || !level.hasChunkAt(pos)) return false;
         BlockState originalState = level.getBlockState(pos);
         BlockEntity original = level.getBlockEntity(pos);
+        // A bus is itself a hosted-part carrier. Converting it would nest the
+        // bus inside itself and duplicate every part held by the saved payload.
+        if (original instanceof SccCableBusBlockEntity) return false;
         if (!(original instanceof SccHostedNetworkPart) || !(originalState.getBlock() instanceof EntityBlock)) return false;
-        net.minecraft.nbt.CompoundTag payload = original.saveWithoutMetadata(level.registryAccess());
         ResourceLocation typeId = BlockEntityType.getKey(original.getType());
         if (typeId == null) return false;
-        payload.putString("id", typeId.toString());
+        net.minecraft.nbt.CompoundTag full = original.saveWithoutMetadata(level.registryAccess());
+        full.putString("id", typeId.toString());
+        net.minecraft.nbt.CompoundTag payload = full.copy();
+        // The carrier owns the facade and the cable anchor. Keeping them on the
+        // part too duplicates the facade and lets the part write its own shell
+        // into the bus position through NetworkBlockEntity.setLevel().
+        Block facade = original instanceof SccNetworkBlockEntity networkPart ? networkPart.facade() : null;
+        boolean inheritedOnCable = original instanceof SccNetworkBlockEntity cablePart && cablePart.onCable();
+        payload.remove("Facade");
+        payload.remove("OnCable");
         Direction hostSide = partHostSide(originalState, face);
-        BlockState busState = de.scc.calculator.registry.SccNetworkBlocks.CABLE_BUS.get().defaultBlockState();
+        BlockState busState = de.scc.calculator.registry.SccNetworkBlocks.CABLE_BUS.get().defaultBlockState()
+                .setValue(COVERED, facade != null);
         for (Direction direction : DIRECTIONS) {
             boolean linked = hasNetworkPort(level, pos.relative(direction), direction.getOpposite());
             busState = busState.setValue(propertyFor(direction), linked);
@@ -261,20 +291,42 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         } else if (level.getFluidState(pos).getType() == Fluids.WATER) {
             busState = busState.setValue(WATERLOGGED, true);
         }
-        if (!level.setBlock(pos, busState, 3)) return false;
-        if (!(level.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus)) {
-            level.setBlock(pos, originalState, 3);
+        // Detach the old BlockEntity first: its onRemove would otherwise drop
+        // contents (crafting grid, upgrades, tools) that the payload restores.
+        level.removeBlockEntity(pos);
+        if (!level.setBlock(pos, busState, 3)) {
+            restorePart(level, pos, originalState, full);
             return false;
         }
-        boolean inheritedOnCable = original instanceof SccNetworkBlockEntity networkPart && networkPart.onCable();
+        if (!(level.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus)) {
+            level.setBlock(pos, originalState, 3);
+            restorePart(level, pos, originalState, full);
+            return false;
+        }
         BlockEntity restored = BlockEntity.loadStatic(pos, originalState, payload, level.registryAccess());
         if (!(restored instanceof SccHostedNetworkPart) || !bus.addPart(hostSide, originalState, restored)) {
             level.setBlock(pos, originalState, 3);
+            restorePart(level, pos, originalState, full);
             return false;
         }
         bus.setOnCable(inheritedOnCable);
+        if (facade != null) bus.setFacade(facade);
         SccNetworkCache.invalidate(level);
         return true;
+    }
+
+    /** Puts the original part back after a failed conversion, payload included. */
+    private static void restorePart(Level level, BlockPos pos, BlockState state, net.minecraft.nbt.CompoundTag payload) {
+        BlockEntity restored = BlockEntity.loadStatic(pos, state, payload, level.registryAccess());
+        if (restored == null) return;
+        level.setBlockEntity(restored);
+        restored.setLevel(level);
+    }
+
+    /** Re-aims a hit at the part face resolved from its shape instead of the raw block face. */
+    private static BlockHitResult partHit(BlockHitResult hit, @Nullable Direction side, BlockPos pos) {
+        return side == null || side == hit.getDirection() ? hit
+                : new BlockHitResult(hit.getLocation(), side, pos, hit.isInside());
     }
 
     /** The side of the bus a converted part belongs to: its own outward facing. */
@@ -302,24 +354,42 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
     /** Settles a bus that lost its last hosted part: back to cable, or gone. */
     public static void collapseEmptyBus(Level level, BlockPos pos, BlockState busState, SccCableBusBlockEntity bus) {
         if (!bus.onCable()) {
+            Block facade = bus.facade();
             MOVING.set(true);
             try {
                 level.removeBlock(pos, false);
             } finally {
                 MOVING.set(false);
             }
+            if (facade != null) Block.popResource(level, pos, SccFacadeItem.of(facade));
             return;
         }
+        toCable(level, pos, busState, bus);
+    }
+
+    /** Replaces the bus with a plain cable, keeping arms, water and facade. */
+    public static void toCable(Level level, BlockPos pos, BlockState busState, SccCableBusBlockEntity bus) {
+        Block facade = bus.facade();
+        // The caller's state may predate a part removal that refreshed the arms.
+        BlockState current = level.getBlockState(pos);
+        if (!(current.getBlock() instanceof SccCableBusBlock)) current = busState;
         BlockState cableState = de.scc.calculator.registry.SccNetworkBlocks.CABLE.get().defaultBlockState();
         for (Direction direction : DIRECTIONS) {
             cableState = cableState.setValue(SccCableBlock.propertyFor(direction),
-                    busState.getValue(propertyFor(direction)));
+                    current.getValue(propertyFor(direction)));
         }
+        if (current.hasProperty(WATERLOGGED)) {
+            cableState = cableState.setValue(WATERLOGGED, current.getValue(WATERLOGGED));
+        }
+        cableState = cableState.setValue(SccCableBlock.COVERED, facade != null);
         MOVING.set(true);
         try {
             level.setBlock(pos, cableState, 3);
         } finally {
             MOVING.set(false);
+        }
+        if (facade != null && level.getBlockEntity(pos) instanceof SccNetworkBlockEntity cable) {
+            cable.setFacade(facade);
         }
     }
 
@@ -363,8 +433,10 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         }
         if (world.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus) {
             for (Direction direction : DIRECTIONS) {
-                BlockState part = bus.partState(direction);
-                if (part != null) shape = Shapes.or(shape, part.getShape(world, pos, context));
+                // Original CableBusBlock used SccParts.partShape, not the part
+                // block's own shape: hosted terminals are full blocks otherwise.
+                BlockEntity part = bus.part(direction);
+                if (part != null) shape = Shapes.or(shape, SccParts.partShape(part, direction));
             }
         }
         return SccFacadeShell.shape(state, shape.optimize());
@@ -409,8 +481,8 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
     public static boolean hasNetworkPort(LevelAccessor level, BlockPos pos, Direction faceTowardCable) {
         if (!level.hasChunkAt(pos)) return false;
         BlockState neighborState = level.getBlockState(pos);
-        if (SccCableBlock.isConduit(neighborState)) return true;
         BlockEntity entity = level.getBlockEntity(pos);
+        if (SccCableBlock.isConduit(neighborState)) return true;
         // Match SccCableBlock: directional endpoints decide their own ports.
         if (entity instanceof NetworkNode node) return node.canConnect(faceTowardCable);
         if (entity == null && neighborState.getBlock() instanceof SccWirelessTransmitterBlock) {
@@ -420,6 +492,10 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
             return neighborState.getValue(SccWirelessReceiverBlock.propertyFor(faceTowardCable));
         }
         if (entity == null && neighborState.getBlock() instanceof StarQuarryBlock) {
+            return true;
+        }
+        if (entity == null && neighborState.getBlock() instanceof SccNetworkMember) {
+            // Multiblock parts are network members without their own entity.
             return true;
         }
         return level instanceof Level world && entity != null

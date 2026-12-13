@@ -15,13 +15,18 @@ public final class SccNetworkScanner {
     public static SccNetworkView scan(Level level, BlockPos origin) {
         if (level == null || origin == null || !level.hasChunkAt(origin)) return SccNetworkView.empty(level, origin);
         SccNetworkTopology.Cell start = cell(origin);
-        boolean[] unresolvedBoundary = {false};
         SccNetworkTopology.Result topology = SccNetworkTopology.scan(start, cell -> {
             BlockPos pos = new BlockPos(cell.x(), cell.y(), cell.z());
-            if (!level.hasChunkAt(pos)) { unresolvedBoundary[0] = true; return null; }
+            // Unloaded chunks are simply outside this snapshot, like the original
+            // asleep sites: they never force a load and never truncate the view.
+            if (!level.hasChunkAt(pos)) return null;
             BlockEntity blockEntity = level.getBlockEntity(pos);
             if (blockEntity instanceof SccCableBusBlockEntity bus) {
-                return bus.hasCable() ? node(cell, SccNetworkTopology.Kind.CABLE, bus, "") : null;
+                // A bus without a cable (or gated by a hosted toggle bus) still
+                // owns its hosted parts; it is a node but does not conduct.
+                boolean conducts = bus.conducts();
+                return new SccNetworkTopology.Node(cell, SccNetworkTopology.Kind.CABLE, "",
+                        portMask(bus, conducts), conducts);
             }
             if (blockEntity instanceof SccCableBlockEntity) {
                 return node(cell, SccNetworkTopology.Kind.CABLE, blockEntity, "");
@@ -53,12 +58,11 @@ public final class SccNetworkScanner {
             // Any remaining SCC network block entity is a device endpoint
             // (interface, matter link, toggle bus, security terminal,
             // constructors, collectors, sockets, lifts, accelerators).
-            if (blockEntity instanceof SccNetworkBlockEntity) {
+            if (blockEntity instanceof SccNetworkBlockEntity network) {
                 // Toggle buses stop conducting while powered, like a closed gate.
-                boolean conducts = !(blockEntity instanceof ToggleBusBlockEntity bus) || bus.conducts();
-                int mask = blockEntity instanceof NetworkNode networkNode
-                        ? networkNode.connectionMask() : SccNetworkTopology.ALL_PORTS;
-                return new SccNetworkTopology.Node(cell, SccNetworkTopology.Kind.DEVICE, "", mask, conducts);
+                boolean conducts = network.conducts();
+                return new SccNetworkTopology.Node(cell, SccNetworkTopology.Kind.DEVICE, "",
+                        portMask(network, conducts), conducts);
             }
             if (blockEntity != null) {
                 ResourceLocation alias = SccMachineAdapters.machineAlias(level, pos);
@@ -73,25 +77,34 @@ public final class SccNetworkScanner {
                         SccNetworkTopology.ALL_PORTS);
             }
             return null;
-        }, MAX_NODES);
-        if (unresolvedBoundary[0] && !topology.truncated()) {
-            topology = new SccNetworkTopology.Result(topology.nodes(), true);
-        }
+        }, MAX_NODES, (from, to) -> subnetEdge(level, from, to));
         return SccNetworkView.from(level, origin, topology);
     }
 
     private static SccNetworkTopology.Node node(SccNetworkTopology.Cell cell,
             SccNetworkTopology.Kind kind, BlockEntity entity, String alias) {
-        int mask = entity instanceof NetworkNode networkNode
+        return new SccNetworkTopology.Node(cell, kind, alias, portMask(entity, true));
+    }
+
+    /** Non-conducting nodes keep zero ports so they cannot join a neighbour's network. */
+    private static int portMask(BlockEntity entity, boolean conducts) {
+        if (!conducts) return 0;
+        return entity instanceof NetworkNode networkNode
                 ? networkNode.connectionMask() : SccNetworkTopology.ALL_PORTS;
-        return new SccNetworkTopology.Node(cell, kind, alias, mask);
+    }
+
+    /** Original SubnetPort.edge: never cross an interface through a facing connector/transfer port. */
+    private static boolean subnetEdge(Level level, SccNetworkTopology.Cell from, SccNetworkTopology.Cell to) {
+        Direction direction = Direction.fromDelta(to.x() - from.x(), to.y() - from.y(), to.z() - from.z());
+        if (direction == null) return false;
+        return SubnetPort.edge(level.getBlockEntity(new BlockPos(from.x(), from.y(), from.z())),
+                direction, level.getBlockEntity(new BlockPos(to.x(), to.y(), to.z())));
     }
 
     public static boolean isNode(Level level, BlockPos pos) {
         if (level == null || pos == null || !level.hasChunkAt(pos)) return false;
         BlockEntity entity = level.getBlockEntity(pos);
-        return (entity instanceof NetworkNode node && node.connectionMask() != 0)
-                || entity instanceof StarQuarryBlockEntity
+        return entity instanceof NetworkNode
                 || (entity != null && SccMachineAdapters.machineAlias(level, pos) != null)
                 || level.getBlockState(pos).getBlock() instanceof SccNetworkMember;
     }
@@ -102,6 +115,8 @@ public final class SccNetworkScanner {
         if (!level.hasChunkAt(pos) || !level.hasChunkAt(adjacent) || !isNode(level, adjacent)) return false;
         BlockEntity from = level.getBlockEntity(pos);
         BlockEntity to = level.getBlockEntity(adjacent);
+        if (from instanceof SccNetworkBlockEntity network && !network.conducts()) return false;
+        if (to instanceof SccNetworkBlockEntity network && !network.conducts()) return false;
         boolean fromPort = !(from instanceof NetworkNode node) || node.canConnect(direction);
         boolean toPort = !(to instanceof NetworkNode node) || node.canConnect(direction.getOpposite());
         return fromPort && toPort;

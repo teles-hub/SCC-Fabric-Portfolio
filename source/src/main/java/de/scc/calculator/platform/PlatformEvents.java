@@ -78,18 +78,11 @@ public final class PlatformEvents {
                     return InteractionResult.FAIL;
                 }
             }
-            if (!player.getItemInHand(hand).is(SccNetworkBlocks.CABLE.get().asItem())) {
-                return InteractionResult.PASS;
-            }
-            if (!(world.getBlockEntity(hit.getBlockPos()) instanceof SccHostedNetworkPart)) {
-                return InteractionResult.PASS;
-            }
-            if (world.isClientSide) return InteractionResult.SUCCESS;
-            if (!SccCableBusBlock.convertPartToBus(world, hit.getBlockPos(), hit.getDirection())) {
-                return InteractionResult.FAIL;
-            }
-            if (!player.getAbilities().instabuild) player.getItemInHand(hand).shrink(1);
-            return InteractionResult.CONSUME;
+            // The original does not convert a network part into a Cable Bus
+            // here; the bus grows through its own useItemOn. Keeping this
+            // callback restricted to PanelPlacement and security avoids
+            // consuming the cable and nesting buses.
+            return InteractionResult.PASS;
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             // Fabric has no per-player tick event; the original PlayerTickEvent.Post

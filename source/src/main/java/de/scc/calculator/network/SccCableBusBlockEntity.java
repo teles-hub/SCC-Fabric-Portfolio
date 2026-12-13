@@ -111,13 +111,13 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         // otherwise one mutable part could be ticked and serialized twice.
         if (parts[slot] != null || hosted.sccHost() != null
                 || !part.getBlockPos().equals(worldPosition)) return false;
-        BlockState hostedState = SccPanelProps.inHost(state, hasCable());
-        part.setBlockState(hostedState);
+        BlockState mounted = SccPanelProps.inHost(state, hasCable());
+        part.setBlockState(mounted);
         parts[slot] = part;
-        partStates[slot] = hostedState;
+        partStates[slot] = mounted;
         tickers[slot] = null;
         hosted.sccAttachTo(this, side);
-        part.setLevel(level);
+        setPartLevel(part, level);
         part.clearRemoved();
         refreshPort(side);
         changedParts();
@@ -132,12 +132,10 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         parts[slot] = null;
         partStates[slot] = null;
         tickers[slot] = null;
-        // A hosted crafting terminal has no block removal of its own, so the
-        // standalone onRemove() drop never runs for it. Drop the workspace
-        // before detaching: the grid items go back to the world and the saved
-        // part payload keeps only the pattern, which travels with the dropped
-        // terminal item. Dropping after setRemoved() would lose the grid.
-        if (part instanceof SccCraftingTerminalBlockEntity terminal) terminal.dropGrid();
+        // Do not drop the crafting grid here: the dropped part item carries the
+        // full BlockEntity payload (loot copy_components), and callers such as
+        // TierUpgrades restore it into a replacement part. Dropping it too
+        // duplicated the items.
         if (part instanceof SccHostedNetworkPart hosted) hosted.sccAttachTo(null, null);
         part.setRemoved();
         refreshPort(side);
@@ -270,7 +268,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
 
     @Override public void setLevel(Level level) {
         super.setLevel(level);
-        for (BlockEntity part : parts) if (part != null) part.setLevel(level);
+        for (BlockEntity part : parts) if (part != null) setPartLevel(part, level);
     }
 
 
@@ -323,7 +321,6 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             BlockEntity restored = BlockEntity.loadStatic(worldPosition, state, entry.getCompound("Data"), registries);
             if (!(restored instanceof SccHostedNetworkPart hosted)) continue;
             replacePart(side, restored, state, hosted);
-            if (level != null) restored.setLevel(level);
             loaded[side] = true;
         }
         clearUnloadedParts(loaded);
@@ -347,15 +344,18 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             if (!(state.getBlock() instanceof EntityBlock entityBlock)) continue;
             BlockEntity part = entityBlock.newBlockEntity(worldPosition, state);
             if (!(part instanceof SccHostedNetworkPart hosted)) continue;
+            replacePart(side, part, state, hosted);
+            // Configure only after attaching: with a host, facade and cable
+            // anchor updates are routed to the bus instead of writing the
+            // hosted part's BlockState into the bus position.
             if (part instanceof SccNetworkBlockEntity network) {
                 if (entry.contains("Facade")) {
                     ResourceLocation facadeId = ResourceLocation.tryParse(entry.getString("Facade"));
                     Block facade = facadeId == null ? null : BuiltInRegistries.BLOCK.get(facadeId);
-                    network.setFacade(facade == Blocks.AIR ? null : facade);
+                    if (facade != null && facade != Blocks.AIR) network.setFacade(facade);
                 }
                 network.setOnCable(entry.getBoolean("OnCable"));
             }
-            replacePart(side, part, state, hosted);
             loaded[side] = true;
         }
         clearUnloadedParts(loaded);
@@ -369,10 +369,39 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             if (old instanceof SccHostedNetworkPart oldHosted) oldHosted.sccAttachTo(null, null);
             old.setRemoved();
         }
+        state = SccPanelProps.inHost(state, hasCable());
         parts[side] = part;
         partStates[side] = state;
         tickers[side] = null;
+        part.setBlockState(state);
         hosted.sccAttachTo(this, Direction.from3DDataValue(side));
+        // Hosted parts are not world BlockEntities: without this their level
+        // stays null after a client update tag or a saved-part reload.
+        if (level != null) setPartLevel(part, level);
+    }
+
+    /**
+     * Forwards setLevel without letting the part mirror its shell into the
+     * host position: SccNetworkBlockEntity.setLevel() writes the part's
+     * BlockState into the world when COVERED disagrees with its facade. The
+     * state is aligned only for the duration of the call.
+     */
+    private static void setPartLevel(BlockEntity part, Level level) {
+        BlockState state = part.getBlockState();
+        BlockState aligned = alignedCovered(state, part);
+        if (aligned != state) part.setBlockState(aligned);
+        try {
+            part.setLevel(level);
+        } finally {
+            if (aligned != state) part.setBlockState(state);
+        }
+    }
+
+    private static BlockState alignedCovered(BlockState state, BlockEntity part) {
+        if (!state.hasProperty(SccFacadeShell.COVERED)) return state;
+        boolean covered = part instanceof SccNetworkBlockEntity network && network.facade() != null;
+        return state.getValue(SccFacadeShell.COVERED) == covered
+                ? state : state.setValue(SccFacadeShell.COVERED, covered);
     }
 
     private void clearUnloadedParts(boolean[] loaded) {

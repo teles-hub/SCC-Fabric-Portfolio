@@ -65,14 +65,26 @@ public final class SccNetworkTopology {
         }
     }
 
+    /** Rejects one graph step; used for subnet edges that must not be crossed. */
+    @FunctionalInterface
+    public interface Edge {
+        boolean blocks(Cell from, Cell to);
+    }
+
     /**
      * Scans mutually connected ports only. A connection exists only when both
      * adjacent endpoints expose reciprocal faces; unloaded cells are rejected
      * by the caller's lookup and are never force-loaded here.
      */
     public static Result scan(Cell start, Function<Cell, Node> lookup, int maxNodes) {
+        return scan(start, lookup, maxNodes, (from, to) -> false);
+    }
+
+    /** Same scan with an edge rule (the original SubnetPort isolation). */
+    public static Result scan(Cell start, Function<Cell, Node> lookup, int maxNodes, Edge edge) {
         Objects.requireNonNull(start, "start");
         Objects.requireNonNull(lookup, "lookup");
+        Objects.requireNonNull(edge, "edge");
         int limit = Math.max(1, Math.min(DEFAULT_MAX_NODES, maxNodes));
         Node first = lookup.apply(start);
         if (first == null) return new Result(List.of(), false);
@@ -111,6 +123,7 @@ public final class SccNetworkTopology {
                 if (!next.equals(candidate.position())) {
                     throw new IllegalArgumentException("Node lookup returned a different position for " + next);
                 }
+                if (edge.blocks(current.position(), next)) continue;
                 if (result.size() >= limit) {
                     truncated = true;
                     break;
