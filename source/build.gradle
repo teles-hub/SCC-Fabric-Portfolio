@@ -98,6 +98,16 @@ tasks.register('verifyCobblemonBinaryApi') {
 
 tasks.named('check') { dependsOn tasks.named('verifyCobblemonBinaryApi') }
 
+loom {
+    mixin {
+        // Loom 1.19 disables the mixin AP by default; without it no refmap is
+        // written and production (intermediary mappings) cannot remap the
+        // injection targets.
+        useLegacyMixinAp = true
+        defaultRefmapName = "scc-refmap.json"
+    }
+}
+
 processResources {
     inputs.property "version", project.version
     filesMatching("fabric.mod.json") { expand "version": project.version }
