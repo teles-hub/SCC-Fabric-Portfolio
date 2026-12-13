@@ -47,9 +47,9 @@ public abstract class BlockDesignRenderMixin {
 
     @Redirect(method = "renderBatched",
             at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/block/BlockModelShaper;getBlockModel(Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/client/resources/model/BakedModel;"))
-    private BakedModel scc_designModel(BlockModelShaper shaper, BlockState state) {
-        BakedModel model = shaper.getBlockModel(state);
+                    target = "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;getBlockModel(Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/client/resources/model/BakedModel;"))
+    private BakedModel scc_designModel(BlockRenderDispatcher dispatcher, BlockState state) {
+        BakedModel model = dispatcher.getBlockModel(state);
         BlockPos pos = SCC_RENDER_POS.get();
         if (pos == null) return model;
         String design = BlockDesignClient.at(pos, state);
