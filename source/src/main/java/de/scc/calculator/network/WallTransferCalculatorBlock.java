@@ -6,9 +6,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -48,34 +46,15 @@ public class WallTransferCalculatorBlock extends TransferCalculatorBlock impleme
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
         Direction facing = context.getClickedFace().getOpposite();
-        BlockPos supportPos = context.getClickedPos().relative(facing);
-        BlockState support = context.getLevel().getBlockState(supportPos);
-        if (!support.isFaceSturdy(context.getLevel(), supportPos, facing.getOpposite())
-                && !(support.getBlock() instanceof SccCableBlock)
-                && !(context.getLevel().getBlockEntity(supportPos) instanceof NetworkNode)) {
-            return null;
-        }
         FluidState fluid = context.getLevel().getFluidState(context.getClickedPos());
         return defaultBlockState()
                 .setValue(FACING, facing)
                 .setValue(WATERLOGGED, fluid.getType() == Fluids.WATER);
     }
 
-    @Override public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-        Direction facing = state.getValue(FACING);
-        BlockPos supportPos = pos.relative(facing);
-        BlockState support = level.getBlockState(supportPos);
-        return support.isFaceSturdy(level, supportPos, facing.getOpposite())
-                || support.getBlock() instanceof SccCableBlock
-                || level.getBlockEntity(supportPos) instanceof NetworkNode;
-    }
-
     @Override protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                                 LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (state.getValue(WATERLOGGED)) level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
-        if (direction == state.getValue(FACING) && !canSurvive(state, level, pos)) {
-            return Blocks.AIR.defaultBlockState();
-        }
         return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }
 

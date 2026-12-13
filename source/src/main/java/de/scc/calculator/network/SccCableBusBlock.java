@@ -94,6 +94,9 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
     @Override protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                                  LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (state.getValue(WATERLOGGED)) level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
+        // An unloaded neighbour is unknown, not gone: keep the existing arm
+        // instead of erasing it (the cable block was audited for the same bug).
+        if (!level.hasChunkAt(neighborPos)) return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
         boolean linked = state.getValue(CABLE) && hasNetworkPort(level, neighborPos, direction.getOpposite());
         BlockState updated = state.setValue(propertyFor(direction), linked);
         if (level instanceof Level world) SccNetworkCache.invalidate(world);
@@ -238,6 +241,18 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
             // that face. BlockPlaceContext would otherwise orient it toward the
             // bus (clicked face inverted), pointing its storage side inward.
             Direction hostSide = hit.getDirection();
+            // The original PanelPlacement refuses a part on a face its facing
+            // property cannot express (horizontal-only panels on top/bottom).
+            // This bus path bypassed it and mounted such parts on UP/DOWN while
+            // their model and ports still pointed sideways.
+            var facing = partState.hasProperty(BlockStateProperties.FACING)
+                    ? BlockStateProperties.FACING
+                    : partState.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                            ? BlockStateProperties.HORIZONTAL_FACING : null;
+            if (facing != null && !facing.getPossibleValues().contains(hostSide)) {
+                SccNotices.say(player, net.minecraft.network.chat.Component.translatable("scc.msg.cable.partside"));
+                return ItemInteractionResult.SUCCESS;
+            }
             partState = orientedForHost(partState, hostSide);
             BlockEntity part = entityBlock.newBlockEntity(pos, partState);
             if (part instanceof SccHostedNetworkPart) {

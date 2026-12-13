@@ -18,12 +18,16 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
+import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.ChestBlock;
 
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
@@ -114,6 +118,47 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
 
     public BlockPos storagePos() {
         return isExternalConnector() ? worldPosition.relative(facing()) : worldPosition;
+    }
+
+    /**
+     * Identity of the inventory behind this endpoint: dimension, target
+     * position and accessed face. Two connectors that see the same inventory
+     * produce equal keys, so the network counts it only once.
+     */
+    public record StoreKey(ResourceKey<Level> dimension, BlockPos pos, @Nullable Direction face) { }
+
+    /**
+     * Original {@code StorageConnectorBlockEntity.storeKey}. {@code null} means
+     * "cannot be identified", and such an endpoint is never deduplicated.
+     */
+    @Nullable
+    public Object storeKey() {
+        if (level == null) return null;
+        // Local SCC stores are identified by their own block position.
+        if (!isExternalConnector()) {
+            return new StoreKey(level.dimension(), worldPosition.immutable(), null);
+        }
+        if (!flow().reads()) return null;
+        BlockPos target = storagePos();
+        // A facing Interface bridges a subnet: identify it by the remote network.
+        if (!level.isClientSide && !isRemoved()
+                && level.getBlockEntity(target) instanceof InterfaceBlockEntity iface) {
+            if (subnetItems == null || subnetItems.iface != iface) subnetItems = new SubnetPort.Items(this, iface);
+            Object key = subnetItems.key();
+            if (key != null) return key;
+        }
+        BlockState state = level.getBlockState(target);
+        // Both halves of a double chest expose one combined inventory, so the
+        // two connectors must agree on a single position.
+        if (state.getBlock() instanceof ChestBlock && state.hasProperty(ChestBlock.TYPE)
+                && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+            BlockPos other = target.relative(ChestBlock.getConnectedDirection(state));
+            if (other.compareTo(target) < 0) target = other;
+        }
+        // Sided containers can expose different slots per face; plain
+        // inventories are the same store from every side.
+        Direction face = level.getBlockEntity(target) instanceof WorldlyContainer ? facing() : null;
+        return new StoreKey(level.dimension(), target.immutable(), face);
     }
 
     public boolean voidPerKind() { return voidPerKind; }

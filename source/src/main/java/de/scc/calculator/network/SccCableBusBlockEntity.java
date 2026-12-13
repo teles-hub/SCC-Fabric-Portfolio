@@ -116,9 +116,14 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         parts[slot] = part;
         partStates[slot] = mounted;
         tickers[slot] = null;
+        // A part item can carry a facade in its BlockEntity data. The bus owns
+        // the shell for every hosted face, so adopt it instead of leaving it
+        // hidden on the part (facade() delegates to the host once attached).
+        Block carried = part instanceof SccNetworkBlockEntity network ? network.facade() : null;
         hosted.sccAttachTo(this, side);
         setPartLevel(part, level);
         part.clearRemoved();
+        if (carried != null && facade() == null) setFacade(carried);
         refreshPort(side);
         changedParts();
         return true;
@@ -384,7 +389,9 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
      * Forwards setLevel without letting the part mirror its shell into the
      * host position: SccNetworkBlockEntity.setLevel() writes the part's
      * BlockState into the world when COVERED disagrees with its facade. The
-     * state is aligned only for the duration of the call.
+     * hosted guard in setLevel already skips that write; aligning the state
+     * here keeps the protection if a subclass ever overrides it. The state is
+     * aligned only for the duration of the call.
      */
     private static void setPartLevel(BlockEntity part, Level level) {
         BlockState state = part.getBlockState();

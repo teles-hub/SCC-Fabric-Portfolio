@@ -12,9 +12,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -111,25 +109,11 @@ public final class MonitorBlocks {
         Level level = context.getLevel();
         BlockPos supportPos = pos.relative(facing.getOpposite());
         BlockState support = level.getBlockState(supportPos);
-        if (!support.isFaceSturdy(level, supportPos, facing)
-                && !(support.getBlock() instanceof SccCableBlock)
-                && !(level.getBlockEntity(supportPos) instanceof NetworkNode)) {
-            return null;
-        }
         FluidState fluid = level.getFluidState(pos);
         return block.defaultBlockState()
                 .setValue(BlockStateProperties.FACING, facing)
                 .setValue(SccPanelProps.NECK, support.getBlock() instanceof SccCableBlock)
                 .setValue(BlockStateProperties.WATERLOGGED, fluid.getType() == Fluids.WATER);
-    }
-
-    public static boolean canSurvive(LevelReader level, BlockPos pos, BlockState state) {
-        Direction facing = state.getValue(BlockStateProperties.FACING);
-        BlockPos supportPos = pos.relative(facing.getOpposite());
-        BlockState support = level.getBlockState(supportPos);
-        return support.isFaceSturdy(level, supportPos, facing)
-                || support.getBlock() instanceof SccCableBlock
-                || level.getBlockEntity(supportPos) instanceof NetworkNode;
     }
 
     public static BlockState update(BlockState state, Direction direction, BlockState neighborState,
@@ -138,7 +122,6 @@ public final class MonitorBlocks {
             level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
         if (direction == state.getValue(BlockStateProperties.FACING).getOpposite()) {
-            if (!canSurvive(level, pos, state)) return Blocks.AIR.defaultBlockState();
             boolean neck = neighborState.getBlock() instanceof SccCableBlock;
             if (state.getValue(SccPanelProps.NECK) != neck) {
                 state = state.setValue(SccPanelProps.NECK, neck);

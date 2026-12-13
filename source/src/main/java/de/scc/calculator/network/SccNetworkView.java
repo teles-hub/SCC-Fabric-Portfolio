@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +45,8 @@ public final class SccNetworkView {
     private final List<BlockPos> cables;
     private final List<SccStorageBlockEntity> storages;
     private final List<SccStorageConnectorBlockEntity> connectors;
+    /** Readable connectors after the original storeKey dedupe; never used for writes. */
+    private final List<SccStorageConnectorBlockEntity> countedConnectors;
     private final List<BlockPos> terminals;
     private final List<BlockPos> devices;
     private final List<MachineEndpoint> machines;
@@ -50,6 +54,9 @@ public final class SccNetworkView {
     private final Storage<ItemVariant> itemTransfer;
     private final Storage<FluidVariant> fluidTransfer;
     private final EnergyStorage energyTransfer;
+    /** Deduplicated read-only views used for counting; never used for mutation. */
+    private final Storage<ItemVariant> itemRead;
+    private final Storage<FluidVariant> fluidRead;
     /** Real energy endpoints behind the machine-facing supply; the power grid draws from these. */
     private final List<EnergyStorage> energyParts;
     /** Groups switched off by the controller ledger. Empty means every group is powered. */
@@ -74,14 +81,18 @@ public final class SccNetworkView {
         this.cables = List.copyOf(cables);
         this.storages = List.copyOf(storages);
         this.connectors = List.copyOf(connectors);
+        this.countedConnectors = dedupeByStoreKey(this.connectors, this.storages);
         this.terminals = List.copyOf(terminals);
         this.devices = List.copyOf(devices);
         this.machines = List.copyOf(machines);
         this.truncated = truncated;
         List<ItemEndpoint> insertEndpoints = new ArrayList<>();
         List<ItemEndpoint> extractEndpoints = new ArrayList<>();
+        List<ItemEndpoint> readEndpoints = new ArrayList<>();
         List<Storage<FluidVariant>> fluidParts = new ArrayList<>();
+        List<Storage<FluidVariant>> countedFluidParts = new ArrayList<>();
         List<EnergyStorage> energyParts = new ArrayList<>();
+        List<EnergyStorage> countedEnergyParts = new ArrayList<>();
         List<SccChemicalAccess> chemicalParts = new ArrayList<>();
         List<LongStoreHandler> sourceParts = new ArrayList<>();
         List<LongStoreHandler> soulParts = new ArrayList<>();
@@ -90,11 +101,21 @@ public final class SccNetworkView {
             if (items != null) {
                 if (storage.flow().writes()) insertEndpoints.add(new ItemEndpoint(
                         storage.priority(), storage.getBlockPos().asLong(), -1, items));
-                if (storage.flow().reads()) extractEndpoints.add(new ItemEndpoint(
-                        storage.extractPriority(), storage.getBlockPos().asLong(), -1, items));
+                if (storage.flow().reads()) {
+                    ItemEndpoint endpoint = new ItemEndpoint(
+                            storage.extractPriority(), storage.getBlockPos().asLong(), -1, items);
+                    extractEndpoints.add(endpoint);
+                    readEndpoints.add(endpoint);
+                }
             }
-            if (storage.fluidTransferStorage() != null) fluidParts.add(storage.fluidTransferStorage());
-            if (storage.energyTransferStorage() != null) energyParts.add(storage.energyTransferStorage());
+            if (storage.fluidTransferStorage() != null) {
+                fluidParts.add(storage.fluidTransferStorage());
+                countedFluidParts.add(storage.fluidTransferStorage());
+            }
+            if (storage.energyTransferStorage() != null) {
+                energyParts.add(storage.energyTransferStorage());
+                countedEnergyParts.add(storage.energyTransferStorage());
+            }
             if (storage.kind() == SccStorageBlock.Kind.CHEMICAL) chemicalParts.add(storage.chemicalAccess());
             if (storage.kind() == SccStorageBlock.Kind.SOURCE) sourceParts.add(storage.sourceHandler());
             if (storage.kind() == SccStorageBlock.Kind.SOUL) soulParts.add(storage.soulHandler());
@@ -107,18 +128,31 @@ public final class SccNetworkView {
                 if (connector.flow().reads()) extractEndpoints.add(new ItemEndpoint(
                         connector.extractPriority(), connector.getBlockPos().asLong(), side, connector.itemTransferStorage()));
             }
-            if (connector.hasFluidEndpoint()) fluidParts.add(connector.fluidTransferStorage());
             if (connector.hasEnergyEndpoint()) energyParts.add(connector.energyTransferStorage());
+        }
+        // Counting (iteration) sees one entry per real inventory; insertion and
+        // extraction above still reach every connector so filters never lose access.
+        for (SccStorageConnectorBlockEntity connector : this.countedConnectors) {
+            int side = connector.sccHostSide() == null ? -1 : connector.sccHostSide().get3DDataValue();
+            if (connector.hasItemEndpoint() && connector.flow().reads()) {
+                readEndpoints.add(new ItemEndpoint(
+                        connector.extractPriority(), connector.getBlockPos().asLong(), side, connector.itemTransferStorage()));
+            }
+            if (connector.hasFluidEndpoint()) countedFluidParts.add(connector.fluidTransferStorage());
+            if (connector.hasEnergyEndpoint()) countedEnergyParts.add(connector.energyTransferStorage());
         }
         Comparator<ItemEndpoint> endpointOrder = Comparator.comparingInt(ItemEndpoint::priority).reversed()
                 .thenComparingLong(ItemEndpoint::position).thenComparingInt(ItemEndpoint::side);
         insertEndpoints.sort(endpointOrder);
         extractEndpoints.sort(endpointOrder);
+        readEndpoints.sort(endpointOrder);
         List<Storage<ItemVariant>> itemInsertParts = insertEndpoints.stream().map(ItemEndpoint::storage).toList();
         List<Storage<ItemVariant>> itemExtractParts = extractEndpoints.stream().map(ItemEndpoint::storage).toList();
         this.itemTransfer = new SccNetworkItemStorage(itemInsertParts, itemExtractParts);
+        this.itemRead = new SccNetworkItemStorage(List.<Storage<ItemVariant>>of(), readEndpoints.stream().map(ItemEndpoint::storage).toList());
         this.fluidTransfer = new SccNetworkFluidStorage(fluidParts);
-        this.energyTransfer = new SccMachineEnergySupply(new SccNetworkEnergyStorage(energyParts));
+        this.fluidRead = new SccNetworkFluidStorage(countedFluidParts);
+        this.energyTransfer = new SccMachineEnergySupply(new SccNetworkEnergyStorage(countedEnergyParts));
         this.energyParts = List.copyOf(energyParts);
         this.chemicalTransfer = new SccNetworkChemicalAccess(chemicalParts);
         this.sourceTransfer = new SccNetworkLongStore(sourceParts);
@@ -140,6 +174,10 @@ public final class SccNetworkView {
         List<BlockPos> devices = new ArrayList<>();
         List<MachineEndpoint> machines = new ArrayList<>();
         if (level != null && topology != null) {
+            // The scan can reach the same endpoint more than once (for example a
+            // hosted Cable Bus part); identity keeps one live object per entry.
+            Set<SccStorageBlockEntity> seenStorages = Collections.newSetFromMap(new IdentityHashMap<>());
+            Set<SccStorageConnectorBlockEntity> seenConnectors = Collections.newSetFromMap(new IdentityHashMap<>());
             for (SccNetworkTopology.Node node : topology.nodes()) {
                 BlockPos pos = new BlockPos(node.position().x(), node.position().y(), node.position().z());
                 nodes.add(pos.immutable());
@@ -150,8 +188,12 @@ public final class SccNetworkView {
                     ResourceLocation alias = ResourceLocation.tryParse(node.machineAlias());
                     if (alias != null) machines.add(new MachineEndpoint(pos.immutable(), alias));
                 }
-                else if (level.getBlockEntity(pos) instanceof SccStorageBlockEntity storage) storages.add(storage);
-                else if (level.getBlockEntity(pos) instanceof SccStorageConnectorBlockEntity connector) connectors.add(connector);
+                else if (level.getBlockEntity(pos) instanceof SccStorageBlockEntity storage) {
+                    if (seenStorages.add(storage)) storages.add(storage);
+                }
+                else if (level.getBlockEntity(pos) instanceof SccStorageConnectorBlockEntity connector) {
+                    if (seenConnectors.add(connector)) connectors.add(connector);
+                }
 
                 // A Cable Bus occupies one world position but may host multiple
                 // network endpoints. Count those hosted endpoints exactly once
@@ -159,9 +201,9 @@ public final class SccNetworkView {
                 if (level.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus) {
                     for (net.minecraft.world.level.block.entity.BlockEntity part : bus.parts()) {
                         if (part instanceof SccStorageBlockEntity storagePart) {
-                            storages.add(storagePart);
+                            if (seenStorages.add(storagePart)) storages.add(storagePart);
                         } else if (part instanceof SccStorageConnectorBlockEntity connectorPart) {
-                            connectors.add(connectorPart);
+                            if (seenConnectors.add(connectorPart)) connectors.add(connectorPart);
                         } else if (part instanceof SccTerminalBlockEntity) {
                             addOnce(terminals, pos);
                         } else if (part instanceof SccNetworkBlockEntity) {
@@ -321,7 +363,7 @@ public final class SccNetworkView {
 
     public Map<StackKey, Long> itemContents() {
         Map<StackKey, Long> contents = new LinkedHashMap<>();
-        for (StorageView<ItemVariant> view : itemTransfer) {
+        for (StorageView<ItemVariant> view : itemRead) {
             if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
             ItemStack stack = view.getResource().toStack((int) Math.min(view.getAmount(), Integer.MAX_VALUE));
             StackKey key = StackKey.of(stack);
@@ -358,7 +400,7 @@ public final class SccNetworkView {
     public long count(StackKey key) {
         if (key == null) return 0L;
         long total = 0L;
-        for (StorageView<ItemVariant> view : itemTransfer) {
+        for (StorageView<ItemVariant> view : itemRead) {
             if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
             ItemStack stack = view.getResource().toStack((int) Math.min(view.getAmount(), Integer.MAX_VALUE));
             if (key.matches(stack)) total = saturatedAdd(total, view.getAmount());
@@ -375,7 +417,7 @@ public final class SccNetworkView {
         if (key == null) return 0L;
         List<StackKey> variants = bredFor(key, enchantedAllowed);
         long total = 0L;
-        for (StorageView<ItemVariant> view : itemTransfer) {
+        for (StorageView<ItemVariant> view : itemRead) {
             if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
             ItemStack stack = view.getResource().toStack((int) Math.min(view.getAmount(), Integer.MAX_VALUE));
             boolean matches = key.matches(stack);
@@ -390,7 +432,7 @@ public final class SccNetworkView {
     /** True when any readable store holds a positive amount matching {@code key}. */
     public boolean has(@Nullable StackKey key) {
         if (key == null) return false;
-        for (StorageView<ItemVariant> view : itemTransfer) {
+        for (StorageView<ItemVariant> view : itemRead) {
             if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
             if (key.matches(view.getResource().toStack(1))) return true;
         }
@@ -479,7 +521,7 @@ public final class SccNetworkView {
             SccItemStore store = storage.storage().items();
             if (store != null) total = saturatedAdd(total, store.free(key));
         }
-        for (SccStorageConnectorBlockEntity connector : connectors) {
+        for (SccStorageConnectorBlockEntity connector : countedConnectors) {
             if (!connector.hasItemEndpoint() || !connector.flow().reads()) continue;
             Storage<ItemVariant> endpoint = connector.itemTransferStorage();
             if (endpoint == null) continue;
@@ -510,7 +552,7 @@ public final class SccNetworkView {
                 if (variant != null && !variant.equals(key)) total = saturatedAdd(total, store.free(variant));
             }
         }
-        for (SccStorageConnectorBlockEntity connector : connectors) {
+        for (SccStorageConnectorBlockEntity connector : countedConnectors) {
             if (!connector.hasItemEndpoint() || !connector.flow().reads()) continue;
             Storage<ItemVariant> endpoint = connector.itemTransferStorage();
             if (endpoint == null) continue;
@@ -627,7 +669,7 @@ public final class SccNetworkView {
 
     public Map<Fluid, Long> fluidContents() {
         Map<Fluid, Long> contents = new LinkedHashMap<>();
-        for (StorageView<FluidVariant> view : fluidTransfer) {
+        for (StorageView<FluidVariant> view : fluidRead) {
             if (view.isResourceBlank() || view.getAmount() < SccFluidStack.DROPLETS_PER_MB) continue;
             long amountMb = view.getAmount() / SccFluidStack.DROPLETS_PER_MB;
             contents.merge(view.getResource().getFluid(), amountMb, SccNetworkView::saturatedAdd);
@@ -718,7 +760,7 @@ public final class SccNetworkView {
 
     public long totalItemAmount() {
         long total = 0L;
-        for (StorageView<ItemVariant> view : itemTransfer) {
+        for (StorageView<ItemVariant> view : itemRead) {
             if (!view.isResourceBlank()) total = saturatedAdd(total, view.getAmount());
         }
         return total;
@@ -726,7 +768,7 @@ public final class SccNetworkView {
 
     public long totalFluidAmountMb() {
         long total = 0L;
-        for (StorageView<FluidVariant> view : fluidTransfer) {
+        for (StorageView<FluidVariant> view : fluidRead) {
             if (!view.isResourceBlank()) total = saturatedAdd(total, view.getAmount() / SccFluidStack.DROPLETS_PER_MB);
         }
         return total;
@@ -734,8 +776,8 @@ public final class SccNetworkView {
 
     public boolean empty() {
         for (SccStorageBlockEntity storage : storages) if (!storage.emptyStore()) return false;
-        for (StorageView<ItemVariant> view : itemTransfer) if (!view.isResourceBlank() && view.getAmount() > 0L) return false;
-        for (StorageView<FluidVariant> view : fluidTransfer) if (!view.isResourceBlank() && view.getAmount() > 0L) return false;
+        for (StorageView<ItemVariant> view : itemRead) if (!view.isResourceBlank() && view.getAmount() > 0L) return false;
+        for (StorageView<FluidVariant> view : fluidRead) if (!view.isResourceBlank() && view.getAmount() > 0L) return false;
         return energyTransfer.getAmount() <= 0L;
     }
 
@@ -755,6 +797,37 @@ public final class SccNetworkView {
         int count = 0;
         for (SccStorageBlockEntity storage : storages) if (storage.kind() == kind) count++;
         return count;
+    }
+
+    /**
+     * Original {@code NetworkView.once}: one readable endpoint per underlying
+     * inventory. Local SCC stores win over external connectors that reach the
+     * same inventory; endpoints without a key are never dropped. Order is the
+     * extraction order, so the highest priority connector represents a group.
+     */
+    private static List<SccStorageConnectorBlockEntity> dedupeByStoreKey(
+            List<SccStorageConnectorBlockEntity> connectors, List<SccStorageBlockEntity> storages) {
+        Set<Object> localKeys = new HashSet<>();
+        for (SccStorageBlockEntity storage : storages) {
+            Object key = storage.storeKey();
+            if (key != null) localKeys.add(key);
+        }
+        List<SccStorageConnectorBlockEntity> ordered = new ArrayList<>(connectors);
+        ordered.sort(Comparator.comparingInt(SccStorageConnectorBlockEntity::extractPriority).reversed()
+                .thenComparingLong(connector -> connector.getBlockPos().asLong())
+                .thenComparingInt(connector -> connector.sccHostSide() == null
+                        ? -1 : connector.sccHostSide().get3DDataValue()));
+        Set<Object> seen = new HashSet<>();
+        List<SccStorageConnectorBlockEntity> result = new ArrayList<>(ordered.size());
+        for (SccStorageConnectorBlockEntity connector : ordered) {
+            Object key = connector.storeKey();
+            if (key == null) {
+                result.add(connector);
+            } else if ((connector instanceof SccStorageBlockEntity || !localKeys.contains(key)) && seen.add(key)) {
+                result.add(connector);
+            }
+        }
+        return List.copyOf(result);
     }
 
     private static void addOnce(List<BlockPos> list, BlockPos pos) {

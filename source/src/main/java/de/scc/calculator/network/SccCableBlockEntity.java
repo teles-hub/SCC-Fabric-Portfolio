@@ -33,19 +33,13 @@ public final class SccCableBlockEntity extends SccNetworkBlockEntity {
     }
 
     /**
-     * A cable exposes only the faces represented by its current connection
-     * arms. This keeps topology traversal aligned with the block's visible
-     * adjacency and prevents a cable from bridging through a disconnected face.
+     * The original cable had no face restriction: NetworkBlockEntity.joins
+     * connects it to any adjacent conducting network part. The arm property is
+     * only the rendered shape, so it must not gate the logical port.
      */
     @Override
     public boolean canConnect(Direction face) {
-        if (face == null || level == null || !level.hasChunkAt(worldPosition)) return false;
-        BlockState state = getBlockState();
-        if (!(state.getBlock() instanceof SccCableBlock)) return false;
-        // Adjacent conduits are accepted structurally: reading the neighbour's
-        // own arm bit here creates a two-way deadlock on newly placed cables.
-        if (SccCableBlock.isConduit(level.getBlockState(worldPosition.relative(face)))) return true;
-        return state.getValue(SccCableBlock.propertyFor(face));
+        return face != null && level != null && level.hasChunkAt(worldPosition);
     }
 
     @Override

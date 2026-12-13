@@ -235,15 +235,20 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
                 || (state.getBlock() instanceof SccCableBusBlock && state.getValue(SccCableBusBlock.CABLE));
     }
 
+    /**
+     * Mirrors the original CableWiring.connects: an arm follows
+     * NetworkBlockEntity.joins (the neighbour conducts), not the neighbour's
+     * own face port. Conduits stay structural so two freshly placed cables
+     * cannot wait on each other, and entity-less multiblock parts keep their
+     * link until the core exists.
+     */
     private static boolean isNetworkBlock(LevelAccessor level, BlockPos pos, Direction faceTowardCable) {
         if (!level.hasChunkAt(pos)) return false;
         BlockState state = level.getBlockState(pos);
         if (isConduit(state)) return true;
         BlockEntity entity = level.getBlockEntity(pos);
-        // Directional endpoints such as wireless transmitters expose only the
-        // faces represented by their own state. Never connect merely because a
-        // compatible block is adjacent: ask the endpoint for its port.
-        if (entity instanceof NetworkNode node) return node.canConnect(faceTowardCable);
+        if (entity instanceof SccNetworkBlockEntity network) return network.conducts();
+        if (entity instanceof NetworkNode) return true;
         if (entity == null && state.getBlock() instanceof SccWirelessTransmitterBlock) {
             return state.getValue(SccWirelessTransmitterBlock.propertyFor(faceTowardCable));
         }

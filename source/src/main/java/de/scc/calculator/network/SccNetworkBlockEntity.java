@@ -55,7 +55,12 @@ public abstract class SccNetworkBlockEntity extends BlockEntity implements SccHo
         else super.setChanged();
     }
 
-    @Nullable public final Block facade() { return facadeBlock; }
+    @Nullable public final Block facade() {
+        // A hosted part does not own a facade: the bus carries one shell for
+        // every face. Reporting the host's value keeps callers (update tags,
+        // shell alignment, monitors) from seeing a stale per-part copy.
+        return sccHost != null ? sccHost.facade() : facadeBlock;
+    }
 
     public void setFacade(@Nullable Block block) {
         if (sccHost != null) {
@@ -158,6 +163,10 @@ public abstract class SccNetworkBlockEntity extends BlockEntity implements SccHo
     @Override
     public void setLevel(Level level) {
         super.setLevel(level);
+        // A hosted part shares the bus position: its BlockState is not the world
+        // block there, so writing COVERED would overwrite the host block. The
+        // bus owns the shell for every hosted part.
+        if (sccHost != null) return;
         if (level != null && getBlockState().hasProperty(SccFacadeShell.COVERED)) {
             BlockState state = getBlockState();
             boolean covered = facadeBlock != null;

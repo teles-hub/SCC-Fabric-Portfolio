@@ -113,13 +113,15 @@ public final class SccNetworkScanner {
         if (level == null || pos == null || direction == null) return false;
         BlockPos adjacent = pos.relative(direction);
         if (!level.hasChunkAt(pos) || !level.hasChunkAt(adjacent) || !isNode(level, adjacent)) return false;
-        BlockEntity from = level.getBlockEntity(pos);
-        BlockEntity to = level.getBlockEntity(adjacent);
-        if (from instanceof SccNetworkBlockEntity network && !network.conducts()) return false;
-        if (to instanceof SccNetworkBlockEntity network && !network.conducts()) return false;
-        boolean fromPort = !(from instanceof NetworkNode node) || node.canConnect(direction);
-        boolean toPort = !(to instanceof NetworkNode node) || node.canConnect(direction.getOpposite());
-        return fromPort && toPort;
+        return joins(level.getBlockEntity(pos), level.getBlockEntity(adjacent));
+    }
+
+    /** Original NetworkBlockEntity.joins: network parts join only when both conduct. */
+    private static boolean joins(BlockEntity from, BlockEntity to) {
+        if (from instanceof SccNetworkBlockEntity a && to instanceof SccNetworkBlockEntity b) {
+            return a.conducts() && b.conducts();
+        }
+        return true;
     }
 
     private static SccNetworkTopology.Cell cell(BlockPos pos) {

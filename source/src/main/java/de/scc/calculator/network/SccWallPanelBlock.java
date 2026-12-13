@@ -7,9 +7,7 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -58,11 +56,6 @@ public abstract class SccWallPanelBlock extends Block implements EntityBlock, Si
         Direction facing = context.getClickedFace();
         BlockPos supportPos = context.getClickedPos().relative(facing.getOpposite());
         BlockState support = context.getLevel().getBlockState(supportPos);
-        if (!support.isFaceSturdy(context.getLevel(), supportPos, facing)
-                && !(support.getBlock() instanceof SccCableBlock)
-                && !(context.getLevel().getBlockEntity(supportPos) instanceof NetworkNode)) {
-            return null;
-        }
         FluidState fluid = context.getLevel().getFluidState(context.getClickedPos());
         return defaultBlockState()
                 .setValue(BlockStateProperties.FACING, facing)
@@ -77,21 +70,10 @@ public abstract class SccWallPanelBlock extends Block implements EntityBlock, Si
             level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
         if (direction == state.getValue(BlockStateProperties.FACING).getOpposite()) {
-            if (!canSurvive(state, level, pos)) return Blocks.AIR.defaultBlockState();
             boolean neck = neighborState.getBlock() instanceof SccCableBlock;
             if (state.getValue(NECK) != neck) state = state.setValue(NECK, neck);
         }
         return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
-    }
-
-    @Override
-    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-        Direction facing = state.getValue(BlockStateProperties.FACING);
-        BlockPos supportPos = pos.relative(facing.getOpposite());
-        BlockState support = level.getBlockState(supportPos);
-        return support.isFaceSturdy(level, supportPos, facing)
-                || support.getBlock() instanceof SccCableBlock
-                || level.getBlockEntity(supportPos) instanceof NetworkNode;
     }
 
     @Override

@@ -72,9 +72,10 @@ public final class SccNetworkTopology {
     }
 
     /**
-     * Scans mutually connected ports only. A connection exists only when both
-     * adjacent endpoints expose reciprocal faces; unloaded cells are rejected
-     * by the caller's lookup and are never force-loaded here.
+     * Scans like the original NetworkScanner: two adjacent network nodes join
+     * when both conduct (NetworkBlockEntity.joins), not when both faces happen
+     * to expose a reciprocal port. Unloaded cells are rejected by the caller's
+     * lookup and are never force-loaded here.
      */
     public static Result scan(Cell start, Function<Cell, Node> lookup, int maxNodes) {
         return scan(start, lookup, maxNodes, (from, to) -> false);
@@ -100,11 +101,11 @@ public final class SccNetworkTopology {
         result.add(first);
         boolean truncated = false;
 
-        // Each tuple: dx, dy, dz, outgoing face bit, reciprocal incoming face bit.
+        // Each tuple: dx, dy, dz, outgoing face bit.
         final int[][] directions = {
-                {0, -1, 0, 0, 1}, {0, 1, 0, 1, 0},
-                {0, 0, -1, 2, 3}, {0, 0, 1, 3, 2},
-                {-1, 0, 0, 4, 5}, {1, 0, 0, 5, 4}
+                {0, -1, 0, 0}, {0, 1, 0, 1},
+                {0, 0, -1, 2}, {0, 0, 1, 3},
+                {-1, 0, 0, 4}, {1, 0, 0, 5}
         };
 
         while (!pending.isEmpty() && !truncated) {
@@ -115,14 +116,14 @@ public final class SccNetworkTopology {
             // when such a node is the scan origin.
             if (!current.conducts()) continue;
             for (int[] direction : directions) {
-                if (!current.connects(direction[3])) continue;
                 Cell next = current.position().offset(direction[0], direction[1], direction[2]);
                 if (visited.contains(next)) continue;
                 Node candidate = lookup.apply(next);
-                if (candidate == null || !candidate.connects(direction[4])) continue;
+                if (candidate == null) continue;
                 if (!next.equals(candidate.position())) {
                     throw new IllegalArgumentException("Node lookup returned a different position for " + next);
                 }
+                if (!joins(current, candidate, direction[3])) continue;
                 if (edge.blocks(current.position(), next)) continue;
                 if (result.size() >= limit) {
                     truncated = true;
@@ -134,5 +135,18 @@ public final class SccNetworkTopology {
             }
         }
         return new Result(result, truncated);
+    }
+
+    /**
+     * Original NetworkBlockEntity.joins: adjacent network parts connect when
+     * both conduct. Machine endpoints are a port-only adaptation (the original
+     * never puts an external machine in the graph), so they attach through a
+     * face the neighbouring network part actually exposes.
+     */
+    private static boolean joins(Node current, Node candidate, int outgoingBit) {
+        if (candidate.kind() == Kind.MACHINE && !candidate.conducts()) {
+            return current.connects(outgoingBit);
+        }
+        return current.conducts() && candidate.conducts();
     }
 }
