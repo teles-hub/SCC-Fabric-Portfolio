@@ -88,18 +88,16 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
 
     @Override public boolean canConnect(Direction face) {
         if (face == null || level == null || !level.hasChunkAt(worldPosition) || !hasCable()) return false;
-        BlockState state = getBlockState();
-        if (SccCableBlock.isConduit(level.getBlockState(worldPosition.relative(face)))) return true;
-        return state.getValue(SccCableBusBlock.propertyFor(face));
+        // Same rule the graph uses for this bus (NetworkBlockEntity.joins):
+        // the face is a port when the neighbour joins, not when an arm happens
+        // to be drawn.
+        return SccCableBusBlock.hasNetworkPort(level, worldPosition.relative(face), face.getOpposite());
     }
 
     public boolean conducts() {
-        if (!hasCable()) return false;
-        // A hosted toggle bus gates the whole bus while powered, like a closed switch.
-        for (BlockEntity part : parts) {
-            if (part instanceof ToggleBusBlockEntity bus && !bus.conducts()) return false;
-        }
-        return true;
+        // Original CableBusBlockEntity.conducts(): hasCable() && super.conducts().
+        // Hosted parts do not gate the host; their own conducts() stays theirs.
+        return hasCable();
     }
 
     public synchronized boolean addPart(Direction side, BlockState state, BlockEntity part) {

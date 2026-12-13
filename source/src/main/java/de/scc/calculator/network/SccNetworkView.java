@@ -226,6 +226,8 @@ public final class SccNetworkView {
     public List<BlockPos> cables() { return cables; }
     public List<SccStorageBlockEntity> storages() { return storages; }
     public List<SccStorageConnectorBlockEntity> connectors() { return connectors; }
+    /** Readable connectors after storeKey dedupe; use for counting, never for writes. */
+    public List<SccStorageConnectorBlockEntity> countedConnectors() { return countedConnectors; }
     /** Durable internal item stores; external connector endpoints are not escrow owners. */
     public List<SccItemStore> itemStores() {
         List<SccItemStore> result = new ArrayList<>();

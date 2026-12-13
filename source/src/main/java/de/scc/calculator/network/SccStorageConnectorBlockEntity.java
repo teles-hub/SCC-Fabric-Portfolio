@@ -156,9 +156,33 @@ public class SccStorageConnectorBlockEntity extends SccNetworkBlockEntity {
             if (other.compareTo(target) < 0) target = other;
         }
         // Sided containers can expose different slots per face; plain
-        // inventories are the same store from every side.
-        Direction face = level.getBlockEntity(target) instanceof WorldlyContainer ? facing() : null;
+        // inventories are the same store from every side. The side actually
+        // consulted by the transfer lookups is the one opposite the facing.
+        Direction side = facing().getOpposite();
+        Direction face = level.getBlockEntity(target) instanceof WorldlyContainer ? side : null;
+        if (face == null && sideMatters(target, side)) face = side;
         return new StoreKey(level.dimension(), target.immutable(), face);
+    }
+
+    /**
+     * True when the SIDED storages at {@code target} answer the consulted side
+     * with a different object than the opposite side, i.e. the inventory really
+     * is per-face. A provider that ignores the side returns the same object for
+     * every face, so two connectors keep counting that inventory only once.
+     */
+    private boolean sideMatters(BlockPos target, Direction side) {
+        if (level == null || !level.hasChunkAt(target)) return false;
+        // SCC's own blocks expose the network aggregate, not an external
+        // inventory; querying them can rebuild this very network view.
+        if (level.getBlockEntity(target) instanceof SccNetworkBlockEntity
+                || SccCableBlock.isConduit(level.getBlockState(target))) return false;
+        Direction other = side.getOpposite();
+        Storage<ItemVariant> items = ItemStorage.SIDED.find(level, target, side);
+        if (items != null && items != ItemStorage.SIDED.find(level, target, other)) return true;
+        Storage<FluidVariant> fluids = FluidStorage.SIDED.find(level, target, side);
+        if (fluids != null && fluids != FluidStorage.SIDED.find(level, target, other)) return true;
+        EnergyStorage energy = EnergyStorage.SIDED.find(level, target, side);
+        return energy != null && energy != EnergyStorage.SIDED.find(level, target, other);
     }
 
     public boolean voidPerKind() { return voidPerKind; }

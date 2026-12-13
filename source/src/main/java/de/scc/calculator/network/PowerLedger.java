@@ -123,7 +123,9 @@ public final class PowerLedger {
             EnergyStorage part = storage.energyTransferStorage();
             if (part != null) parts.add(part);
         }
-        for (SccStorageConnectorBlockEntity connector : view.connectors()) {
+        // Count one entry per real inventory, like the item/fluid aggregates:
+        // two connectors reaching the same storeKey would double the total.
+        for (SccStorageConnectorBlockEntity connector : view.countedConnectors()) {
             if (connector.hasEnergyEndpoint()) parts.add(connector.energyTransferStorage());
         }
         return parts;

@@ -46,13 +46,23 @@ public final class SccFacadeRenderer<T extends SccNetworkBlockEntity> implements
                        int packedLight, int packedOverlay) {
         Block facade = entity.facade();
         if (facade == null) return;
+        // A hosted part shares the bus shell: SccCableBusRenderer draws the
+        // facade and its outline once for every face.
+        if (entity.sccHost() != null) return;
         BlockPos pos = entity.getBlockPos();
         Level level = entity.getLevel();
-        BlockState appearance = facade.defaultBlockState();
         if (FacadeTracker.xray()) {
-            if (level != null) outline(appearance, level, pos, poseStack, buffers);
+            if (level != null) outline(facade.defaultBlockState(), level, pos, poseStack, buffers);
             return;
         }
+        renderSolid(renderer, facade, pos, level, poseStack, buffers, packedLight, packedOverlay);
+    }
+
+    /** Draws a full-block facade, culling faces its neighbours already hide. */
+    static void renderSolid(BlockRenderDispatcher renderer, Block facade, BlockPos pos, Level level,
+                            PoseStack poseStack, MultiBufferSource buffers,
+                            int packedLight, int packedOverlay) {
+        BlockState appearance = facade.defaultBlockState();
         if (appearance.getRenderShape() != RenderShape.MODEL) return;
         if (level == null) {
             renderer.renderSingleBlock(appearance, poseStack, buffers, packedLight, packedOverlay);
@@ -64,8 +74,8 @@ public final class SccFacadeRenderer<T extends SccNetworkBlockEntity> implements
     }
 
     /** Original {@code CableFacadeRenderer.outline}: the facade seen through the wrench. */
-    private static void outline(BlockState appearance, Level level, BlockPos pos,
-                                PoseStack poseStack, MultiBufferSource buffers) {
+    static void outline(BlockState appearance, Level level, BlockPos pos,
+                        PoseStack poseStack, MultiBufferSource buffers) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.gameRenderer == null) return;
         Vec3 camera = minecraft.gameRenderer.getMainCamera().getPosition();

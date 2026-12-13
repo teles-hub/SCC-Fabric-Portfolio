@@ -72,7 +72,9 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
     }
 
     public static BlockBehaviour.Properties deviceProperties() {
-        return BlockBehaviour.Properties.of().strength(0.6F, 1.5F).sound(SoundType.METAL).noOcclusion();
+        // Original SccRegistry: CABLE_BUS = cableProps().noLootTable().
+        return BlockBehaviour.Properties.of().strength(1.0F, 3.0F).sound(SoundType.METAL)
+                .noOcclusion().noLootTable();
     }
 
     @Override protected MapCodec<? extends Block> codec() { return CODEC; }
@@ -154,11 +156,6 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
                 }
             }
             if (bus.partCount() == 0) collapseEmptyBus(level, pos, state, bus);
-            return InteractionResult.CONSUME;
-        }
-        if (player.isShiftKeyDown() && hostedState == null && bus.facade() != null) {
-            Block.popResource(level, pos, SccFacadeItem.of(bus.facade()));
-            bus.setFacade(null);
             return InteractionResult.CONSUME;
         }
         if (player.isShiftKeyDown() && hostedState == null && bus.hasCable()) {
@@ -493,13 +490,22 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
         };
     }
 
+    /**
+     * Whether {@code pos} joins the network on the face toward the cable.
+     *
+     * <p>Same rule as the cable's arms ({@code SccCableBlock.isNetworkBlock}),
+     * which mirrors the original {@code CableWiring.connects} ->
+     * {@code NetworkBlockEntity.joins}: a neighbour joins when it conducts, not
+     * when its own face port says so. Keep this in step with that method.</p>
+     */
     public static boolean hasNetworkPort(LevelAccessor level, BlockPos pos, Direction faceTowardCable) {
         if (!level.hasChunkAt(pos)) return false;
         BlockState neighborState = level.getBlockState(pos);
         BlockEntity entity = level.getBlockEntity(pos);
+        if (entity instanceof SccNetworkBlockEntity network) return network.conducts();
+        if (entity instanceof NetworkNode) return true;
+        // Entity not created yet (fresh placement): keep the structural link.
         if (SccCableBlock.isConduit(neighborState)) return true;
-        // Match SccCableBlock: directional endpoints decide their own ports.
-        if (entity instanceof NetworkNode node) return node.canConnect(faceTowardCable);
         if (entity == null && neighborState.getBlock() instanceof SccWirelessTransmitterBlock) {
             return neighborState.getValue(SccWirelessTransmitterBlock.propertyFor(faceTowardCable));
         }
