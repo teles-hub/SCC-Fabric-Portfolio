@@ -1,23 +1,20 @@
 package de.scc.calculator.network;
 
 import com.mojang.serialization.MapCodec;
+import net.fabricmc.fabric.api.block.v1.FabricBlock;
 import net.minecraft.core.BlockPos;
 import de.scc.calculator.platform.SccMachineAdapters;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
-import net.minecraft.world.level.block.Mirror;
-import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -34,7 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Basic six-way SCC cable. It connects adjacent SCC network nodes only. */
-public final class SccCableBlock extends Block implements EntityBlock, SccFacadeFaces, SimpleWaterloggedBlock {
+public final class SccCableBlock extends Block implements EntityBlock, SccFacadeFaces, SimpleWaterloggedBlock, FabricBlock {
     public static final MapCodec<SccCableBlock> CODEC = simpleCodec(SccCableBlock::new);
     public static final BooleanProperty NORTH = BooleanProperty.create("north");
     public static final BooleanProperty EAST = BooleanProperty.create("east");
@@ -66,7 +63,8 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
     }
 
     public static BlockBehaviour.Properties deviceProperties() {
-        return BlockBehaviour.Properties.of().strength(0.6F, 1.5F).sound(SoundType.METAL).noOcclusion();
+        // Original SccRegistry.cableProps(): strength(1.0F, 3.0F), metal, no occlusion.
+        return BlockBehaviour.Properties.of().strength(1.0F, 3.0F).sound(SoundType.METAL).noOcclusion();
     }
 
     @Override
@@ -152,16 +150,11 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
         return SccFacadeShell.occlusion(state, Shapes.empty());
     }
 
-    @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
-                                                           Player player, BlockHitResult hit) {
-        if (level.isClientSide) return InteractionResult.SUCCESS;
-        if (player.isShiftKeyDown() && level.getBlockEntity(pos) instanceof SccNetworkBlockEntity network
-                && network.facade() != null) {
-            Block.popResource(level, pos, SccFacadeItem.of(network.facade()));
-            network.setFacade(null);
-            return InteractionResult.CONSUME;
-        }
-        return InteractionResult.PASS;
+    /** Original CableBlock.getAppearance: a covered cable looks like its facade block. */
+    @Override
+    public BlockState getAppearance(BlockState state, BlockAndTintGetter world, BlockPos pos, Direction side,
+                                    @Nullable BlockState sourceState, @Nullable BlockPos sourcePos) {
+        return facadeAppearance(state, world, pos);
     }
 
     @Override
@@ -182,7 +175,7 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
         for (Direction direction : DIRECTIONS) {
             if (state.getValue(propertyFor(direction))) shape = Shapes.or(shape, armFor(direction));
         }
-        return SccFacadeShell.shape(state, shape);
+        return SccFacadeShell.shape(state, shape.optimize());
     }
 
     private static VoxelShape armFor(Direction direction) {
@@ -194,23 +187,6 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
             case WEST -> WEST_ARM;
             case EAST -> EAST_ARM;
         };
-    }
-
-    @Override public BlockState rotate(BlockState state, Rotation rotation) {
-        BlockState result = state;
-        for (Direction direction : Direction.values()) {
-            result = result.setValue(propertyFor(rotation.rotate(direction)), state.getValue(propertyFor(direction)));
-        }
-        return result;
-    }
-
-    @Override public BlockState mirror(BlockState state, Mirror mirror) {
-        BlockState result = state;
-        for (Direction direction : Direction.values()) {
-            Direction mirrored = mirror.getRotation(direction).rotate(direction);
-            result = result.setValue(propertyFor(mirrored), state.getValue(propertyFor(direction)));
-        }
-        return result;
     }
 
     public static BooleanProperty propertyFor(Direction direction) {
@@ -245,10 +221,14 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
     private static boolean isNetworkBlock(LevelAccessor level, BlockPos pos, Direction faceTowardCable) {
         if (!level.hasChunkAt(pos)) return false;
         BlockState state = level.getBlockState(pos);
-        if (isConduit(state)) return true;
         BlockEntity entity = level.getBlockEntity(pos);
+        // Original CableWiring.connects checks the neighbour entity (joins) before
+        // any structural fallback: a cable bus whose toggle part is open must not
+        // grow an arm even though its CABLE property is still true.
         if (entity instanceof SccNetworkBlockEntity network) return network.conducts();
         if (entity instanceof NetworkNode) return true;
+        // Entity not created yet (fresh placement): keep the structural link.
+        if (isConduit(state)) return true;
         if (entity == null && state.getBlock() instanceof SccWirelessTransmitterBlock) {
             return state.getValue(SccWirelessTransmitterBlock.propertyFor(faceTowardCable));
         }
