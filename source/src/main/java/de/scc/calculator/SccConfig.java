@@ -244,7 +244,9 @@ public final class SccConfig {
             config.migrate();
             config.sanitize();
             instance = config;
-            save();
+            // Only rewrite when migration or sanitizing changed something: a
+            // locked config file must not log an error on every startup.
+            if (!GSON.toJson(data).equals(GSON.toJson(ConfigData.from(config)))) save();
         } catch (IOException | RuntimeException error) {
             SccLog.warn("config", "could not load SCC config; defaults retained: " + error.getMessage());
             try {
@@ -271,7 +273,12 @@ public final class SccConfig {
                 Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException | RuntimeException error) {
-            SccLog.error("config", "could not save SCC config", error);
+            if (error instanceof java.nio.file.AccessDeniedException) {
+                SccLog.warn("config", "could not save SCC config: " + file
+                        + " is locked or read-only; the running settings stay in memory");
+            } else {
+                SccLog.error("config", "could not save SCC config", error);
+            }
             try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
         }
     }
