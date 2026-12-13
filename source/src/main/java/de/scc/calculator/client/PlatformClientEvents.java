@@ -79,9 +79,9 @@ public final class PlatformClientEvents {
             // Original SccClientEvents.tickFlip: the manual eases open while GuideScreen shows.
             GuideItem.flip = ease(GuideItem.flip, client.screen instanceof GuideScreen);
             if (client.player == null || client.level == null) return;
-            // Original WRENCH_MENU (V) opens the radial while a wrench is held.
-            // It runs first because the port's analysis key also defaults to V;
-            // the analysis panel only opens when no screen was just opened.
+            // Original WRENCH_MENU opens the radial while a wrench is held.
+            // The analysis key has its own default now; the analysis panel only
+            // opens when no screen was just opened.
             while (SccClientRegistry.WRENCH_MENU != null && SccClientRegistry.WRENCH_MENU.consumeClick()) {
                 de.scc.calculator.client.screen.WrenchRadialScreen.open();
             }

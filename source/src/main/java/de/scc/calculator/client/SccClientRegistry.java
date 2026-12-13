@@ -195,43 +195,44 @@ public final class SccClientRegistry {
 
         String category = "key.categories." + SuperCoolCalculator.MOD_ID;
 
-        // Original SccKeyMappings.OPEN (default C): opens the calculator.
+        // Original SccKeyMappings.OPEN was C, but Cobblemon uses C for the party summary.
         OPEN_CALCULATOR_KEY = registerKey(
                 "key.scc.open",
-                GLFW.GLFW_KEY_C,
+                GLFW.GLFW_KEY_G,
                 category
         );
 
         OPEN_STORAGE_PANEL_KEY = registerKey(
                 "key." + SuperCoolCalculator.MOD_ID + ".open_storage_panel",
-                GLFW.GLFW_KEY_C,
+                GLFW.GLFW_KEY_U,
                 category
         );
 
         OPEN_ANALYSIS_STATUS_KEY = registerKey(
                 "key." + SuperCoolCalculator.MOD_ID + ".open_analysis_status",
-                GLFW.GLFW_KEY_V,
+                GLFW.GLFW_KEY_RIGHT_BRACKET,
                 category
         );
 
         OPEN_SETTINGS_KEY = registerKey(
                 "key.scc.settings",
-                GLFW.GLFW_KEY_F7,
+                GLFW.GLFW_KEY_EQUAL,
                 category
         );
 
-        // Original default (SccKeyMappings.WRENCH_MENU): hold V for the radial.
+        // Original default (SccKeyMappings.WRENCH_MENU): hold V for the radial;
+        // V is taken by LumyMon dismount in Cobbleverse, so the port uses [.
         WRENCH_MENU = registerKey(
                 "key.scc.wrench_menu",
-                GLFW.GLFW_KEY_V,
+                GLFW.GLFW_KEY_LEFT_BRACKET,
                 category
         );
 
         // Original SccKeyMappings.SEARCH: unbound; opens the item picker.
         SEARCH_KEY = registerKey("key.scc.search", InputConstants.UNKNOWN.getValue(), category);
 
-        // Original SccKeyMappings.WIRELESS (default B) and WIRELESS_CRAFTING (unbound).
-        WIRELESS_KEY = registerKey("key.scc.wireless", GLFW.GLFW_KEY_B, category);
+        // Original SccKeyMappings.WIRELESS was B (Sophisticated Backpacks uses B here).
+        WIRELESS_KEY = registerKey("key.scc.wireless", GLFW.GLFW_KEY_SEMICOLON, category);
         WIRELESS_CRAFTING_KEY = registerKey(
                 "key.scc.wireless_crafting", InputConstants.UNKNOWN.getValue(), category);
 
@@ -244,9 +245,9 @@ public final class SccClientRegistry {
                 "key.scc.toggle_magnet", InputConstants.UNKNOWN.getValue(), category);
 
         // Original SccKeyMappings.LOCK_SLOT is ALT+K (UNIVERSAL context). Fabric's
-        // KeyMapping has no modifier or conflict context, so K is registered and
-        // the ALT check happens in HotbarLocks/PlatformClientEvents.
-        LOCK_SLOT_KEY = registerKey("key.scc.lock_slot", GLFW.GLFW_KEY_K, category);
+        // KeyMapping has no modifier or conflict context, so 0 is registered and
+        // the ALT check happens in HotbarLocks/PlatformClientEvents (K belongs to Iris).
+        LOCK_SLOT_KEY = registerKey("key.scc.lock_slot", GLFW.GLFW_KEY_0, category);
 
         // Original SccKeyMappings.HOLE (GUI context, default Delete).
         HOLE_KEY = registerKey("key.scc.hole", GLFW.GLFW_KEY_DELETE, category);

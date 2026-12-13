@@ -41,7 +41,7 @@ public final class JobToast implements Toast {
    private static final int W = 200;
    private static final int H = 32;
    public static final KeyMapping KEY = new KeyMapping(
-      "key.scc.job_details", InputConstants.Type.KEYSYM, 75, "key.categories.scc");
+      "key.scc.job_details", InputConstants.Type.KEYSYM, 39, "key.categories.scc"); // apostrophe (K is Iris)
    @Nullable
    private static JobToastPayload last;
    private static long lastAt;
