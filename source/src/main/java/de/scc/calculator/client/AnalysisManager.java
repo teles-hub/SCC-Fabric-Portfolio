@@ -20,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.level.Level;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -208,14 +209,19 @@ public final class AnalysisManager {
         // 1.7.1: a stored analysis built from Minecraft's own recipes is re-read
         // once EMI becomes ready, so viewer recipes are not silently missed.
         if (!viewerRetried && state == State.READY && book != null && VANILLA_SOURCE.equals(book.source())) {
-            try {
-                if (de.scc.calculator.client.emi.EmiIntegration.isReady()) {
-                    viewerRetried = true;
-                    SccLog.info("analysis", "the stored analysis came from Minecraft's recipes, but EMI is ready now - reading the recipes again");
-                    start(true);
+            if (!de.scc.calculator.client.emi.EmiIntegration.isPresent()) {
+                // EMI is not installed: there is nothing to wait for.
+                viewerRetried = true;
+            } else {
+                try {
+                    if (de.scc.calculator.client.emi.EmiIntegration.isReady()) {
+                        viewerRetried = true;
+                        SccLog.info("analysis", "the stored analysis came from Minecraft's recipes, but EMI is ready now - reading the recipes again");
+                        start(true);
+                    }
+                } catch (Throwable ignored) {
+                    // EMI is optional; a missing integration must not break the tick.
                 }
-            } catch (Throwable ignored) {
-                // EMI is optional; a missing integration must not break the tick.
             }
         }
 
@@ -360,12 +366,20 @@ public final class AnalysisManager {
     public synchronized RecipeBook book() { return book != null ? book : job == null ? null : job.book(); }
     public synchronized String sourceName() { return source == null ? (book == null ? "?" : book.source()) : source.name(); }
 
+    /** Recipe manager contents, read on the client thread only. */
+    private static List<RecipeHolder<?>> recipeSnapshot() {
+        Level level = Minecraft.getInstance().level;
+        return level == null ? List.of() : List.copyOf(level.getRecipeManager().getRecipes());
+    }
+
     private static String computeFingerprint() {
+        return computeFingerprint(recipeSnapshot());
+    }
+
+    private static String computeFingerprint(List<RecipeHolder<?>> recipes) {
         StringBuilder input = new StringBuilder("scc-fabric-core-v1\n");
-        if (Minecraft.getInstance().level != null) {
-            Minecraft.getInstance().level.getRecipeManager().getRecipes().stream()
-                    .map(holder -> holder.id().toString()).sorted().forEach(id -> input.append(id).append('\n'));
-        }
+        recipes.stream()
+                .map(holder -> holder.id().toString()).sorted().forEach(id -> input.append(id).append('\n'));
         input.append("providers=").append(SccRecipeProviders.stamp()).append('\n');
         input.append("catalysts=").append(CatalystTags.stamp()).append('\n');
         SccConfig config = SccConfig.get();
@@ -396,12 +410,17 @@ public final class AnalysisManager {
         loading = true;
         loadResult = null;
         int loadGeneration = generation;
+        // The level and its recipe manager may only be read on the client
+        // thread: snapshot everything the background load needs before submitting it.
+        Level level = Minecraft.getInstance().level;
+        List<RecipeHolder<?>> recipes = recipeSnapshot();
+        String print = computeFingerprint(recipes);
+        PrintData current = currentPrint(recipes);
+        fingerprint = print;
         LOADER.submit(() -> {
             Runnable done;
             try {
-                String print = computeFingerprint();
-                fingerprint = print;
-                done = loadCache(print);
+                done = loadCache(level, print, current);
             } catch (Throwable error) {
                 SccLog.caught("analysis", "analysis cache could not be read", error);
                 done = () -> { };
@@ -410,13 +429,13 @@ public final class AnalysisManager {
         });
     }
 
-    private Runnable loadCache(String currentFingerprint) {
+    private Runnable loadCache(Level level, String currentFingerprint, PrintData current) {
         Path file = cacheFile();
         if (!Files.exists(file)) return () -> { };
 
         long began = System.currentTimeMillis();
         RecipeBook loadedBook = new RecipeBook();
-        loadedBook.setWorld(Minecraft.getInstance().level);
+        loadedBook.setWorld(level);
         List<String> storedHard = new ArrayList<>();
         List<String> storedIds = new ArrayList<>();
         Map<String, Integer> storedTypes = new HashMap<>();
@@ -521,7 +540,7 @@ public final class AnalysisManager {
         if (!loadedCosts.isEmpty()) loadedGraph.useCosts(loadedCosts);
 
         boolean stale = versionMismatch || !currentFingerprint.equals(storedFingerprint);
-        PrintData now = stale ? currentPrint() : null;
+        PrintData now = stale ? current : null;
         AnalysisDelta delta = stale ? computeDelta(storedHard, storedIds, storedTypes, now) : null;
         boolean urgent = stale && now != null && !new HashSet<>(storedHard).equals(new HashSet<>(now.hard));
         int delay = delta != null ? 200 : (urgent ? 100 : 600);
@@ -754,27 +773,25 @@ public final class AnalysisManager {
     // ------------------------------------------------------------------
 
     private static PrintData currentPrint() {
+        return currentPrint(recipeSnapshot());
+    }
+
+    private static PrintData currentPrint(List<RecipeHolder<?>> recipes) {
         List<String> hard = hardParts();
         List<String> ids = new ArrayList<>();
         Map<String, Integer> typeCounts = new HashMap<>();
         Map<String, String> typeOf = new HashMap<>();
-        try {
-            if (Minecraft.getInstance().level != null) {
-                for (RecipeHolder<?> holder : Minecraft.getInstance().level.getRecipeManager().getRecipes()) {
-                    String id = holder.id().toString();
-                    ids.add(id);
-                    try {
-                        ResourceLocation type = BuiltInRegistries.RECIPE_TYPE.getKey(holder.value().getType());
-                        String typeId = String.valueOf(type);
-                        typeCounts.merge(typeId, 1, Integer::sum);
-                        typeOf.put(id, typeId);
-                    } catch (Throwable ignored) {
-                        // A single unreadable recipe type must not drop the whole print.
-                    }
-                }
+        for (RecipeHolder<?> holder : recipes) {
+            String id = holder.id().toString();
+            ids.add(id);
+            try {
+                ResourceLocation type = BuiltInRegistries.RECIPE_TYPE.getKey(holder.value().getType());
+                String typeId = String.valueOf(type);
+                typeCounts.merge(typeId, 1, Integer::sum);
+                typeOf.put(id, typeId);
+            } catch (Throwable ignored) {
+                // A single unreadable recipe type must not drop the whole print.
             }
-        } catch (Throwable ignored) {
-            // No level/recipe manager yet: keep the empty print.
         }
         Collections.sort(ids);
         return new PrintData(hard, ids, typeCounts, typeOf);

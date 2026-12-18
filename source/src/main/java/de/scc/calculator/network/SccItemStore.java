@@ -16,7 +16,6 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 import it.unimi.dsi.fastutil.Hash.Strategy;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import java.util.LinkedHashMap;
@@ -42,11 +41,13 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
     private static final long MAX_ESCROW_AMOUNT = 1_000_000_000_000L;
     private static final int MAX_OUTPUT_OPERATIONS = 256;
     private static final int MAX_OUTPUT_LOTS = 64;
+    private static final int MAX_EXACT_PARTS = 256;
     private static final long SUMMARY_REFRESH_NANOS = 1_000_000_000L;
-    // Bumped whenever a stored stack is repaired; the exact index is rebuilt on save.
-    private static final AtomicInteger REPAIRS = new AtomicInteger();
     private static final Set<ResourceLocation> REPAIRED = ConcurrentHashMap.newKeySet();
     private static final Set<ResourceLocation> WARNED = ConcurrentHashMap.newKeySet();
+    private static final Set<String> WARNED_EXACT = ConcurrentHashMap.newKeySet();
+    private static final int MAX_WARNED_EXACT_DISCARD = 256;
+    private static final Set<String> WARNED_EXACT_DISCARD = ConcurrentHashMap.newKeySet();
 
     private long capacity;
     private final Runnable changed;
@@ -308,12 +309,50 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
 
     public enum ReservationState { ACTIVE, RELEASED, CONSUMED }
 
-    public record ReservationLot(String itemKey, long amount, boolean consumed) {
+    /** One exact item variant (item + full component set) and its long amount. */
+    public record ExactPart(ItemStack stack, long amount) {
+        public ExactPart {
+            if (stack == null || stack.isEmpty() || amount < 1L || amount > MAX_ESCROW_AMOUNT) {
+                throw new IllegalArgumentException("Invalid exact escrow part");
+            }
+            stack = stack.copyWithCount(1);
+        }
+
+        @Override
+        public ItemStack stack() {
+            return stack.copy();
+        }
+    }
+
+    private static List<ExactPart> validateExactParts(String itemKey, long amount, List<ExactPart> exactParts) {
+        if (exactParts == null || exactParts.isEmpty()) return List.of();
+        StackKey key = StackKey.decode(itemKey);
+        long sum = 0L;
+        for (ExactPart part : exactParts) {
+            if (part == null || key == null || !key.matches(part.stack())) {
+                throw new IllegalArgumentException("Invalid exact escrow part for " + itemKey);
+            }
+            try {
+                sum = Math.addExact(sum, part.amount());
+            } catch (ArithmeticException overflow) {
+                throw new IllegalArgumentException("Exact escrow amount overflow for " + itemKey);
+            }
+        }
+        if (sum != amount) throw new IllegalArgumentException("Exact escrow amount mismatch for " + itemKey);
+        return List.copyOf(exactParts);
+    }
+
+    public record ReservationLot(String itemKey, long amount, boolean consumed, List<ExactPart> exactParts) {
+        public ReservationLot(String itemKey, long amount, boolean consumed) {
+            this(itemKey, amount, consumed, List.of());
+        }
+
         public ReservationLot {
             if (itemKey == null || itemKey.isBlank() || itemKey.length() > 4_000
                     || StackKey.decode(itemKey) == null || amount < 1L || amount > MAX_ESCROW_AMOUNT) {
                 throw new IllegalArgumentException("Invalid durable reservation lot");
             }
+            exactParts = validateExactParts(itemKey, amount, exactParts);
         }
     }
 
@@ -332,12 +371,17 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
                 && value.matches("[A-Za-z0-9_.:-]+");
     }
 
-    public record OutputLot(String itemKey, long amount) {
+    public record OutputLot(String itemKey, long amount, List<ExactPart> exactParts) {
+        public OutputLot(String itemKey, long amount) {
+            this(itemKey, amount, List.of());
+        }
+
         public OutputLot {
             if (itemKey == null || itemKey.isBlank() || itemKey.length() > 4_000
                     || StackKey.decode(itemKey) == null || amount < 1L || amount > MAX_ESCROW_AMOUNT) {
                 throw new IllegalArgumentException("Invalid durable output lot");
             }
+            exactParts = validateExactParts(itemKey, amount, exactParts);
         }
     }
 
@@ -377,13 +421,13 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
             // scheduler may acknowledge and remove it after durable completion.
             return -1L;
         }
-        long moved = takeForEscrow(key, requested);
-        if (moved <= 0L) return 0L;
+        Capture capture = takeForEscrow(key, requested);
+        if (capture.moved() <= 0L) return 0L;
         List<ReservationLot> lots = new ArrayList<>(operation == null ? List.of() : operation.lots());
-        lots.add(new ReservationLot(itemKey, moved, consumed));
+        lots.add(new ReservationLot(itemKey, capture.moved(), consumed, capture.parts()));
         escrowOperations.put(operationId, new EscrowOperation(operationId, ReservationState.ACTIVE, lots));
         touched();
-        return moved;
+        return capture.moved();
     }
 
     /** Returns only active lots; terminal markers remain until acknowledged. */
@@ -396,8 +440,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         if (operation == null || operation.state() == ReservationState.RELEASED) return true;
         if (operation.state() != ReservationState.ACTIVE) return false;
         for (ReservationLot lot : operation.lots()) {
-            StackKey key = StackKey.decode(lot.itemKey());
-            if (key == null || key.stack(1).isEmpty()) return false;
+            if (!validLotParts(lot)) return false;
         }
         for (ReservationLot lot : operation.lots()) addReservedToContent(lot);
         escrowOperations.put(operationId, new EscrowOperation(operationId, ReservationState.RELEASED, operation.lots()));
@@ -414,14 +457,15 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         if (operation == null || operation.state() == ReservationState.CONSUMED) return true;
         if (operation.state() != ReservationState.ACTIVE) return false;
         long consumedTotal = 0L;
-        try {
-            for (ReservationLot lot : operation.lots()) {
-                StackKey key = StackKey.decode(lot.itemKey());
-                if (key == null || key.stack(1).isEmpty()) return false;
-                if (lot.consumed()) consumedTotal = Math.addExact(consumedTotal, lot.amount());
+        for (ReservationLot lot : operation.lots()) {
+            if (!validLotParts(lot)) return false;
+            if (lot.consumed()) {
+                try {
+                    consumedTotal = Math.addExact(consumedTotal, lot.amount());
+                } catch (ArithmeticException overflow) {
+                    return false;
+                }
             }
-        } catch (ArithmeticException overflow) {
-            return false;
         }
         if (consumedTotal > stored) return false;
         for (ReservationLot lot : operation.lots()) {
@@ -454,11 +498,17 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
      * inserting it again.
      */
     public synchronized long insertForOperation(String operationId, String itemKey, long requested) {
+        return insertForOperation(operationId, itemKey, null, requested);
+    }
+
+    public synchronized long insertForOperation(String operationId, String itemKey, ItemStack exact, long requested) {
         if (!validOperationId(operationId) || itemKey == null || itemKey.length() > 4_000
                 || requested < 1L || requested > MAX_ESCROW_AMOUNT
                 || !unreadableOutputOperations.isEmpty() || !unreadableEscrowOperations.isEmpty()) return -1L;
         StackKey key = StackKey.decode(itemKey);
         if (key == null) return -1L;
+        ItemStack sample = exact == null || exact.isEmpty() ? key.stack(1) : exact.copyWithCount(1);
+        if (sample.isEmpty() || !key.matches(sample)) return -1L;
         OutputOperation operation = outputOperations.get(operationId);
         if (operation != null) {
             for (OutputLot lot : operation.lots()) {
@@ -469,12 +519,11 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
             return -1L;
         }
 
-        ItemStack sample = key.stack(1);
         long accepted = Math.min(requested, Math.min(room(), kindRoom(sample)));
         if (accepted <= 0L) return 0L;
-        insertOutputRaw(key, accepted);
+        insertOutputRaw(sample, accepted);
         List<OutputLot> lots = new ArrayList<>(operation == null ? List.of() : operation.lots());
-        lots.add(new OutputLot(itemKey, accepted));
+        lots.add(new OutputLot(itemKey, accepted, List.of(new ExactPart(sample, accepted))));
         outputOperations.put(operationId, new OutputOperation(operationId, lots));
         touched();
         return accepted;
@@ -493,41 +542,104 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         return true;
     }
 
-    private void insertOutputRaw(StackKey key, long amount) {
+    private void insertOutputRaw(ItemStack exemplar, long amount) {
         long remaining = amount;
         while (remaining > 0L) {
-            ItemStack sample = key.stack(1);
             ItemStack target = null;
-            for (ItemStack candidate : entriesOf(key.item())) {
-                if (key.matches(candidate) && candidate.getCount() < MAX_ENTRY_COUNT) {
+            for (ItemStack candidate : entriesOf(exemplar.getItem())) {
+                if (ItemStack.isSameItemSameComponents(candidate, exemplar) && candidate.getCount() < MAX_ENTRY_COUNT) {
                     target = candidate;
                     break;
                 }
             }
             int moved = (int) Math.min(remaining, target == null
                     ? (long) MAX_ENTRY_COUNT : (long) MAX_ENTRY_COUNT - target.getCount());
-            if (target == null) addEntry(sample.copyWithCount(moved));
+            if (target == null) addEntry(exemplar.copyWithCount(moved));
             else target.grow(moved);
             stored += moved;
             remaining -= moved;
         }
     }
 
-    private long takeForEscrow(StackKey key, long requested) {
+    private record Capture(long moved, List<ExactPart> parts) { }
+
+    private Capture takeForEscrow(StackKey key, long requested) {
         long remaining = requested;
         List<ItemStack> scan = new ArrayList<>(entriesOf(key.item()));
+        List<ExactPart> parts = new ArrayList<>();
         for (ItemStack entry : scan) {
             if (remaining <= 0L) break;
             if (!key.matches(entry)) continue;
             int take = (int) Math.min(remaining, (long) entry.getCount());
+            if (take <= 0) continue;
+            int found = -1;
+            for (int i = 0; i < parts.size(); i++) {
+                if (ItemStack.isSameItemSameComponents(parts.get(i).stack(), entry)) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found < 0) parts.add(new ExactPart(entry, take));
+            else {
+                ExactPart old = parts.get(found);
+                parts.set(found, new ExactPart(old.stack(), saturatedAdd(old.amount(), take)));
+            }
             if (take >= entry.getCount()) removeEntry(entry);
             else entry.shrink(take);
             remaining -= take;
         }
-        return requested - remaining;
+        return new Capture(requested - remaining, capExactParts(key, parts));
+    }
+
+    private static List<ExactPart> capExactParts(StackKey key, List<ExactPart> parts) {
+        if (parts.size() <= MAX_EXACT_PARTS) return List.copyOf(parts);
+        ItemStack canonical = key.stack(1);
+        if (canonical == null || canonical.isEmpty()) canonical = parts.get(0).stack();
+        List<ExactPart> capped = new ArrayList<>(MAX_EXACT_PARTS);
+        long canonicalAmount = 0L;
+        long overflow = 0L;
+        for (ExactPart part : parts) {
+            if (ItemStack.isSameItemSameComponents(part.stack(), canonical)) {
+                canonicalAmount = saturatedAdd(canonicalAmount, part.amount());
+            } else if (capped.size() < MAX_EXACT_PARTS - 1) {
+                capped.add(part);
+            } else {
+                overflow = saturatedAdd(overflow, part.amount());
+            }
+        }
+        canonicalAmount = saturatedAdd(canonicalAmount, overflow);
+        if (canonicalAmount > 0L) capped.add(new ExactPart(canonical, canonicalAmount));
+        ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(key.item());
+        if (itemId != null && WARNED_EXACT.add(itemId.toString())) {
+            SccLog.warn("storage", "Merged escrow variants for " + itemId + " into one canonical part");
+        }
+        return List.copyOf(capped);
+    }
+
+    private static boolean validLotParts(ReservationLot lot) {
+        if (lot.exactParts().isEmpty()) {
+            StackKey key = StackKey.decode(lot.itemKey());
+            return key != null && !key.stack(1).isEmpty();
+        }
+        StackKey key = StackKey.decode(lot.itemKey());
+        if (key == null) return false;
+        long sum = 0L;
+        for (ExactPart part : lot.exactParts()) {
+            if (!key.matches(part.stack())) return false;
+            try {
+                sum = Math.addExact(sum, part.amount());
+            } catch (ArithmeticException overflow) {
+                return false;
+            }
+        }
+        return sum == lot.amount();
     }
 
     private void addReservedToContent(ReservationLot lot) {
+        if (!lot.exactParts().isEmpty()) {
+            for (ExactPart part : lot.exactParts()) addExactToContent(part.stack(), part.amount());
+            return;
+        }
         StackKey key = StackKey.decode(lot.itemKey());
         long remaining = lot.amount();
         while (remaining > 0L) {
@@ -547,7 +659,25 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         }
     }
 
-    private static CompoundTag writeEscrowOperation(EscrowOperation operation) {
+    private void addExactToContent(ItemStack exemplar, long amount) {
+        long remaining = amount;
+        while (remaining > 0L) {
+            ItemStack target = null;
+            for (ItemStack candidate : entriesOf(exemplar.getItem())) {
+                if (ItemStack.isSameItemSameComponents(candidate, exemplar) && candidate.getCount() < MAX_ENTRY_COUNT) {
+                    target = candidate;
+                    break;
+                }
+            }
+            int moved = (int) Math.min(remaining, target == null
+                    ? (long) MAX_ENTRY_COUNT : (long) MAX_ENTRY_COUNT - target.getCount());
+            if (target == null) addEntry(exemplar.copyWithCount(moved));
+            else target.grow(moved);
+            remaining -= moved;
+        }
+    }
+
+    private static CompoundTag writeEscrowOperation(EscrowOperation operation, HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         tag.putString("id", operation.operationId());
         tag.putString("state", operation.state().name());
@@ -557,13 +687,14 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
             entry.putString("item", lot.itemKey());
             entry.putLong("amount", lot.amount());
             entry.putString("consumed", Boolean.toString(lot.consumed()));
+            writeExactParts(entry, lot.exactParts(), registries);
             lots.add(entry);
         }
         tag.put("lots", lots);
         return tag;
     }
 
-    private static CompoundTag writeOutputOperation(OutputOperation operation) {
+    private static CompoundTag writeOutputOperation(OutputOperation operation, HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         tag.putString("id", operation.operationId());
         ListTag lots = new ListTag();
@@ -571,13 +702,89 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
             CompoundTag entry = new CompoundTag();
             entry.putString("item", lot.itemKey());
             entry.putLong("amount", lot.amount());
+            writeExactParts(entry, lot.exactParts(), registries);
             lots.add(entry);
         }
         tag.put("lots", lots);
         return tag;
     }
 
-    private static OutputOperation readOutputOperation(CompoundTag tag) {
+    private static void writeExactParts(CompoundTag entry, List<ExactPart> parts,
+                                        HolderLookup.Provider registries) {
+        if (parts.isEmpty()) return;
+        ListTag exact = new ListTag();
+        try {
+            for (ExactPart part : parts) {
+                CompoundTag encoded = new CompoundTag();
+                encoded.putLong("n", part.amount());
+                encoded.put("it", part.stack().save(registries));
+                exact.add(encoded);
+            }
+        } catch (RuntimeException failure) {
+            // The lot stays readable by its StackKey amount when the exact list is absent.
+            warnExactDiscarded(entry.getString("item"));
+            return;
+        }
+        entry.put("exact", exact);
+    }
+
+    private static List<ExactPart> readExactParts(CompoundTag entry, HolderLookup.Provider registries) {
+        ListTag exact = entry.getList("exact", Tag.TAG_COMPOUND);
+        if (exact.isEmpty()) return List.of();
+        List<ExactPart> parts = new ArrayList<>(exact.size());
+        try {
+            for (int i = 0; i < exact.size(); i++) {
+                CompoundTag encoded = exact.getCompound(i);
+                ItemStack stack = ItemStack.parseOptional(registries, encoded.getCompound("it"));
+                if (stack.isEmpty()) throw new IllegalArgumentException("unreadable exact stack");
+                parts.add(new ExactPart(stack, encoded.getLong("n")));
+            }
+        } catch (RuntimeException invalid) {
+            warnExactDiscarded(entry.getString("item"));
+            return List.of();
+        }
+        return List.copyOf(parts);
+    }
+
+    private static void warnExactDiscarded(String itemKey) {
+        String key = itemKey == null ? "" : itemKey;
+        // The key is an arbitrary NBT string, so stop memoizing once the bound is reached.
+        if (WARNED_EXACT_DISCARD.size() >= MAX_WARNED_EXACT_DISCARD) return;
+        if (WARNED_EXACT_DISCARD.add(key)) {
+            SccLog.warn("storage", "Discarded invalid exact escrow parts for " + key);
+        }
+    }
+
+    private static OutputLot readOutputLot(CompoundTag entry, HolderLookup.Provider registries) {
+        String itemKey = entry.getString("item");
+        long amount = entry.getLong("amount");
+        List<ExactPart> parts = readExactParts(entry, registries);
+        if (!parts.isEmpty()) {
+            try {
+                return new OutputLot(itemKey, amount, parts);
+            } catch (RuntimeException mismatch) {
+                warnExactDiscarded(itemKey);
+            }
+        }
+        return new OutputLot(itemKey, amount);
+    }
+
+    private static ReservationLot readReservationLot(CompoundTag entry, HolderLookup.Provider registries) {
+        String itemKey = entry.getString("item");
+        long amount = entry.getLong("amount");
+        boolean consumed = Boolean.parseBoolean(entry.getString("consumed"));
+        List<ExactPart> parts = readExactParts(entry, registries);
+        if (!parts.isEmpty()) {
+            try {
+                return new ReservationLot(itemKey, amount, consumed, parts);
+            } catch (RuntimeException mismatch) {
+                warnExactDiscarded(itemKey);
+            }
+        }
+        return new ReservationLot(itemKey, amount, consumed);
+    }
+
+    private static OutputOperation readOutputOperation(CompoundTag tag, HolderLookup.Provider registries) {
         if (tag == null) return null;
         try {
             String id = tag.getString("id");
@@ -586,8 +793,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
             List<OutputLot> lots = new ArrayList<>();
             Set<String> unique = new java.util.HashSet<>();
             for (int i = 0; i < encoded.size(); i++) {
-                CompoundTag entry = encoded.getCompound(i);
-                OutputLot lot = new OutputLot(entry.getString("item"), entry.getLong("amount"));
+                OutputLot lot = readOutputLot(encoded.getCompound(i), registries);
                 if (!unique.add(lot.itemKey())) return null;
                 lots.add(lot);
             }
@@ -597,7 +803,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         }
     }
 
-    private static EscrowOperation readEscrowOperation(CompoundTag tag) {
+    private static EscrowOperation readEscrowOperation(CompoundTag tag, HolderLookup.Provider registries) {
         if (tag == null) return null;
         try {
             String id = tag.getString("id");
@@ -607,9 +813,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
             List<ReservationLot> lots = new ArrayList<>();
             Set<String> uniqueLots = new java.util.HashSet<>();
             for (int i = 0; i < encoded.size(); i++) {
-                CompoundTag entry = encoded.getCompound(i);
-                ReservationLot lot = new ReservationLot(entry.getString("item"), entry.getLong("amount"),
-                        Boolean.parseBoolean(entry.getString("consumed")));
+                ReservationLot lot = readReservationLot(encoded.getCompound(i), registries);
                 if (!uniqueLots.add(lot.itemKey() + "|" + lot.consumed())) return null;
                 lots.add(lot);
             }
@@ -686,6 +890,22 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         long total = 0L;
         for (ItemStack entry : entriesOf(key.item())) {
             if (key.matches(entry)) total = saturatedAdd(total, entry.getCount());
+        }
+        return total;
+    }
+
+    /**
+     * Exact stock of one item variant (item plus every component), unlike
+     * {@link #count(StackKey)} which follows the configured ignoring set. The
+     * exact index is not used: restoreState can leave duplicate exact entries.
+     */
+    public long countExact(ItemStack exemplar) {
+        if (exemplar == null || exemplar.isEmpty()) return 0L;
+        long total = 0L;
+        for (ItemStack entry : entriesOf(exemplar.getItem())) {
+            if (ItemStack.isSameItemSameComponents(entry, exemplar)) {
+                total = saturatedAdd(total, entry.getCount());
+            }
         }
         return total;
     }
@@ -825,7 +1045,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
     public int getSlots() { return content.size() + (room() > 0L ? 1 : 0); }
 
     @Override
-    public ItemStack getStackInSlot(int slot) { return entry(slot); }
+    public ItemStack getStackInSlot(int slot) { return entry(slot).copy(); }
 
     @Override
     public int getSlotLimit(int slot) {
@@ -853,7 +1073,6 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         ItemStack target = entry(slot);
         if (target.isEmpty()) {
             ItemStack existing = find(stack);
-            if (simulate && existing != null) return stack;
             target = existing == null ? ItemStack.EMPTY : existing;
         } else if (!ItemStack.isSameItemSameComponents(target, stack)) {
             return stack;
@@ -910,7 +1129,6 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
     }
 
     public CompoundTag save(HolderLookup.Provider registries) {
-        int repairs = REPAIRS.get();
         ListTag savedEntries = new ListTag();
         for (ItemStack entry : content) {
             if (entry.isEmpty()) continue;
@@ -923,28 +1141,25 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         CompoundTag tag = new CompoundTag();
         tag.put("entries", savedEntries);
         ListTag savedEscrow = new ListTag();
-        for (EscrowOperation operation : escrowOperations.values()) savedEscrow.add(writeEscrowOperation(operation));
+        for (EscrowOperation operation : escrowOperations.values()) savedEscrow.add(writeEscrowOperation(operation, registries));
         for (CompoundTag unreadableOperation : unreadableEscrowOperations) savedEscrow.add(unreadableOperation.copy());
         tag.put("scc_escrow_operations", savedEscrow);
         ListTag savedOutputs = new ListTag();
-        for (OutputOperation operation : outputOperations.values()) savedOutputs.add(writeOutputOperation(operation));
+        for (OutputOperation operation : outputOperations.values()) savedOutputs.add(writeOutputOperation(operation, registries));
         for (CompoundTag unreadableOperation : unreadableOutputOperations) savedOutputs.add(unreadableOperation.copy());
         tag.put("scc_output_operations", savedOutputs);
-        if (REPAIRS.get() != repairs) {
-            exact.clear();
-            for (ItemStack entry : content) exact.putIfAbsent(entry, entry);
-        }
         return tag;
     }
 
     private static Tag saveOne(ItemStack stack, HolderLookup.Provider registries) {
         ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        // Repair a copy only: the live entry keeps its identity and component set.
+        ItemStack copy = stack.copyWithCount(1);
         try {
-            DataComponentPatch repair = StackKey.patchInSet(stack, registries);
+            DataComponentPatch repair = StackKey.patchInSet(copy, registries);
             if (repair != null) {
                 // SCC applies this patch to the stored stack before serializing it.
-                stack.applyComponents(repair);
-                REPAIRS.incrementAndGet();
+                copy.applyComponents(repair);
                 if (itemId != null && REPAIRED.add(itemId)) {
                     SccLog.warn("storage", "Repaired item component patch before saving " + itemId);
                 }
@@ -955,13 +1170,13 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         }
 
         try {
-            return stack.copyWithCount(1).save(registries);
+            return copy.save(registries);
         } catch (Throwable failure) {
             if (itemId != null && WARNED.add(itemId)) {
                 SccLog.warn("storage", "Could not fully serialize " + itemId + ": " + failure);
             }
             try {
-                return new ItemStack(stack.getItem()).save(registries);
+                return new ItemStack(copy.getItem()).save(registries);
             } catch (Throwable ignoredAgain) {
                 CompoundTag fallback = new CompoundTag();
                 if (itemId != null) fallback.putString("id", itemId.toString());
@@ -977,10 +1192,13 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         byItem.clear();
         exact.clear();
         keys.clear();
+        keysFor = null;
         stored = 0L;
         unreadable.clear();
         escrowOperations.clear();
         unreadableEscrowOperations.clear();
+        outputOperations.clear();
+        unreadableOutputOperations.clear();
         summaryCache = null;
 
         ListTag savedEntries = tag.getList("entries", Tag.TAG_COMPOUND);
@@ -1008,7 +1226,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         } else {
             for (int i = 0; i < savedEscrow.size(); i++) {
                 CompoundTag encoded = savedEscrow.getCompound(i);
-                EscrowOperation operation = readEscrowOperation(encoded);
+                EscrowOperation operation = readEscrowOperation(encoded, registries);
                 if (operation == null || escrowOperations.containsKey(operation.operationId())) {
                     unreadableEscrowOperations.add(encoded.copy());
                     continue;
@@ -1026,7 +1244,7 @@ public final class SccItemStore implements SccItemHandler, BulkItemStore {
         } else {
             for (int i = 0; i < savedOutputs.size(); i++) {
                 CompoundTag encoded = savedOutputs.getCompound(i);
-                OutputOperation operation = readOutputOperation(encoded);
+                OutputOperation operation = readOutputOperation(encoded, registries);
                 if (operation == null || outputOperations.containsKey(operation.operationId())) {
                     unreadableOutputOperations.add(encoded.copy());
                     continue;

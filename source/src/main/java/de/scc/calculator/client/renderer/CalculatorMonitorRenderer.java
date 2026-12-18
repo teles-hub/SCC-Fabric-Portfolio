@@ -43,6 +43,7 @@ public final class CalculatorMonitorRenderer implements BlockEntityRenderer<Calc
     private static final long STUCK_BEAT = 1500L;
     /** SccGui.FLASH_TO is not part of the port palette yet. */
     static final int FLASH_TO = 0xFFFFFFFF;
+    private static final String PAD = " ".repeat(12);
 
     private final Font font;
     private final ItemRenderer items;
@@ -66,8 +67,7 @@ public final class CalculatorMonitorRenderer implements BlockEntityRenderer<Calc
         Direction facing = facing(entity.getBlockState());
         if (facing == null) return;
 
-        StackKey key = StackKey.decode(entity.jobItem());
-        ItemStack icon = key == null ? ItemStack.EMPTY : key.display();
+        ItemStack icon = MonitorIcons.of(entity.jobItem());
         if (!entity.jobItem().equals(entity.shownJob)) {
             entity.shownJob = entity.jobItem();
             entity.shownProgress.reset();
@@ -182,7 +182,7 @@ public final class CalculatorMonitorRenderer implements BlockEntityRenderer<Calc
         pose.translate(-0.5F, 0.5F, -0.001F);
         pose.scale(UNIT, -UNIT, UNIT);
         Matrix4f matrix = pose.last().pose();
-        String spaces = " ".repeat(12);
+        String spaces = PAD;
         for (int y = 8; y < 56; y += 8) {
             font.drawInBatch(spaces, 8.0F, y, 0, false, matrix, buffers,
                     Font.DisplayMode.NORMAL, SccGui.SCREEN_BG, 15728880);

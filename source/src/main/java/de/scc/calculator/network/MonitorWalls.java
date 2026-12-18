@@ -163,11 +163,7 @@ public final class MonitorWalls {
         }
         for (SccCableBusBlockEntity bus : buses) {
             if (bus.isRemoved()) continue;
-            // The bus is final and does not implement WallLinked yet. Widening to
-            // Object keeps this compiling today and makes it start working as soon
-            // as the bus implements the interface (planned integration step).
-            Object candidate = bus;
-            if (candidate instanceof WallLinked linked) linked.refreshWallLinks();
+            bus.refreshWallLinks();
         }
     }
 

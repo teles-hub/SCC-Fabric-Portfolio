@@ -141,3 +141,142 @@ L2. Interface usada como subrede pelo storage connector (itens e fluidos).
 M. MENU DE RECEITA CUSTOMIZADA
 M1. Abrir o editor pelo botao da Processing Calculator (agora via menu do servidor).
 M2. Botoes de livro proprio / tambem JEI / voltar e link de porta.
+
+===========================================================================
+ADENDO 2026-12-17 - auditoria de segurança (ACL) e estabilização
+===========================================================================
+N. ACL COM SECURITY LIGADA
+Pré-requisito: /scc (comando de config) com security=true, 2 jogadores
+(jogador A = dono do controller, jogador B = convidado), controller + terminal.
+N1. B sem direitos tenta abrir o terminal, a requester e um monitor:
+    a mensagem "security denied" deve aparecer e o menu não deve abrir.
+N2. B tenta retirar item do terminal (saque) e depositar (shift-clique e
+    depósito pelo hand): cada operação deve respeitar TAKE/PUT.
+N3. B abre a GUI do controller e tenta mudar config/upgrade: deve ser negado
+    (BUILD/manage). A dona A consegue.
+N4. B usa o módulo virtual (slots de módulo) de uma máquina: instalar e
+    ordenar devem ser negados sem BUILD/ORDER; A consegue.
+N5. B tenta pedir crafting pelo terminal (order book / craft plan):
+    negado sem ORDER; A consegue.
+N6. Com security=false, todos os testes acima devem funcionar para B
+    (comportamento padrão preservado).
+N7. Alterar security no config em runtime e repetir N1: a mudança deve
+    valer imediatamente (SccServerConfig é a fonte única da verdade).
+N8. B com BUILD abre a Requester; A remove o BUILD de B; B tenta mudar uma
+    regra: deve ser negado no servidor (revalidação do menu, divergência
+    documentada do original).
+N9. Editar o filtro da Breaking Calculator: só com BUILD (como o
+    ConnectorFilterPayload original).
+N10. Pedreira com controller na rede e security=true: um jogador trusted
+    com BUILD abre a GUI; sem BUILD é negado com a mensagem de segurança.
+    Sem controller, só o dono (ou admin) edita. Com security=false, todos.
+
+O. ENERGIA COM O CONFIG
+O1. Com power=false (padrão): o controller fica online, nada é cobrado.
+O2. Com power=true: o controller cobra consumo e pode ficar offline sem
+    bateria; a GUI reflete o estado.
+O3. Alterar powerFactor/controllerCapacity/controllerTransfer no config em
+    runtime: o próximo ciclo de cobrança do controller deve usar os valores
+    novos (sem precisar quebrar/recolocar o bloco).
+
+===========================================================================
+ADENDO 2026-12-18 - familia de paineis (wall panels)
+===========================================================================
+Familia coberta: wall_terminal, wall_crafting_terminal, security_terminal,
+wall_redstone_emitter, storage_connector, calculator_monitor, storage_monitor,
+crafting_monitor, wall_processing_calculator (todas as tiers),
+wall_transfer_calculator (todas as tiers).
+Sempre que possivel, usar uma copia do mundo; nao salvar o mundo original.
+
+P. COLOCACAO BASICA
+P1. Para cada painel: clicar numa face lateral de um bloco solido com o item.
+    O painel deve aparecer na face clicada, com o encaixe (neck) so quando
+    houver cabo, e a caixa de colisao deve coincidir com o modelo visivel.
+P2. Repetir em chao (face de cima) e teto (face de baixo): orientacao e
+    colisao corretas.
+P3. Repetir nas 6 faces de um cabo: o painel deve montar no lado clicado.
+P4. Colocar dois paineis no mesmo cabo em lados diferentes; colocar um
+    terceiro no mesmo lado: deve ser recusado sem consumir o item.
+P5. Quebrar o cabo: os paineis devem cair como itens completos (sem perder
+    configuracao) e a rede nao pode ficar com partes orfas.
+
+Q. CONECTORES EXTERNOS (baú, barril, tanque, bateria)
+Q1. Colocar o storage_connector na face de um bau simples: a placa deve ficar
+    encostada no bau e o menu deve listar o inventario; depositar e retirar.
+Q2. Bau duplo: dois conectores no mesmo bau devem contar UMA vez no resumo de
+    armazenamento; itens nao podem duplicar.
+Q3. Barril e bau de madeira diferente: mesmo teste de Q1.
+Q4. Conector de fluido num tanque e conector de energia numa bateria:
+    depositar e retirar; conferir os totais no painel de armazenamento.
+Q5. Alternar o modo do conector (import/export/both) e conferir que a leitura
+    (contagem) e a escrita respeitam o modo.
+Q6. Salvar e recarregar o mundo: o conector deve continuar apontando para o
+    mesmo inventario e transferindo.
+Q7. Remover o bau (com o conector no lugar): o conector nao pode duplicar
+    itens nem derrubar o servidor; ao recolocar um bau, a conexao volta.
+Q8. Quebrar o conector: o bau permanece intacto e os itens nao duplicam.
+
+R. MONITORES E TERMINAIS DE PAREDE
+R1. calcular_monitor/storage_monitor/crafting_monitor: colocar em parede e em
+    cabo; abrir o menu; conferir conteudo exibido.
+R2. wall_terminal e wall_crafting_terminal: abrir, sacar, depositar,
+    shift-clique; crafting na grade do wall_crafting_terminal.
+R3. security_terminal: abrir como dono; abrir como convidado sem direitos
+    (negado); editar a ACL como dono.
+
+S. SALVAR E RECARREGAR
+S1. Com paineis montados (com e sem cabo), salvar e sair; reabrir o mundo:
+    orientacao, conteudo, filtros e vinculos devem persistir.
+S2. Repetir depois de quebrar um bau conectado: nenhum item perdido ou
+    duplicado no reload.
+
+===========================================================================
+ADENDO 2026-12-18 (2) - fidelidade de braços/fachada da familia de paineis
+===========================================================================
+T. BRACOS, FACHADA E DROPS (paridade com o SCC 1.7.1)
+T1. Painel sozinho ao lado de um cabo: o braco deve sair da face virada para o
+    cabo e ter o mesmo comprimento do braco do cabo (nao um toco curto).
+T2. Painel com fachada aplicada: a forma vira bloco cheio, a luz/oclusao
+    acompanham e o painel continua funcionando; remover a fachada volta a
+    forma fina.
+T3. Painel na agua: waterlogging preservado, sem quebrar bracos ao redor.
+T4. Girar/mirar o storage_connector com wrench: a face do inventario e os
+    bracos acompanham (sem inverter a face apontada para o bau).
+T5. Quebrar painel montado em cabo: deve dropar o item do painel, a fachada
+    (se houver) e um cabo quando a parte pertence a um caminho de cabo; nao
+    pode duplicar itens.
+T6. Colocar um monitor/painel em Cable Bus com cabo presente: NECK ligado e
+    bracos proprios desligados (o bus desenha a fiacao); remover o cabo desliga
+    o NECK sem apagar a parte.
+T7. Recarregar o mundo com paineis ao lado de cabos: os bracos devem ser
+    recalculados (nenhum braco fantasma ou faltando).
+
+===========================================================================
+ADENDO 2026-12-18 (3) - snapshots incrementais do terminal
+===========================================================================
+Pré-requisito: cliente e servidor com o mesmo build (o formato do payload
+mudou de forma incompatível).
+
+U. ATUALIZAÇÃO INCREMENTAL DO TERMINAL
+U1. Abrir o terminal e sacar/depositar itens: a grade deve atualizar logo
+    após a ação, com a contagem certa e sem itens fantasma.
+U2. Fechar e reabrir o terminal: o conteúdo deve vir completo e correto
+    (o primeiro snapshot depois de reabrir não tem base).
+U3. Com dois terminais na mesma rede, abrir um, abrir o outro e voltar ao
+    primeiro: cada tela deve mostrar a rede certa, sem misturar o conteúdo
+    do terminal anterior.
+U4. Com o terminal aberto, trocar de dimensão (portal ou teleporte): a tela
+    deve continuar correta; no próximo pedido o servidor manda snapshot
+    completo, porque a base da dimensão anterior não serve mais.
+U5. Terminal wireless aberto fora de alcance: as ações devem falhar como
+    antes e a grade não pode aplicar um delta errado; ao voltar ao alcance,
+    o próximo pedido periódico recupera o conteúdo.
+U6. Dois jogadores com o terminal aberto ao mesmo tempo: cada um vê a
+    própria tela atualizar; o que um saca/deposita deve aparecer para o
+    outro no próximo pedido periódico, sem erro no log do servidor.
+U7. Com TAKE concedido e o terminal aberto, revogar TAKE (jogador 2 ou
+    security terminal): o próximo saque deve ser negado com a mensagem de
+    segurança e a grade deve continuar coerente, sem itens fantasmas.
+U8. Deixar o terminal aberto e parado por mais de 60 s: a tela deve
+    continuar funcionando; o próximo pedido volta a receber snapshot
+    completo (o estado retido expira por inatividade) e nada deve quebrar.

@@ -202,6 +202,9 @@ public final class ModuleSlots {
         SccNetworkView network = host.network();
         boolean connected = network != null
                 && (!network.storages().isEmpty() || !network.terminals().isEmpty());
+        // Original ModuleSlots.click: a connected network requires BUILD before
+        // anything is installed, and ORDER before the rest is ordered.
+        if (connected && !SccSecurity.check(player, network, SccSecurity.Right.BUILD)) return;
         int room = room(host, slot, key);
         if (room <= 0) return;
         int wanted = count == 0 ? room : Math.max(1, Math.min(count, room));
@@ -211,7 +214,9 @@ public final class ModuleSlots {
         } else if (waiting(player.level(), hostPos, slot, key)) {
             say(player, "scc.msg.module.waiting", key.display().getHoverName());
         } else if (connected) {
-            order(player, player.level(), hostPos, network, slot, key, wanted - installed);
+            if (SccSecurity.check(player, network, SccSecurity.Right.ORDER)) {
+                order(player, player.level(), hostPos, network, slot, key, wanted - installed);
+            }
         } else {
             // No network: installs from the player inventory still work, ordering does not.
             say(player, "scc.msg.moduleslot.nonetwork", key.display().getHoverName());
@@ -229,9 +234,11 @@ public final class ModuleSlots {
         BlockPos hostPos = moduleMenu.moduleHostPos();
         StackKey key = pick(candidateKeys(player.level(), menu, index), encoded);
         if (slot < 0 || hostPos == null || key == null) return;
+        SccNetworkView network = host.network();
+        if (!SccSecurity.check(player, network, SccSecurity.Right.ORDER)) return;
         int room = room(host, slot, key);
         if (room <= 0) return;
-        order(player, player.level(), hostPos, host.network(), slot, key,
+        order(player, player.level(), hostPos, network, slot, key,
                 Math.max(1, Math.min(amount, room)));
     }
 
@@ -403,16 +410,16 @@ public final class ModuleSlots {
         if (level == null || pos == null || level.isClientSide || WAITING.isEmpty()) return;
         if (level.getGameTime() % 20L != 0L) return;
         List<Host> hosts = hosts(level, pos);
-        if (hosts.isEmpty()) return;
         List<Spot> expired = new ArrayList<>();
         for (Map.Entry<Spot, Waiting> entry : WAITING.entrySet()) {
             Spot spot = entry.getKey();
-            if (!spot.pos().equals(pos) || !spot.dimension().equals(level.dimension().location().toString())) continue;
             Waiting waiting = entry.getValue();
+            // Expire first: a removed machine no longer ticks, so its entry must not wait for forgetAll.
             if (System.currentTimeMillis() - waiting.since() >= WAIT_MS) {
                 expired.add(spot);
                 continue;
             }
+            if (!spot.pos().equals(pos) || !spot.dimension().equals(level.dimension().location().toString())) continue;
             for (Host host : hosts) {
                 int room = room(host, spot.slot(), waiting.key());
                 if (room <= 0) continue;

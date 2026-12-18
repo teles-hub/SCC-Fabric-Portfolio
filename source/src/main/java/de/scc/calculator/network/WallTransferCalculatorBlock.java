@@ -3,6 +3,7 @@ package de.scc.calculator.network;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelAccessor;
@@ -15,47 +16,45 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** Wall-mounted Transfer Calculator. */
 public class WallTransferCalculatorBlock extends TransferCalculatorBlock implements SimpleWaterloggedBlock {
     public static final MapCodec<WallTransferCalculatorBlock> CODEC =
             simpleCodec(properties -> new WallTransferCalculatorBlock(properties, SccTier.BASIC));
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
-    private static final VoxelShape[] SHAPES = {
-            Block.box(2, 2, 0, 14, 14, 2),
-            Block.box(2, 2, 14, 14, 14, 16),
-            Block.box(0, 2, 2, 2, 14, 14),
-            Block.box(14, 2, 2, 16, 14, 14),
-            Block.box(2, 14, 2, 14, 16, 14),
-            Block.box(2, 0, 2, 14, 2, 14)
-    };
 
     public WallTransferCalculatorBlock(BlockBehaviour.Properties properties, SccTier tier) {
         super(properties, tier);
-        registerDefaultState(defaultBlockState().setValue(WATERLOGGED, false));
+        registerDefaultState(SccPanelProps.defaults(SccCableLinks.withDefaults(
+                defaultBlockState().setValue(WATERLOGGED, false))));
     }
 
     @Override protected MapCodec<? extends Block> codec() { return CODEC; }
 
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(WATERLOGGED);
+        SccPanelProps.add(builder, false);
+        SccCableLinks.addProperties(builder);
         super.createBlockStateDefinition(builder);
     }
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
-        Direction facing = context.getClickedFace().getOpposite();
-        FluidState fluid = context.getLevel().getFluidState(context.getClickedPos());
-        return defaultBlockState()
-                .setValue(FACING, facing)
-                .setValue(WATERLOGGED, fluid.getType() == Fluids.WATER);
+        return SccWallPanel.place(defaultBlockState(), context)
+                .setValue(FACING, context.getClickedFace().getOpposite());
     }
 
     @Override protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                                 LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (state.getValue(WATERLOGGED)) level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
-        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
+        BlockState updated = SccCableLinks.update(state, direction, level, neighborPos);
+        return super.updateShape(updated, direction, neighborState, level, pos, neighborPos);
     }
 
     @Override protected FluidState getFluidState(BlockState state) {
@@ -64,25 +63,31 @@ public class WallTransferCalculatorBlock extends TransferCalculatorBlock impleme
 
     @Override protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                             CollisionContext context) {
-        return switch (state.getValue(FACING)) {
-            case NORTH -> SHAPES[0];
-            case SOUTH -> SHAPES[1];
-            case WEST -> SHAPES[2];
-            case EAST -> SHAPES[3];
-            case UP -> SHAPES[4];
-            case DOWN -> SHAPES[5];
-        };
+        // Original WallPanel.shape: plate on the facing side plus neck and core.
+        return SccWallPanel.shape(state);
     }
 
     @Override protected VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
-        return getShape(state, level, pos, CollisionContext.empty());
+        return SccWallPanel.occlusion(state);
     }
 
     @Override protected int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
-        return state.getValue(WATERLOGGED) ? level.getMaxLightLevel() : 0;
+        return SccFacadeShell.lightBlock(state, state.getValue(WATERLOGGED) ? level.getMaxLightLevel() : 0);
     }
 
     @Override protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
-        return !state.getValue(WATERLOGGED);
+        return SccFacadeShell.skylight(state, !state.getValue(WATERLOGGED));
+    }
+
+    @Override public BlockState getAppearance(BlockState state, net.minecraft.world.level.BlockAndTintGetter world,
+                                             BlockPos pos, Direction side, @Nullable BlockState sourceState,
+                                             @Nullable BlockPos sourcePos) {
+        return SccWallPanel.appearance(state, world, pos);
+    }
+
+    @Override protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        List<ItemStack> drops = new ArrayList<>(super.getDrops(state, params));
+        SccWallPanel.addDrops(drops, params);
+        return drops;
     }
 }

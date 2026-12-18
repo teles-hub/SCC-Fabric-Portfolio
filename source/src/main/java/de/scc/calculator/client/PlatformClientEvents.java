@@ -24,6 +24,7 @@ import net.minecraft.world.inventory.Slot;
 import de.scc.calculator.SccConfig;
 import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.client.screen.CalculatorScreen;
+import de.scc.calculator.client.screen.JobsPanel;
 import de.scc.calculator.client.screen.SccNetworkTerminalScreen;
 import de.scc.calculator.mixin.client.AbstractContainerScreenAccessor;
 import net.minecraft.network.chat.Component;
@@ -65,6 +66,9 @@ public final class PlatformClientEvents {
                 (handler, client) -> {
                     FacadeTracker.clear();
                     ClientTerminalCache.clear();
+                    SccNetworkTerminalScreen.resetCraftJobs();
+                    SccNetworkTerminalScreen.resetLastOpen();
+                    JobsPanel.reset();
                 });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             SccHitch.tick(client);

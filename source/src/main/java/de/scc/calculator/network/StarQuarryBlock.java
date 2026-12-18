@@ -101,9 +101,16 @@ public final class StarQuarryBlock extends Block implements EntityBlock {
         if (!(level.getBlockEntity(pos) instanceof StarQuarryBlockEntity quarry)) {
             return InteractionResult.PASS;
         }
+        // Original StarQuarryBlock.useWithoutItem: network BUILD before the menu,
+        // then the owner/ACL gate (mayEdit) with the security denied message.
+        if (!SccSecurity.check(player, quarry.network(), SccSecurity.Right.BUILD)) {
+            return InteractionResult.CONSUME;
+        }
         if (quarry.ownerName().isEmpty()) quarry.setOwner(player);
         if (!quarry.mayEdit(player)) {
-            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("scc.msg.quarry.owner_only"), true);
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "scc.msg.security.denied",
+                    net.minecraft.network.chat.Component.translatable("scc.right.build")), true);
             return InteractionResult.CONSUME;
         }
         if (player instanceof ServerPlayer serverPlayer) {

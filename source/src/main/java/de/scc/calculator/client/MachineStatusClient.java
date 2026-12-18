@@ -88,6 +88,11 @@ public final class MachineStatusClient {
       return LIST;
    }
 
+   /** Hash of the last answered list; changes whenever the server data changed. */
+   public static int revision() {
+      return listHash;
+   }
+
    public static boolean listAnswered() {
       return listAnswered;
    }

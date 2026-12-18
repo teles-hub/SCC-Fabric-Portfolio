@@ -39,14 +39,19 @@ public final class SccAutoReserve {
                 || !level.getServer().isSameThread()
                 || terminal.isRemoved() || !level.hasChunkAt(terminalPos)) return;
 
+        SccServerRecipePlanner.ReservePlan pending = pending(terminal);
+        // Idle ticks have nothing to do; fetching the view here only warmed the
+        // ten-tick cache and triggered scans. A pending plan still needs the
+        // online view before it advances, so it keeps the fetch below.
+        if (pending == null && level.getGameTime() % INTERVAL != 0L) return;
+        if (pending != null && level.getGameTime() == lastAdvanceTick) return;
+
         SccNetworkView view = SccNetworkCache.view(level, terminalPos);
         if (view == null || view.truncated() || !view.online()
                 || !view.terminals().contains(terminalPos)) return;
 
-        SccServerRecipePlanner.ReservePlan pending = pending(terminal);
         if (pending != null) {
             // At most one bounded slice per server tick, even with many terminals.
-            if (level.getGameTime() == lastAdvanceTick) return;
             lastAdvanceTick = level.getGameTime();
             SccServerRecipePlanner.BatchOutcome outcome =
                     SccServerRecipePlanner.advanceReserve(level, pending, RECIPE_BUDGET);
@@ -56,8 +61,6 @@ public final class SccAutoReserve {
             }
             return;
         }
-
-        if (level.getGameTime() % INTERVAL != 0L) return;
 
         List<OrderBook.OrderList> reserves = terminal.orderBook().lists().stream()
                 .filter(OrderBook.OrderList::topUp)

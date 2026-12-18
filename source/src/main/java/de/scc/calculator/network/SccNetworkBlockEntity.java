@@ -174,6 +174,11 @@ public abstract class SccNetworkBlockEntity extends BlockEntity implements SccHo
                 level.setBlock(worldPosition, state.setValue(SccFacadeShell.COVERED, covered), 3);
             }
         }
+        // Original NetworkBlockEntity.onLoad: a standalone part with cable arms
+        // re-derives them once the chunk (and its neighbours) are available.
+        if (level != null && !level.isClientSide && SccCableLinks.applies(getBlockState())) {
+            level.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
+        }
     }
 
     @Override

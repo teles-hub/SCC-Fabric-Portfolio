@@ -23,12 +23,14 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -59,6 +61,8 @@ public final class SccNetworkView {
     private final Storage<FluidVariant> fluidRead;
     /** Real energy endpoints behind the machine-facing supply; the power grid draws from these. */
     private final List<EnergyStorage> energyParts;
+    /** Deduplicated energy endpoints used for reads and simulated transfers. */
+    private final List<EnergyStorage> countedEnergyParts;
     /** Groups switched off by the controller ledger. Empty means every group is powered. */
     private Set<String> shed = Set.of();
     private final SccNetworkChemicalAccess chemicalTransfer;
@@ -152,7 +156,8 @@ public final class SccNetworkView {
         this.itemRead = new SccNetworkItemStorage(List.<Storage<ItemVariant>>of(), readEndpoints.stream().map(ItemEndpoint::storage).toList());
         this.fluidTransfer = new SccNetworkFluidStorage(fluidParts);
         this.fluidRead = new SccNetworkFluidStorage(countedFluidParts);
-        this.energyTransfer = new SccMachineEnergySupply(new SccNetworkEnergyStorage(countedEnergyParts));
+        this.countedEnergyParts = List.copyOf(countedEnergyParts);
+        this.energyTransfer = new SccMachineEnergySupply(new SccNetworkEnergyStorage(this.countedEnergyParts));
         this.energyParts = List.copyOf(energyParts);
         this.chemicalTransfer = new SccNetworkChemicalAccess(chemicalParts);
         this.sourceTransfer = new SccNetworkLongStore(sourceParts);
@@ -366,10 +371,12 @@ public final class SccNetworkView {
     public Map<StackKey, Long> itemContents() {
         Map<StackKey, Long> contents = new LinkedHashMap<>();
         for (StorageView<ItemVariant> view : itemRead) {
-            if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
-            ItemStack stack = view.getResource().toStack((int) Math.min(view.getAmount(), Integer.MAX_VALUE));
+            if (view.isResourceBlank()) continue;
+            long amount = view.getAmount();
+            if (amount <= 0L) continue;
+            ItemStack stack = view.getResource().toStack(1);
             StackKey key = StackKey.of(stack);
-            if (key != null) contents.merge(key, view.getAmount(), SccNetworkView::saturatedAdd);
+            if (key != null) contents.merge(key, amount, SccNetworkView::saturatedAdd);
         }
         return Collections.unmodifiableMap(contents);
     }
@@ -411,6 +418,28 @@ public final class SccNetworkView {
     }
 
     /**
+     * Counts several keys in one sweep over the read endpoints: the stack is
+     * resolved once per endpoint instead of once per key. Same matching rule as
+     * {@link #count(StackKey)}.
+     */
+    public Map<StackKey, Long> countAll(Collection<StackKey> keys) {
+        Map<StackKey, Long> totals = new HashMap<>();
+        if (keys == null || keys.isEmpty()) return totals;
+        Set<StackKey> wanted = new LinkedHashSet<>();
+        for (StackKey key : keys) if (key != null) wanted.add(key);
+        for (StackKey key : wanted) totals.put(key, 0L);
+        for (StorageView<ItemVariant> view : itemRead) {
+            if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
+            ItemStack stack = view.getResource().toStack((int) Math.min(view.getAmount(), Integer.MAX_VALUE));
+            long amount = view.getAmount();
+            for (StackKey key : wanted) {
+                if (key.matches(stack)) totals.merge(key, amount, SccNetworkView::saturatedAdd);
+            }
+        }
+        return totals;
+    }
+
+    /**
      * Stock of {@code key} plus its allowed bred/enchanted copies. Each stored
      * stack is counted once, even if the plain key would already match it
      * (the original {@code countFor}).
@@ -439,6 +468,21 @@ public final class SccNetworkView {
             if (key.matches(view.getResource().toStack(1))) return true;
         }
         return false;
+    }
+
+    /**
+     * First exact variant in readable stock matching {@code key}, or
+     * {@link ItemStack#EMPTY}. Callers use it to keep component identity when a
+     * logical key can cover several variants.
+     */
+    public ItemStack exemplar(@Nullable StackKey key) {
+        if (key == null) return ItemStack.EMPTY;
+        for (StorageView<ItemVariant> view : itemRead) {
+            if (view.isResourceBlank() || view.getAmount() <= 0L) continue;
+            ItemStack stack = view.getResource().toStack(1);
+            if (key.matches(stack)) return stack;
+        }
+        return ItemStack.EMPTY;
     }
 
     /**
@@ -687,17 +731,23 @@ public final class SccNetworkView {
         return Collections.unmodifiableMap(contents);
     }
 
-    public long energyStored() { return energyTransfer.getAmount(); }
+    /** Original {@code NetworkView.energyStored}: sum over deduplicated real stores. */
+    public long energyStored() {
+        long total = 0L;
+        for (EnergyStorage part : countedEnergyParts) total = saturatedAdd(total, part.getAmount());
+        return total;
+    }
 
     /**
      * Original {@code NetworkView.giveEnergy}: fills the connected energy stores
      * first, then the controller buffers. The machine-facing supply stays as-is.
+     * Simulated transfers walk the deduplicated list, like the original.
      */
     public long giveEnergy(long amount, boolean simulate) {
         if (amount <= 0L) return 0L;
         long moved = 0L;
         try (Transaction transaction = SccTransactions.open()) {
-            for (EnergyStorage part : energyParts) {
+            for (EnergyStorage part : simulate ? countedEnergyParts : energyParts) {
                 if (moved >= amount) break;
                 moved += part.insert(amount - moved, transaction);
             }
@@ -715,7 +765,7 @@ public final class SccNetworkView {
         if (amount <= 0L) return 0L;
         long moved = 0L;
         try (Transaction transaction = SccTransactions.open()) {
-            for (EnergyStorage part : energyParts) {
+            for (EnergyStorage part : simulate ? countedEnergyParts : energyParts) {
                 if (moved >= amount) break;
                 moved += part.extract(amount - moved, transaction);
             }
@@ -780,7 +830,7 @@ public final class SccNetworkView {
         for (SccStorageBlockEntity storage : storages) if (!storage.emptyStore()) return false;
         for (StorageView<ItemVariant> view : itemRead) if (!view.isResourceBlank() && view.getAmount() > 0L) return false;
         for (StorageView<FluidVariant> view : fluidRead) if (!view.isResourceBlank() && view.getAmount() > 0L) return false;
-        return energyTransfer.getAmount() <= 0L;
+        return energyStored() <= 0L;
     }
 
     /** The block entity at a node position plus any parts hosted by a Cable Bus there. */

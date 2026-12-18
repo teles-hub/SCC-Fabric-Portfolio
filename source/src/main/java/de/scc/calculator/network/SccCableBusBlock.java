@@ -439,17 +439,28 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
 
     @Override public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos,
                                           net.minecraft.world.phys.shapes.CollisionContext context) {
+        if (world != null && world.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus) {
+            return bus.cachedShape(state);
+        }
+        return SccFacadeShell.shape(state, armsOnly(state).optimize());
+    }
+
+    private static VoxelShape armsOnly(BlockState state) {
         VoxelShape shape = state.getValue(CABLE) ? CORE : Shapes.empty();
         for (Direction direction : DIRECTIONS) {
             if (state.getValue(propertyFor(direction))) shape = Shapes.or(shape, ARMS[direction.get3DDataValue()]);
         }
-        if (world.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus) {
-            for (Direction direction : DIRECTIONS) {
-                // Original CableBusBlock used SccParts.partShape, not the part
-                // block's own shape: hosted terminals are full blocks otherwise.
-                BlockEntity part = bus.part(direction);
-                if (part != null) shape = Shapes.or(shape, SccParts.partShape(part, direction));
-            }
+        return shape;
+    }
+
+    /** Full bus shape for one hosted-part configuration; the BE caches the result. */
+    static VoxelShape shapeOf(BlockState state, SccCableBusBlockEntity bus) {
+        VoxelShape shape = armsOnly(state);
+        for (Direction direction : DIRECTIONS) {
+            // Original CableBusBlock used SccParts.partShape, not the part
+            // block's own shape: hosted terminals are full blocks otherwise.
+            BlockEntity part = bus.part(direction);
+            if (part != null) shape = Shapes.or(shape, SccParts.partShape(part, direction));
         }
         return SccFacadeShell.shape(state, shape.optimize());
     }

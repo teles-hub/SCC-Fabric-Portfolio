@@ -52,7 +52,9 @@ public final class ClientTerminalCache {
 
     /** Original {@code accept}: stores or updates the terminal data for its position. */
     public static void accept(TerminalSnapshotPayload payload) {
-        if (payload != null) {
+        // A delta is only meaningful on top of its base; never keep one as the
+        // cached terminal state.
+        if (payload != null && payload.baseRevision() == 0) {
             GHOSTS.put(payload.pos().immutable(), payload);
         }
     }

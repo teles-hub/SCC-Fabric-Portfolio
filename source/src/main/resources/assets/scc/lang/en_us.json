@@ -6568,6 +6568,7 @@
   "screen.scc.network.deposit.partial": "Partially inserted: %s items.",
   "screen.scc.network.deposit.empty_hand": "Hold an item to insert it into the network.",
   "screen.scc.network.deposit.full": "The network has no room for this item.",
+  "screen.scc.network.deposit.denied": "You do not have permission for this action.",
   "screen.scc.network.deposit.unavailable": "Network or terminal unavailable.",
   "screen.scc.network.deposit.truncated": "Network exceeds scan limit; insertion blocked.",
   "screen.scc.network.deposit.too_far": "Move closer to the terminal.",

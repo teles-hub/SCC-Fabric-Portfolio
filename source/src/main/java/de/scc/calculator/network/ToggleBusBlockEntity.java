@@ -12,7 +12,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * <p>Hosted parts do not receive neighbour updates themselves, so the ticker
  * mirrors the redstone state onto the part state kept by the Cable Bus.</p>
  */
-public final class ToggleBusBlockEntity extends SccNetworkBlockEntity {
+public final class ToggleBusBlockEntity extends SccNetworkBlockEntity
+        implements SccCableBusParts.ConductivePart {
     public ToggleBusBlockEntity(BlockPos pos, BlockState state) {
         super(SccBlockEntities.TOGGLE_BUS.get(), pos, state);
     }

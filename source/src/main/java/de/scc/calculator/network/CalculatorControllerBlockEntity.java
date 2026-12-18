@@ -1,7 +1,7 @@
 package de.scc.calculator.network;
 
-import de.scc.calculator.SccConfig;
 import de.scc.calculator.SccLog;
+import de.scc.calculator.SccServerConfig;
 import de.scc.calculator.network.ControllerRegistry.UpgradeHost;
 import de.scc.calculator.platform.storage.SccEnergyTransferStorage;
 import net.minecraft.core.BlockPos;
@@ -214,7 +214,7 @@ public class CalculatorControllerBlockEntity extends SccNetworkBlockEntity imple
             energyStorage = new SccEnergyTransferStorage(energy);
         }
         SccNetworkView view = network();
-        int factor = SccConfig.get().powerFactor;
+        int factor = SccServerConfig.get().powerFactor;
         if (view != costView || factor != costFactor) {
             recount(view);
             costView = view;

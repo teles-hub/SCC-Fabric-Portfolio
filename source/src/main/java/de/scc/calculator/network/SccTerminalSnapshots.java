@@ -20,10 +20,11 @@ import java.util.WeakHashMap;
  * Builds the bounded server-side terminal snapshot.
  *
  * <p>The original terminal synchronised every {@code StackKey} variant and then
- * streamed deltas. The Fabric port sends one explicitly capped snapshot that is
+ * streamed deltas. The Fabric port builds one explicitly capped snapshot that is
  * small enough for a single packet and still large enough for client-side search
- * and sorting over ordinary networks. Every entry is sorted deterministically so
- * two equal networks produce the same payload.</p>
+ * and sorting over ordinary networks, and {@link TerminalSnapshotStreams} turns
+ * repeated requests into deltas against it. Every entry is sorted
+ * deterministically so two equal networks produce the same payload.</p>
  */
 public final class SccTerminalSnapshots {
     public static final int MAX_ITEMS = 2048;
@@ -36,9 +37,9 @@ public final class SccTerminalSnapshots {
     static final int INCREMENTAL_LIMIT = 256;
 
     /**
-     * Last built item entries per cached network view. The port still sends one
-     * full bounded snapshot per request (its documented protocol); this cache
-     * only avoids rebuilding display stacks and labels that did not change.
+     * Last built item entries per cached network view. Deltas are streamed per
+     * revision, but this cache still avoids rebuilding display stacks and
+     * labels that did not change since the previous build.
      */
     private static final Map<SccNetworkView, Map<String, TerminalSnapshotPayload.Entry>> LAST_ITEMS =
             new WeakHashMap<>();
@@ -46,14 +47,31 @@ public final class SccTerminalSnapshots {
     private SccTerminalSnapshots() { }
 
     public static TerminalSnapshotPayload build(SccNetworkView network, BlockPos pos, long gameTime) {
+        return build(network, pos, gameTime, (int) (gameTime & 0x7FFFFFFFL));
+    }
+
+    /**
+     * Builds the complete snapshot with an explicit wire revision. The
+     * revision is owned by {@link TerminalSnapshotStreams} when the caller
+     * streams deltas; the game-time overload keeps the original port shape for
+     * callers that do not.
+     */
+    public static TerminalSnapshotPayload build(SccNetworkView network, BlockPos pos,
+                                                long gameTime, int revision) {
         List<TerminalSnapshotPayload.Entry> entries = new ArrayList<>();
         List<TerminalSnapshotPayload.Reservation> reservations = new ArrayList<>();
         long totalEntries = 0L;
         boolean truncated = network.truncated();
 
-        List<Map.Entry<StackKey, Long>> items = new ArrayList<>(network.itemContents().entrySet());
-        items.sort(Comparator.<Map.Entry<StackKey, Long>>comparingLong(Map.Entry::getValue).reversed()
-                .thenComparing(entry -> itemLabel(entry.getKey()), String.CASE_INSENSITIVE_ORDER));
+        // Precompute the label once per entry: resolving it inside the
+        // comparator ran a display-stack + hover-name lookup per comparison.
+        record SortedItem(Map.Entry<StackKey, Long> entry, String label) { }
+        List<SortedItem> items = new ArrayList<>();
+        for (Map.Entry<StackKey, Long> entry : network.itemContents().entrySet()) {
+            items.add(new SortedItem(entry, itemLabel(entry.getKey())));
+        }
+        items.sort(Comparator.<SortedItem>comparingLong(item -> item.entry().getValue()).reversed()
+                .thenComparing(SortedItem::label, String.CASE_INSENSITIVE_ORDER));
         totalEntries += items.size();
         Map<String, TerminalSnapshotPayload.Entry> previous;
         synchronized (LAST_ITEMS) {
@@ -62,7 +80,7 @@ public final class SccTerminalSnapshots {
         List<ItemLine> visible = new ArrayList<>();
         int changedEntries = 0;
         for (int index = 0; index < items.size() && index < MAX_ITEMS; index++) {
-            Map.Entry<StackKey, Long> entry = items.get(index);
+            Map.Entry<StackKey, Long> entry = items.get(index).entry();
             StackKey key = entry.getKey();
             ItemStack display = key == null ? ItemStack.EMPTY : key.display();
             if (display == null || display.isEmpty()) continue;
@@ -105,12 +123,16 @@ public final class SccTerminalSnapshots {
         }
         if (items.size() > MAX_ITEMS) truncated = true;
 
-        List<Map.Entry<Fluid, Long>> fluids = new ArrayList<>(network.fluidContents().entrySet());
-        fluids.sort(Comparator.<Map.Entry<Fluid, Long>>comparingLong(Map.Entry::getValue).reversed()
-                .thenComparing(entry -> BuiltInRegistries.FLUID.getKey(entry.getKey()).toString()));
+        record SortedFluid(Map.Entry<Fluid, Long> entry, String id) { }
+        List<SortedFluid> fluids = new ArrayList<>();
+        for (Map.Entry<Fluid, Long> entry : network.fluidContents().entrySet()) {
+            fluids.add(new SortedFluid(entry, BuiltInRegistries.FLUID.getKey(entry.getKey()).toString()));
+        }
+        fluids.sort(Comparator.<SortedFluid>comparingLong(fluid -> fluid.entry().getValue()).reversed()
+                .thenComparing(SortedFluid::id));
         totalEntries += fluids.size();
         for (int index = 0; index < fluids.size() && index < MAX_FLUIDS; index++) {
-            Map.Entry<Fluid, Long> entry = fluids.get(index);
+            Map.Entry<Fluid, Long> entry = fluids.get(index).entry();
             Fluid fluid = entry.getKey();
             var id = BuiltInRegistries.FLUID.getKey(fluid);
             ItemStack display = ItemStack.EMPTY;
@@ -149,7 +171,6 @@ public final class SccTerminalSnapshots {
                     "soul", "Souls", souls, TerminalSnapshotPayload.KIND_SOUL, ItemStack.EMPTY));
         }
 
-        int revision = (int) (gameTime & 0x7FFFFFFFL);
         long[] slots = slotUsage(network);
         long[] fill = fillNow(network);
         return new TerminalSnapshotPayload(pos, true, revision,

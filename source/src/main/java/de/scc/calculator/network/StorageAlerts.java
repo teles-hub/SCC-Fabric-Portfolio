@@ -66,6 +66,10 @@ public final class StorageAlerts {
      */
     public static void check(SccTerminalBlockEntity terminal, SccNetworkView view) {
         if (terminal == null || view == null) return;
+        // Same gate as the six-argument check: do not sweep the storage when the
+        // figures would be discarded anyway.
+        SccServerConfig config = SccServerConfig.get();
+        if (!config.storageWarnings || !view.online()) return;
         long[] slots = slotUsage(view);
         long[] fill = fillNow(view);
         check(terminal, view, slots[0], slots[1], fill[0], fill[1]);

@@ -53,6 +53,8 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
             Direction.DOWN, Direction.UP, Direction.NORTH,
             Direction.SOUTH, Direction.WEST, Direction.EAST
     };
+    /** Original CableWiring.CABLE_SHAPES: one cached shape per arm mask. */
+    private static final VoxelShape[] SHAPES = new VoxelShape[64];
 
     public SccCableBlock(BlockBehaviour.Properties properties) {
         super(properties);
@@ -171,11 +173,21 @@ public final class SccCableBlock extends Block implements EntityBlock, SccFacade
     @Override
     public VoxelShape getShape(BlockState state, net.minecraft.world.level.BlockGetter world,
                                BlockPos pos, net.minecraft.world.phys.shapes.CollisionContext context) {
-        VoxelShape shape = CORE;
+        int mask = 0;
         for (Direction direction : DIRECTIONS) {
-            if (state.getValue(propertyFor(direction))) shape = Shapes.or(shape, armFor(direction));
+            if (state.getValue(propertyFor(direction))) mask |= 1 << direction.get3DDataValue();
         }
-        return SccFacadeShell.shape(state, shape.optimize());
+        VoxelShape shape = SHAPES[mask];
+        if (shape == null) {
+            shape = CORE;
+            for (Direction direction : DIRECTIONS) {
+                if ((mask & 1 << direction.get3DDataValue()) != 0) {
+                    shape = Shapes.or(shape, armFor(direction));
+                }
+            }
+            SHAPES[mask] = shape = shape.optimize();
+        }
+        return SccFacadeShell.shape(state, shape);
     }
 
     private static VoxelShape armFor(Direction direction) {

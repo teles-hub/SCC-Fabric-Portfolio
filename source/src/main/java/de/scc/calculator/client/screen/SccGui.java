@@ -919,8 +919,11 @@ public final class SccGui {
             if (!isFluid(entry) && !isChemical(entry) && (!isSource(entry) || !sourceAvailable)) {
                if (!isSource(entry) && !isSoul(entry)) {
                   if (entry.count() <= 0L) {
-                     if (showCraftables && canCraft(itemKey(entry))) {
-                        netBadge(graphics, font, cellX, cellY, itemKey(entry), false, true);
+                     if (showCraftables) {
+                        StackKey key = itemKey(entry);
+                        if (canCraft(key)) {
+                           netBadge(graphics, font, cellX, cellY, key, false, true);
+                        }
                      }
                   } else {
                      StackKey key = itemKey(entry);

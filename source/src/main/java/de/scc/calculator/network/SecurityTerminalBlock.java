@@ -46,25 +46,6 @@ public final class SecurityTerminalBlock extends SccWallPanelBlock {
 
     @Override protected MapCodec<? extends Block> codec() { return CODEC; }
 
-    /**
-     * Cable Bus parts live at the bus position, so the vanilla wall-panel
-     * support check would look behind the bus instead of at it. Accept the bus
-     * (and a plain cable) as support and keep the face the player clicked.
-     */
-    @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
-        Level level = context.getLevel();
-        BlockPos pos = context.getClickedPos();
-        if (level.getBlockEntity(pos) instanceof SccCableBusBlockEntity bus) {
-            Direction facing = context.getClickedFace();
-            return defaultBlockState()
-                    .setValue(BlockStateProperties.FACING, facing)
-                    .setValue(NECK, bus.hasCable())
-                    .setValue(BlockStateProperties.WATERLOGGED,
-                            level.getFluidState(pos).getType() == net.minecraft.world.level.material.Fluids.WATER);
-        }
-        return super.getStateForPlacement(context);
-    }
-
     @Nullable
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
@@ -93,7 +74,6 @@ public final class SecurityTerminalBlock extends SccWallPanelBlock {
     /** Keeps the ownership list when the terminal is broken and placed again. */
     @Override protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
         List<ItemStack> drops = new ArrayList<>(super.getDrops(state, params));
-        SccFacadeShell.addDrops(drops, params);
         BlockEntity entity = params.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
         if (!(entity instanceof SecurityTerminalBlockEntity terminal)) return drops;
         Level level = terminal.getLevel();

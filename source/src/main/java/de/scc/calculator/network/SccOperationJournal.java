@@ -33,6 +33,7 @@ public final class SccOperationJournal {
     }
 
     public synchronized List<Entry> entries() { return List.copyOf(entries.values()); }
+    public synchronized boolean isEmpty() { return entries.isEmpty(); }
     public synchronized Entry byOperationId(String operationId) { return entries.get(operationId); }
 
     /** Write-ahead intent. Repeating the exact same ID/payload is idempotent. */

@@ -96,12 +96,10 @@ public final class SccBulkItemStorage extends SnapshotParticipant<SccItemStore.S
     private final class VariantView implements StorageView<ItemVariant> {
         private final ItemVariant variant;
         private final ItemStack exemplar;
-        private final StackKey key;
 
         private VariantView(ItemVariant variant, ItemStack exemplar) {
             this.variant = variant;
             this.exemplar = exemplar;
-            this.key = StackKey.of(exemplar);
         }
 
         @Override
@@ -112,7 +110,7 @@ public final class SccBulkItemStorage extends SnapshotParticipant<SccItemStore.S
 
         @Override
         public boolean isResourceBlank() {
-            return key == null || store.count(key) <= 0L;
+            return store.countExact(exemplar) <= 0L;
         }
 
         @Override
@@ -122,7 +120,7 @@ public final class SccBulkItemStorage extends SnapshotParticipant<SccItemStore.S
 
         @Override
         public long getAmount() {
-            return key == null ? 0L : store.count(key);
+            return store.countExact(exemplar);
         }
 
         @Override

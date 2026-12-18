@@ -37,12 +37,13 @@ import java.util.List;
 public class SccRedstoneEmitterBlock extends Block implements EntityBlock, SimpleWaterloggedBlock, SccFacadeFaces {
     public static final MapCodec<SccRedstoneEmitterBlock> CODEC = simpleCodec(SccRedstoneEmitterBlock::new);
     public static final BooleanProperty LIT = BooleanProperty.create("lit");
-    public static final BooleanProperty NORTH = BooleanProperty.create("north");
-    public static final BooleanProperty EAST = BooleanProperty.create("east");
-    public static final BooleanProperty SOUTH = BooleanProperty.create("south");
-    public static final BooleanProperty WEST = BooleanProperty.create("west");
-    public static final BooleanProperty UP = BooleanProperty.create("up");
-    public static final BooleanProperty DOWN = BooleanProperty.create("down");
+    /** Same property instances as the cable, so panel shapes see the emitter's arms. */
+    public static final BooleanProperty NORTH = SccCableBlock.NORTH;
+    public static final BooleanProperty EAST = SccCableBlock.EAST;
+    public static final BooleanProperty SOUTH = SccCableBlock.SOUTH;
+    public static final BooleanProperty WEST = SccCableBlock.WEST;
+    public static final BooleanProperty UP = SccCableBlock.UP;
+    public static final BooleanProperty DOWN = SccCableBlock.DOWN;
     public static final BooleanProperty COVERED = SccFacadeShell.COVERED;
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
     private static final Direction[] DIRECTIONS = Direction.values();
@@ -111,7 +112,7 @@ public class SccRedstoneEmitterBlock extends Block implements EntityBlock, Simpl
 
     @Override public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                           net.minecraft.world.phys.shapes.CollisionContext context) {
-        return SccFacadeShell.shape(state, BODY);
+        return SccCableLinks.shape(BODY, state);
     }
 
     @Override protected List<net.minecraft.world.item.ItemStack> getDrops(BlockState state, LootParams.Builder params) {

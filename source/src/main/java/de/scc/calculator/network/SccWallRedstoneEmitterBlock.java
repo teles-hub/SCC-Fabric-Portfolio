@@ -41,16 +41,7 @@ public final class SccWallRedstoneEmitterBlock extends SccRedstoneEmitterBlock {
     }
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
-        Direction facing = context.getClickedFace();
-        BlockState state = defaultBlockState().setValue(FACING, facing)
-                .setValue(WATERLOGGED, context.getLevel().getFluidState(context.getClickedPos()).getType()
-                        == net.minecraft.world.level.material.Fluids.WATER);
-        for (Direction direction : Direction.values()) {
-            state = state.setValue(propertyFor(direction),
-                    SccCableBusBlock.hasNetworkPort(context.getLevel(),
-                            context.getClickedPos().relative(direction), direction.getOpposite()));
-        }
-        return state;
+        return SccWallPanel.place(defaultBlockState(), context);
     }
 
     @Override protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor,

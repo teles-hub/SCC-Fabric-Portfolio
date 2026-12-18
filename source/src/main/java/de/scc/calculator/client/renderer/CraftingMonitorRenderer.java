@@ -24,6 +24,8 @@ import net.minecraft.world.level.block.Block;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * World renderer for the crafting monitor face, ported from SCC 1.7.1.
@@ -42,11 +44,24 @@ public final class CraftingMonitorRenderer implements BlockEntityRenderer<Crafti
     private final Font font;
     private final ItemRenderer items;
     private final BlockRenderDispatcher blocks;
+    /** Parsed job lines per monitor: the string only changes on a block-entity sync. */
+    private final Map<CraftingMonitorBlockEntity, Parsed> parsed = new WeakHashMap<>();
+    private static final String PAD = " ".repeat(12);
+
+    private record Parsed(String lines, List<Job> jobs) { }
 
     public CraftingMonitorRenderer(BlockEntityRendererProvider.Context context) {
         this.font = context.getFont();
         this.items = context.getItemRenderer();
         this.blocks = context.getBlockRenderDispatcher();
+    }
+
+    private List<Job> jobs(CraftingMonitorBlockEntity entity) {
+        Parsed cached = parsed.get(entity);
+        if (cached != null && cached.lines().equals(entity.lines())) return cached.jobs();
+        List<Job> jobs = parse(entity.lines());
+        parsed.put(entity, new Parsed(entity.lines(), jobs));
+        return jobs;
     }
 
     private static List<Job> parse(String lines) {
@@ -80,7 +95,7 @@ public final class CraftingMonitorRenderer implements BlockEntityRenderer<Crafti
         if (facing == null) return;
         int width = wall == null ? 1 : wall.width();
         int height = wall == null ? 1 : wall.height();
-        List<Job> jobs = parse(entity.lines());
+        List<Job> jobs = jobs(entity);
 
         pose.pushPose();
         try {
@@ -94,7 +109,7 @@ public final class CraftingMonitorRenderer implements BlockEntityRenderer<Crafti
                 pose.translate(-0.5F, 0.5F, -0.001F);
                 pose.scale(UNIT, -UNIT, UNIT);
                 var matrix = pose.last().pose();
-                String spaces = " ".repeat(12);
+                String spaces = PAD;
                 for (int y = 8; y < 56; y += 8) {
                     font.drawInBatch(spaces, 8.0F, y, 0, false, matrix, buffers,
                             Font.DisplayMode.NORMAL, SccGui.SCREEN_BG, 15728880);

@@ -4,6 +4,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 
 /** Original SCC wall-panel orientation properties, independent of NeoForge. */
@@ -31,6 +32,18 @@ public final class SccPanelProps {
     public static BlockState inHost(BlockState state, boolean hasCable) {
         if (state.hasProperty(NECK)) state = state.setValue(NECK, hasCable && !flipped(state));
         return state;
+    }
+
+    /**
+     * Original {@code CableBusBlockEntity.partStateOf}: a hosted part hides its
+     * own cable arms, cover and water; the bus owns that wiring.
+     */
+    public static BlockState hosted(BlockState state, boolean hasCable) {
+        if (SccCableLinks.applies(state)) state = SccCableLinks.off(state);
+        if (state.hasProperty(BlockStateProperties.WATERLOGGED)) {
+            state = state.setValue(BlockStateProperties.WATERLOGGED, false);
+        }
+        return inHost(state, hasCable);
     }
 
     /** Panel depth in pixels: monitors and connectors are one pixel thicker than a plain wall panel. */

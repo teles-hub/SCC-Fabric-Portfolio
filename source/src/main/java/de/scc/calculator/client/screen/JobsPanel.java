@@ -182,6 +182,14 @@ public final class JobsPanel {
       }
    }
 
+   /** Drops the retained panel on disconnect without running its close callback. */
+   public static void reset() {
+      if (active != null) {
+         active.open = false;
+         active = null;
+      }
+   }
+
    private static String tr(String var0, Object... var1) {
       return Component.translatable(var0, var1).getString();
    }
@@ -359,10 +367,14 @@ public final class JobsPanel {
    private void readLocal(Level var1, BlockPos var2) {
       this.notes.clear();
       if (var1.getBlockEntity(var2) instanceof SccNetworkBlockEntity) {
-         SccNetworkView var3;
-         try {
-            var3 = SccNetworkScanner.scan(var1, var2);
-         } catch (Throwable var9) {
+         // Reuse the terminal screen's single client view instead of scanning
+         // the whole network again on the render thread.
+         if (!(Minecraft.getInstance().screen instanceof SccNetworkTerminalScreen<?> screen)
+               || !var2.equals(screen.terminalPos())) {
+            return;
+         }
+         SccNetworkView var3 = screen.clientNetwork();
+         if (var3 == null) {
             return;
          }
 

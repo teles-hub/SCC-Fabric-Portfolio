@@ -131,6 +131,10 @@ public final class SccRequesterMenu extends AbstractContainerMenu {
         if (player.level().isClientSide) return true;
         SccRequesterBlockEntity requester = requester();
         if (requester == null || !stillValid(player)) return false;
+        // Port hardening (documented divergence): the original RequesterMenu
+        // trusts the BUILD check done when the menu opened. Revalidate it on
+        // every mutation so a player who loses BUILD cannot keep editing rules.
+        if (!SccSecurity.check(player, requester.network(), SccSecurity.Right.BUILD)) return true;
 
         if (id == ACTION_QUIET) {
             requester.toggleQuiet();

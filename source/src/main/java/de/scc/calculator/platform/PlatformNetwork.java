@@ -17,6 +17,8 @@ import de.scc.calculator.network.SccNetworkView;
 import de.scc.calculator.network.SccTerminalBlockEntity;
 import de.scc.calculator.network.SccTerminalMenus;
 import de.scc.calculator.network.SccTerminalSnapshots;
+import de.scc.calculator.network.TerminalSnapshotDeltas;
+import de.scc.calculator.network.TerminalSnapshotStreams;
 import de.scc.calculator.network.OrderBook;
 import de.scc.calculator.network.OrderTimeouts;
 import de.scc.calculator.network.ScannerContents;
@@ -35,6 +37,9 @@ import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.InteractionHand;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorageUtil;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
+import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
 import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
 import team.reborn.energy.api.EnergyStorage;
 import team.reborn.energy.api.EnergyStorageUtil;
@@ -302,6 +307,8 @@ public final class PlatformNetwork {
         if (hostLevel == null || !hostLevel.hasChunkAt(pos)) return;
         SccTerminalBlockEntity terminal = SccTerminalBlockEntity.findAt(hostLevel, pos);
         if (terminal == null) return;
+        // Original ControllerUpgradePayload: BUILD rights on the controller network.
+        if (!SccSecurity.check(player, SccNetworkCache.view(hostLevel, pos), SccSecurity.Right.BUILD)) return;
         String request = payload.tier();
         if (request.startsWith("?")) {
             de.scc.calculator.network.SccTier target =
@@ -349,32 +356,73 @@ public final class PlatformNetwork {
         long now = System.nanoTime();
         Long previous = LAST_STORAGE_OVERVIEW_REQUEST.put(player.getUUID(), now);
         if (previous != null && now - previous < 150_000_000L) return;
+        // Port-only read payload (the original has no equivalent): the panel
+        // shows stored contents, so it needs the same TAKE right as the
+        // terminal/monitor interfaces.
+        ServerLevel level = networkLevel(player, pos);
+        if (level == null || !level.hasChunkAt(pos)) return;
+        if (!SccSecurity.check(player, SccNetworkCache.view(level, pos), SccSecurity.Right.TAKE)) return;
         sendStorageOverview(player, pos, request.pageIndex());
     }
 
     private static void handleTerminalSnapshotRequest(TerminalSnapshotRequestPayload request,
                                                       ServerPlayer player) {
         BlockPos pos = request.pos();
+        UUID playerId = player.getUUID();
         if (!withinTerminalRange(player, pos)) {
+            TerminalSnapshotStreams.reset(playerId);
             sendToPlayer(player, TerminalSnapshotPayload.unavailable(pos));
             return;
         }
         long now = System.nanoTime();
-        Long previous = LAST_TERMINAL_SNAPSHOT_REQUEST.put(player.getUUID(), now);
+        Long previous = LAST_TERMINAL_SNAPSHOT_REQUEST.put(playerId, now);
         if (previous != null && now - previous < 200_000_000L) return;
 
         ServerLevel level = networkLevel(player, pos);
         if (level == null || !level.hasChunkAt(pos)) {
+            TerminalSnapshotStreams.reset(playerId);
             sendToPlayer(player, TerminalSnapshotPayload.unavailable(pos));
             return;
         }
         SccNetworkView network = SccNetworkCache.view(level, pos);
         if (network.nodeCount() == 0) {
+            TerminalSnapshotStreams.reset(playerId);
+            sendToPlayer(player, TerminalSnapshotPayload.unavailable(pos));
+            return;
+        }
+        // Port-only read payload (the original has no equivalent): reading the
+        // network contents requires the same TAKE right as the terminal/monitor.
+        if (!SccSecurity.check(player, network, SccSecurity.Right.TAKE)) {
+            TerminalSnapshotStreams.reset(playerId);
             sendToPlayer(player, TerminalSnapshotPayload.unavailable(pos));
             return;
         }
 
-        sendToPlayer(player, SccTerminalSnapshots.build(network, pos, level.getGameTime()));
+        // Original SCC streamed deltas after a full sync. The stream keeps the
+        // last revision sent to this player; a request that names it gets a
+        // delta, anything else a complete bounded snapshot.
+        TerminalSnapshotStreams.StreamKey key = new TerminalSnapshotStreams.StreamKey(
+                level.dimension().location().toString(), pos);
+        int streamRevision = TerminalSnapshotStreams.nextRevision(playerId, key, now);
+        int revision = streamRevision <= 0 ? 1 : streamRevision + 1;
+        TerminalSnapshotPayload full = SccTerminalSnapshots.build(
+                network, pos, level.getGameTime(), revision);
+        TerminalSnapshotStreams.Stored base = streamRevision <= 0
+                ? null : TerminalSnapshotStreams.current(playerId, key);
+        if (base == null || base.revision() != streamRevision
+                || request.baseRevision() != streamRevision) {
+            // Fit before both: the retained delta base must equal what the client received.
+            TerminalSnapshotPayload fitted = TerminalSnapshotPayload.fit(full, level.registryAccess());
+            sendToPlayer(player, fitted);
+            TerminalSnapshotStreams.remember(playerId, key, revision, fitted);
+            return;
+        }
+        TerminalSnapshotPayload delta = TerminalSnapshotDeltas.diff(full, streamRevision, revision,
+                base.counts(), base.kinds(), base.reservations(), base.headerStamp());
+        if (delta == null) return;
+        TerminalSnapshotPayload fitted = TerminalSnapshotPayload.fit(delta, level.registryAccess());
+        sendToPlayer(player, fitted);
+        TerminalSnapshotStreams.remember(playerId, key, revision, fitted);
     }
 
     private static void handleScannerRefresh(ScannerRefreshPayload request, ServerPlayer player) {
@@ -484,6 +532,8 @@ public final class PlatformNetwork {
         if (previous != null && now - previous < 250_000_000L) return;
         BreakingCalculatorBlockEntity calculator = BreakingCalculatorBlockEntity.findAt(player.level(), pos);
         if (calculator == null) return;
+        // Original ConnectorFilterPayload: filter edits require BUILD.
+        if (!SccSecurity.check(player, calculator.network(), SccSecurity.Right.BUILD)) return;
         calculator.setFilterEntry(payload.slot(), payload.entry().isEmpty() ? null : payload.entry());
     }
 
@@ -579,6 +629,10 @@ public final class PlatformNetwork {
             sendActionResult(player, pos, "truncated", 0L);
             return;
         }
+        if (!SccSecurity.check(player, network, SccSecurity.Right.PUT)) {
+            sendActionResult(player, pos, "denied", 0L);
+            return;
+        }
 
         ItemStack held = player.getMainHandItem();
         if (held == null || held.isEmpty()) {
@@ -626,14 +680,18 @@ public final class PlatformNetwork {
             sendActionResult(player, pos, "truncated", 0L);
             return;
         }
+        if (!SccSecurity.check(player, network, SccSecurity.Right.TAKE)) {
+            sendActionResult(player, pos, "denied", 0L);
+            return;
+        }
 
         StackKey key;
         ItemStack single;
         try {
             key = StackKey.decode(request.variantKey());
             if (key == null || key.item() == null) throw new IllegalArgumentException("Invalid item key");
-            single = key.stack(1);
-            if (single == null || single.isEmpty()) throw new IllegalArgumentException("Invalid item variant");
+            single = network.exemplar(key);
+            if (single.isEmpty()) throw new IllegalArgumentException("Invalid item variant");
         } catch (RuntimeException invalidKey) {
             sendActionResult(player, pos, "not_found", 0L);
             return;
@@ -650,7 +708,7 @@ public final class PlatformNetwork {
         }
         ItemStack carried = menu.getCarried();
         boolean cursorTarget = carried.isEmpty()
-                || (StackKey.of(carried) != null && StackKey.of(carried).equals(key)
+                || (ItemStack.isSameItemSameComponents(carried, single)
                 && carried.getCount() < maxStack);
         if (!carried.isEmpty() && cursorTarget) {
             requested = Math.min(requested, maxStack - carried.getCount());
@@ -663,7 +721,7 @@ public final class PlatformNetwork {
                 long moved = network.itemTransferStorage().extract(ItemVariant.of(single), chunk, transaction);
                 if (moved <= 0L) break;
                 taken = taken.isEmpty()
-                        ? key.stack((int) moved)
+                        ? single.copyWithCount((int) moved)
                         : taken.copyWithCount(taken.getCount() + (int) moved);
                 extracted += moved;
                 remaining -= moved;
@@ -716,6 +774,27 @@ public final class PlatformNetwork {
             return;
         }
 
+        // Filling the held container drains the network (TAKE); emptying it
+        // stores fluid (PUT). When both directions are possible, require both
+        // rights (fail closed) because the helper tries fill first, then drain.
+        Storage<FluidVariant> heldFluid = ContainerItemContext.ofPlayerHand(player, InteractionHand.MAIN_HAND)
+                .find(FluidStorage.ITEM);
+        if (heldFluid == null) {
+            sendActionResult(player, pos, "fluid_unavailable", 0L);
+            return;
+        }
+        boolean canAccept = false;
+        boolean canGive = false;
+        for (net.fabricmc.fabric.api.transfer.v1.storage.StorageView<FluidVariant> view : heldFluid) {
+            if (view.getAmount() < view.getCapacity()) canAccept = true;
+            if (view.getAmount() > 0L) canGive = true;
+        }
+        if ((canAccept && !SccSecurity.check(player, network, SccSecurity.Right.TAKE))
+                || (canGive && !SccSecurity.check(player, network, SccSecurity.Right.PUT))) {
+            sendActionResult(player, pos, "denied", 0L);
+            return;
+        }
+
         // Fabric's helper checks the main-hand item's FluidStorage API, tries to fill
         // the container from the network first, then empties it into the network.
         // It owns the inventory exchange and transaction semantics (including buckets).
@@ -754,6 +833,15 @@ public final class PlatformNetwork {
                 .find(EnergyStorage.ITEM);
         if (heldStorage == null) {
             sendActionResult(player, pos, "energy_unavailable", 0L);
+            return;
+        }
+        // Charging the held item takes energy from the network (TAKE); discharging
+        // it stores energy (PUT). Require every right the attempted direction uses.
+        boolean canChargeHeld = heldStorage.getAmount() < heldStorage.getCapacity();
+        boolean canDischargeHeld = heldStorage.getAmount() > 0L;
+        if ((canChargeHeld && !SccSecurity.check(player, network, SccSecurity.Right.TAKE))
+                || (canDischargeHeld && !SccSecurity.check(player, network, SccSecurity.Right.PUT))) {
+            sendActionResult(player, pos, "denied", 0L);
             return;
         }
 
@@ -1006,6 +1094,12 @@ public final class PlatformNetwork {
             sendActionResult(player, pos, "job_network_unavailable", 0L);
             return;
         }
+        if (("plan".equals(request.action()) || "cancel".equals(request.action()))
+                && !SccSecurity.check(player, network, SccSecurity.Right.ORDER)) {
+            sendActionResult(player, pos, "denied", 0L);
+            sendToPlayer(player, CraftJobSyncPayload.from(pos, terminal.craftJobs(), player.getUUID()));
+            return;
+        }
 
         String status = "job_unavailable";
         if ("plan".equals(request.action())) {
@@ -1014,12 +1108,12 @@ public final class PlatformNetwork {
             status = outcome.status();
         } else if ("cancel".equals(request.action())) {
             SccCraftJobQueue.Job job = terminal.craftJobs().byId(request.jobId());
-            if (job == null) status = "job_not_found";
+            if (job == null || job.terminal()) status = "job_not_found";
             else if (!player.getUUID().toString().equals(job.owner())) status = "job_not_owner";
             else if (terminal.craftJobs().cancel(request.jobId(), player.getUUID(), level.getGameTime())) {
                 terminal.setChanged();
                 status = "job_cancelled";
-            } else status = "job_not_found";
+            } else status = "job_unavailable"; // an active escrow blocks an unsafe cancel
         } else if ("sync".equals(request.action())) {
             status = "job_ready";
         }
@@ -1047,6 +1141,10 @@ public final class PlatformNetwork {
         SccTerminalBlockEntity terminal = level != null && level.hasChunkAt(pos)
                 ? SccTerminalBlockEntity.findAt(level, pos) : null;
         if (terminal == null) return;
+        if (!SccSecurity.check(player, SccNetworkCache.view(level, pos), SccSecurity.Right.ORDER)) {
+            sendActionResult(player, pos, "denied", 0L);
+            return;
+        }
 
         OrderBook.Line line = planLine(payload.plan());
         if (line == null) {
@@ -1094,6 +1192,8 @@ public final class PlatformNetwork {
 
     public static void clearPlayerSession(UUID playerId) {
         if (playerId != null) {
+            TerminalSnapshotStreams.reset(playerId);
+            SccBig.clearPlayer(playerId);
             LAST_STORAGE_OVERVIEW_REQUEST.remove(playerId);
             LAST_NETWORK_DEPOSIT_REQUEST.remove(playerId);
             LAST_NETWORK_WITHDRAW_REQUEST.remove(playerId);
@@ -1106,10 +1206,18 @@ public final class PlatformNetwork {
             LAST_TERMINAL_SNAPSHOT_REQUEST.remove(playerId);
             LAST_TERMINAL_LAYOUT_REQUEST.remove(playerId);
             LAST_CONTROLLER_UPGRADE_REQUEST.remove(playerId);
+            LAST_SCANNER_REQUEST.remove(playerId);
+            LAST_CONNECTOR_FILTER.remove(playerId);
+            LAST_BREAKING_FILTER_REQUEST.remove(playerId);
+            LAST_DESIGN_BRUSH_REQUEST.remove(playerId);
+            LAST_REPORT_REQUEST.remove(playerId);
+            LAST_CONTROLLER_CONFIG_REQUEST.remove(playerId);
         }
     }
 
     public static void clearSessionState() {
+        TerminalSnapshotStreams.clear();
+        SccBig.clearAll();
         LAST_STORAGE_OVERVIEW_REQUEST.clear();
         LAST_NETWORK_DEPOSIT_REQUEST.clear();
         LAST_NETWORK_WITHDRAW_REQUEST.clear();
@@ -1122,6 +1230,12 @@ public final class PlatformNetwork {
         LAST_TERMINAL_SNAPSHOT_REQUEST.clear();
         LAST_TERMINAL_LAYOUT_REQUEST.clear();
         LAST_CONTROLLER_UPGRADE_REQUEST.clear();
+        LAST_SCANNER_REQUEST.clear();
+        LAST_CONNECTOR_FILTER.clear();
+        LAST_BREAKING_FILTER_REQUEST.clear();
+        LAST_DESIGN_BRUSH_REQUEST.clear();
+        LAST_REPORT_REQUEST.clear();
+        LAST_CONTROLLER_CONFIG_REQUEST.clear();
     }
 
     public static <T extends CustomPacketPayload> void registerC2S(

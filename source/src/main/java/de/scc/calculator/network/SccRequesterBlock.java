@@ -92,7 +92,10 @@ public final class SccRequesterBlock extends HorizontalDirectionalBlock implemen
                                                           Player player, BlockHitResult hit) {
         if (level.isClientSide) return InteractionResult.SUCCESS;
         if (!(player instanceof ServerPlayer serverPlayer)) return InteractionResult.PASS;
-        if (!(level.getBlockEntity(pos) instanceof SccRequesterBlockEntity)) return InteractionResult.PASS;
+        if (!(level.getBlockEntity(pos) instanceof SccRequesterBlockEntity requester)) return InteractionResult.PASS;
+        if (!SccSecurity.check(serverPlayer, requester.network(), SccSecurity.Right.BUILD)) {
+            return InteractionResult.CONSUME;
+        }
         SimpleMenuProvider provider = new SimpleMenuProvider(
                 (containerId, inventory, user) -> new SccRequesterMenu(containerId, inventory, pos),
                 Component.translatable("scc.gui.requester.title"));

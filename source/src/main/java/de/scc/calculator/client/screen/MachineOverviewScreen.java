@@ -50,6 +50,10 @@ public class MachineOverviewScreen extends SccPanelScreen {
    private int listW;
    private int listH;
    private int scroll;
+   private int builtRevision = Integer.MIN_VALUE;
+   private int builtFilter = -1;
+   private int builtSort = -1;
+   private BlockPos builtPlayer;
 
    public MachineOverviewScreen(SccNetworkTerminalScreen<?> parent, BlockPos terminal) {
       super(Component.translatable("scc.gui.machines.title"));
@@ -128,6 +132,17 @@ public class MachineOverviewScreen extends SccPanelScreen {
       return distance;
    }
 
+   /** Rebuilds only when the server list, the filter or the sort actually changed. */
+   private void ensureList() {
+      BlockPos player = Minecraft.getInstance().player == null
+            ? BlockPos.ZERO : Minecraft.getInstance().player.blockPosition();
+      if (MachineStatusClient.revision() == builtRevision && filter == builtFilter
+            && sort == builtSort && (sort != 2 || player.equals(builtPlayer))) {
+         return;
+      }
+      rebuildList();
+   }
+
    private void rebuildList() {
       this.shown.clear();
 
@@ -152,6 +167,11 @@ public class MachineOverviewScreen extends SccPanelScreen {
 
       int maxScroll = Math.max(0, this.shown.size() - this.listH / ROW);
       this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
+      this.builtRevision = MachineStatusClient.revision();
+      this.builtFilter = filter;
+      this.builtSort = sort;
+      this.builtPlayer = Minecraft.getInstance().player == null
+            ? BlockPos.ZERO : Minecraft.getInstance().player.blockPosition();
    }
 
    private int rowAt(double mouseX, double mouseY) {
@@ -186,7 +206,7 @@ public class MachineOverviewScreen extends SccPanelScreen {
    @Override
    protected void sccRender(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
       this.renderBackground(graphics, mouseX, mouseY, partialTick);
-      this.rebuildList();
+      this.ensureList();
       SccGui.panel(graphics, this.left, this.top, this.panelW, this.panelH, SccGui.BG);
       SccGui.header(graphics, this.left + 1, this.top + 1, this.panelW - 2, 18);
       graphics.drawString(this.font, tr("scc.gui.machines.title"), this.left + 8, this.top + 6,

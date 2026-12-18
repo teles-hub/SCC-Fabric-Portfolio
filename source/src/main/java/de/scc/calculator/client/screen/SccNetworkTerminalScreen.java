@@ -35,6 +35,7 @@ import de.scc.calculator.network.SccTerminalBlockEntity;
 import de.scc.calculator.network.SccTerminalMenu;
 import de.scc.calculator.network.SccTerminalView;
 import de.scc.calculator.network.SubstanceItem;
+import de.scc.calculator.network.payload.CraftJobSyncPayload;
 import de.scc.calculator.network.payload.LocatePayload;
 import de.scc.calculator.network.payload.LocateSearchPayload;
 import de.scc.calculator.network.payload.NetworkActionResultPayload;
@@ -210,6 +211,24 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    @Nullable
    private TerminalSnapshotPayload netSigFrom;
    private long netSig;
+   private static final long CLIENT_NETWORK_MS = 500L;
+   private SccNetworkView clientNetwork;
+   private long clientNetworkAt;
+   private String clientMachines = "";
+   private int clientCrafters;
+   private TerminalSnapshotPayload amountFrom;
+   private long amountSource;
+   private long amountSoul;
+   private static final long JOB_REPORT_MS = 100L;
+   @Nullable
+   private CraftJobSyncPayload jobReportFrom;
+   private long jobReportAt;
+   private String jobReportCache = "";
+   /** Last bounded craft-job summary for this screen; kept across screen rebuilds until disconnect. */
+   @Nullable
+   private CraftJobSyncPayload craftJobSync;
+   @Nullable
+   private static CraftJobSyncPayload lastCraftJobSync;
    @Nullable
    private static StackKey pendingOrder;
    private static long pendingAt;
@@ -394,11 +413,14 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          this.setFocused(this.search);
       }
 
+      this.craftJobSync = lastCraftJobSync != null
+            && lastCraftJobSync.pos().equals(this.terminalPos()) ? lastCraftJobSync : null;
       this.buildTabs();
       this.takePendingOrder();
       OrderBookClient.refresh(this.terminalPos(), false);
       RecentOrdersClient.request();
-      PlatformNetworkClient.requestTerminalSnapshot(this.terminalPos());
+      PlatformNetworkClient.requestTerminalSnapshot(this.terminalPos(), this.baseRevision());
+      PlatformNetworkClient.requestCraftJobs(this.terminalPos());
       this.openedAt = Util.getMillis();
       lastOpen = this;
    }
@@ -482,8 +504,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          }).help(tr("scc.gui.terminal.reanalyse.tip")).alert(true));
       }
 
-      SccTerminalBlockEntity terminal = this.terminal();
-      boolean hasJob = terminal != null && (this.activeJob() != null || this.queuedJobs() > 0);
+      boolean hasJob = this.activeJob() != null || this.queuedJobs() > 0;
       if (hasJob) {
          entries.add(TerminalBar.entry("stop", "cross", tr("scc.gui.terminal.bar.stop"), () -> {
             this.send(2000008);
@@ -663,6 +684,11 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       return this.snapshot == null ? 0L : this.snapshot.revision();
    }
 
+   /** Base revision for the next request: 0 when this screen has no complete snapshot yet. */
+   private int baseRevision() {
+      return this.snapshot == null ? 0 : this.snapshot.revision();
+   }
+
    public Map<StackKey, Long> devStock() {
       return this.stock();
    }
@@ -728,8 +754,8 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
 
       SccTerminalBlockEntity terminal = this.terminal();
       if (terminal != null) {
-         SccNetworkView view = terminal.network();
-         CraftSim.setNetworkText(machinesText(view), !view.crafters().isEmpty());
+         this.clientNetwork();
+         CraftSim.setNetworkText(this.clientMachines, this.clientCrafters > 0);
       } else {
          CraftSim.setNetworkText("", false);
       }
@@ -913,10 +939,10 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       hash = hash * 31L + (hidden == null ? 0 : hidden.hashCode());
       hash = hash * 31L + this.crafterCount();
       hash = hash * 31L + this.networkSignature();
-      long source = this.amountOf(TerminalSnapshotPayload.KIND_SOURCE);
+      long source = this.cachedAmountOf(TerminalSnapshotPayload.KIND_SOURCE);
       hash = hash * 31L + source / 100L;
       hash = hash * 31L + (source > 0L ? 1 : 2);
-      long souls = this.amountOf(TerminalSnapshotPayload.KIND_SOUL);
+      long souls = this.cachedAmountOf(TerminalSnapshotPayload.KIND_SOUL);
       hash = hash * 31L + Long.hashCode(souls);
       hash = hash * 31L + (souls > 0L ? 1 : 2);
       RecipeBook book = AnalysisManager.get().book();
@@ -937,9 +963,39 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       return amount;
    }
 
-   private int crafterCount() {
+   /** Source/soul totals are rebuilt only when a new snapshot arrives. */
+   private long cachedAmountOf(int kind) {
+      if (this.snapshot != this.amountFrom) {
+         this.amountFrom = this.snapshot;
+         this.amountSource = this.snapshot == null
+               ? 0L : this.amountOf(TerminalSnapshotPayload.KIND_SOURCE);
+         this.amountSoul = this.snapshot == null
+               ? 0L : this.amountOf(TerminalSnapshotPayload.KIND_SOUL);
+      }
+      if (kind == TerminalSnapshotPayload.KIND_SOURCE) return this.amountSource;
+      if (kind == TerminalSnapshotPayload.KIND_SOUL) return this.amountSoul;
+      return this.amountOf(kind);
+   }
+
+   /**
+    * The client has no server-side network cache: {@code terminal.network()}
+    * rescans the graph on every call. The craftable flag only needs the crafter
+    * set at snapshot cadence, so keep one scan per half second.
+    */
+   SccNetworkView clientNetwork() {
+      long now = Util.getMillis();
+      if (now - this.clientNetworkAt < CLIENT_NETWORK_MS) return this.clientNetwork;
+      this.clientNetworkAt = now;
       SccTerminalBlockEntity terminal = this.terminal();
-      return terminal == null ? 0 : terminal.network().crafters().size();
+      this.clientNetwork = terminal == null ? null : terminal.network();
+      this.clientMachines = this.clientNetwork == null ? "" : machinesText(this.clientNetwork);
+      this.clientCrafters = this.clientNetwork == null ? 0 : this.clientNetwork.crafters().size();
+      return this.clientNetwork;
+   }
+
+   private int crafterCount() {
+      this.clientNetwork();
+      return this.clientCrafters;
    }
 
    /** Machine tokens for {@link CraftSim#setNetworkText(String, boolean)}. */
@@ -1288,9 +1344,12 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          this.headerNotice = null;
       }
       // Port necessity: periodic snapshot refresh replaces the original live sync.
+      // The craft-job summary rides the same 20-tick cadence (1/s, under the
+      // server's 500 ms request throttle).
       if (++this.refreshTicks >= 20) {
          this.refreshTicks = 0;
-         PlatformNetworkClient.requestTerminalSnapshot(this.terminalPos());
+         PlatformNetworkClient.requestTerminalSnapshot(this.terminalPos(), this.baseRevision());
+         PlatformNetworkClient.requestCraftJobs(this.terminalPos());
       }
       JeiTransfer.Recipe recipe = JeiTransfer.take(this.menu.containerId);
       if (recipe != null && !recipe.mainOutput().isEmpty()) {
@@ -1300,11 +1359,11 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
 
    @Nullable
    protected String jobLine() {
-      SccCraftJobQueue.Job job = this.activeJob();
+      CraftJobSyncPayload.Summary job = this.activeJob();
       if (job == null) {
          return null;
       }
-      SccCraftJobQueue.Status status = jobStatus(job);
+      SccCraftJobQueue.Status status = statusOf(job.status());
       String reason = jobReason(status);
       String line = Component.translatable("scc.gui.terminal.job",
             Math.min(job.completedSteps() + 1, job.stepCount()), job.stepCount(),
@@ -1316,14 +1375,16 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       return line;
    }
 
+   /** Bounded summaries of the latest craft jobs, sent by the server for this terminal. */
+   private List<CraftJobSyncPayload.Summary> syncedJobs() {
+      CraftJobSyncPayload payload = this.craftJobSync;
+      return payload == null ? List.of() : payload.jobs();
+   }
+
    @Nullable
-   private SccCraftJobQueue.Job activeJob() {
-      SccTerminalBlockEntity terminal = this.terminal();
-      if (terminal == null) {
-         return null;
-      }
-      for (SccCraftJobQueue.Job job : terminal.craftJobs().jobs()) {
-         SccCraftJobQueue.Status status = jobStatus(job);
+   private CraftJobSyncPayload.Summary activeJob() {
+      for (CraftJobSyncPayload.Summary job : this.syncedJobs()) {
+         SccCraftJobQueue.Status status = statusOf(job.status());
          if (status != SccCraftJobQueue.Status.COMPLETED
                && status != SccCraftJobQueue.Status.CANCELLED
                && status != SccCraftJobQueue.Status.FAILED) {
@@ -1334,13 +1395,9 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    }
 
    private long queuedJobs() {
-      SccTerminalBlockEntity terminal = this.terminal();
-      if (terminal == null) {
-         return 0L;
-      }
       long queued = 0L;
-      for (SccCraftJobQueue.Job job : terminal.craftJobs().jobs()) {
-         SccCraftJobQueue.Status status = jobStatus(job);
+      for (CraftJobSyncPayload.Summary job : this.syncedJobs()) {
+         SccCraftJobQueue.Status status = statusOf(job.status());
          if (status == SccCraftJobQueue.Status.PLANNED || status == SccCraftJobQueue.Status.READY) {
             queued++;
          }
@@ -1348,9 +1405,9 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       return queued;
    }
 
-   private static SccCraftJobQueue.Status jobStatus(SccCraftJobQueue.Job job) {
-      SccCraftJobQueue.Status status = SccCraftJobQueue.Status.from(job.status());
-      return status == null ? SccCraftJobQueue.Status.FAILED : status;
+   private static SccCraftJobQueue.Status statusOf(String status) {
+      SccCraftJobQueue.Status parsed = SccCraftJobQueue.Status.from(status);
+      return parsed == null ? SccCraftJobQueue.Status.FAILED : parsed;
    }
 
    private static String jobReason(SccCraftJobQueue.Status status) {
@@ -1363,54 +1420,56 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    }
 
    /**
-    * Job report consumed by {@link JobStrip#update(String)}.
+    * Job report consumed by {@link JobStrip#update(String)} and {@link PinRow}.
     *
     * <p>The original read {@code TerminalBlockEntity.jobReport()} (a server-built
-    * text); the port's block entity exposes the craft queue instead, so the same
-    * grammar is rebuilt here from {@link SccCraftJobQueue.Job}. Steps and missing
-    * lines come from the persisted plan; the per-step craft/done counters are the
-    * plan's own numbers.</p>
+    * text); the port consumes the bounded {@link CraftJobSyncPayload} summary,
+    * so the same grammar is rebuilt here. The summary carries no per-step
+    * craft/done counters, so {@code step} lines (and their within-step progress
+    * fraction) are omitted and the bars stop at step granularity.</p>
     */
-   private String jobReport(@Nullable SccTerminalBlockEntity terminal) {
-      if (terminal == null) {
+   private String jobReport() {
+      long now = Util.getMillis();
+      CraftJobSyncPayload payload = this.craftJobSync;
+      if (payload == this.jobReportFrom && now - this.jobReportAt < JOB_REPORT_MS) {
+         return this.jobReportCache;
+      }
+      this.jobReportFrom = payload;
+      this.jobReportAt = now;
+      this.jobReportCache = buildJobReport(payload);
+      return this.jobReportCache;
+   }
+
+   private static String buildJobReport(@Nullable CraftJobSyncPayload payload) {
+      if (payload == null) {
          return "";
       }
       StringBuilder report = new StringBuilder(256);
-      List<SccCraftJobQueue.Job> jobs = terminal.craftJobs().jobs();
-      for (SccCraftJobQueue.Job job : jobs) {
-         SccCraftJobQueue.Status status = jobStatus(job);
+      for (CraftJobSyncPayload.Summary job : payload.jobs()) {
+         SccCraftJobQueue.Status status = statusOf(job.status());
          if (status == SccCraftJobQueue.Status.COMPLETED
                || status == SccCraftJobQueue.Status.CANCELLED
                || status == SccCraftJobQueue.Status.FAILED) {
-            report.append("end|").append(job.targetKey()).append('|').append(job.amount()).append('|')
+            report.append("end|").append(job.display()).append('|').append(job.amount()).append('|')
                   .append(status == SccCraftJobQueue.Status.COMPLETED ? 1 : 0).append('|')
                   .append(status.key()).append('\n');
          }
       }
-      for (SccCraftJobQueue.Job job : jobs) {
-         SccCraftJobQueue.Status status = jobStatus(job);
+      for (CraftJobSyncPayload.Summary job : payload.jobs()) {
+         SccCraftJobQueue.Status status = statusOf(job.status());
          if (status != SccCraftJobQueue.Status.WAITING_FOR_MATERIALS
                && status != SccCraftJobQueue.Status.WAITING_FOR_MACHINE
                && status != SccCraftJobQueue.Status.RUNNING) {
             continue;
          }
-         report.append("job|").append(job.targetKey()).append('|').append(job.amount()).append('|')
+         report.append("job|").append(job.display()).append('|').append(job.amount()).append('|')
                .append(Math.min(job.completedSteps() + 1, job.stepCount())).append('|')
                .append(job.stepCount()).append('|').append(jobReason(status)).append('\n');
-         int step = job.completedSteps();
-         if (step >= 0 && step < job.plannedSteps().size()) {
-            SccCraftJobQueue.PlannedStep planned = job.plannedSteps().get(step);
-            report.append("step|").append(planned.outputKey()).append("|0|").append(planned.crafts())
-                  .append('|').append(planned.produced()).append('|').append(planned.recipeType()).append('\n');
-         }
-         for (SccCraftJobQueue.Requirement missing : job.missing()) {
-            report.append("miss|").append(missing.key()).append('|').append(missing.amount()).append("|0\n");
-         }
       }
-      for (SccCraftJobQueue.Job job : jobs) {
-         SccCraftJobQueue.Status status = jobStatus(job);
+      for (CraftJobSyncPayload.Summary job : payload.jobs()) {
+         SccCraftJobQueue.Status status = statusOf(job.status());
          if (status == SccCraftJobQueue.Status.PLANNED || status == SccCraftJobQueue.Status.READY) {
-            report.append("q|").append(job.targetKey()).append('|').append(job.amount()).append('\n');
+            report.append("q|").append(job.display()).append('|').append(job.amount()).append('\n');
          }
       }
       return report.toString();
@@ -1421,8 +1480,8 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       if (line == null) {
          return;
       }
-      SccCraftJobQueue.Job job = this.activeJob();
-      String state = job == null ? "" : jobReason(jobStatus(job));
+      CraftJobSyncPayload.Summary job = this.activeJob();
+      String state = job == null ? "" : jobReason(statusOf(job.status()));
       int color = BAD_STATUS.contains(state) ? SccGui.BAD : SccGui.GOOD;
       int reserve = this.headerNoticeWidth() + this.sourceReserve();
       String clipped = this.font.plainSubstrByWidth(line, this.jobLineRoom(reserve));
@@ -1575,7 +1634,15 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       if (this.search != null) {
          this.search.remember();
       }
+      if (lastOpen == this) {
+         lastOpen = null;
+      }
       super.removed();
+   }
+
+   /** Drops the retained terminal screen on disconnect. */
+   public static void resetLastOpen() {
+      lastOpen = null;
    }
 
    @Override
@@ -1584,6 +1651,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          SccConfig.get().lastSearch = this.query;
          SccConfig.save();
       }
+      this.jobsPanel.close();
       this.jobStrip.closed();
       SccSoundGate.ui(SccSounds.TERMINAL_CLOSE, 0.5F, 1.0F);
       super.onClose();
@@ -1663,6 +1731,10 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    }
 
    protected void send(int action) {
+      // The stop tab and the jobs panel share this id; ignore repeats until a job is synced again.
+      if (action == 2000008 && this.activeJob() == null && this.queuedJobs() == 0) {
+         return;
+      }
       if (this.minecraft != null && this.minecraft.gameMode != null) {
          this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, action);
       }
@@ -1682,15 +1754,15 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       this.lastMouseY = mouseY;
       this.renderGrip(graphics, mouseX, mouseY);
       SccTerminalBlockEntity terminal = this.terminal();
-      boolean hasJob = terminal != null && (this.activeJob() != null || this.queuedJobs() > 0);
+      boolean hasJob = this.activeJob() != null || this.queuedJobs() > 0;
       if (hasJob != this.stopTabShown) {
          this.stopTabShown = hasJob;
          this.buildTabs();
       }
-      this.jobStrip.update(this.jobReport(terminal));
+      this.jobStrip.update(this.jobReport());
       this.stock();
       this.pinRow.cols(this.cols());
-      this.pinRow.update(terminal);
+      this.pinRow.update(this.jobReport());
       this.jobStrip.render(graphics, this.font, this.leftPos - 14 - 58, this.stripY(), mouseX, mouseY);
       this.renderJobLine(graphics);
       this.renderStepBar(graphics);
@@ -1719,14 +1791,14 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          if (mouseX >= x - swatch && mouseX < x + width && mouseY >= y - 1 && mouseY < y + 9) {
             // Source capacity is not carried by the snapshot; "?" is the unknown max.
             this.sourceTip = Component.translatable("scc.gui.terminal.source.tip",
-                  SccGui.num(this.amountOf(TerminalSnapshotPayload.KIND_SOURCE)), "?");
+                  SccGui.num(this.cachedAmountOf(TerminalSnapshotPayload.KIND_SOURCE)), "?");
          }
       }
    }
 
    @Nullable
    private String sourceText() {
-      long amount = this.amountOf(TerminalSnapshotPayload.KIND_SOURCE);
+      long amount = this.cachedAmountOf(TerminalSnapshotPayload.KIND_SOURCE);
       if (amount <= 0L) {
          return null;
       }
@@ -1798,10 +1870,11 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
                                  ? Component.translatable("scc.gui.terminal.empty.search").getString()
                                  : Component.translatable("scc.gui.terminal.empty.storage").getString())));
          int wrapWidth = this.cols() * 18 - 8;
-         int lineCount = this.font.split(Component.literal(text), wrapWidth).size();
+         List<FormattedCharSequence> lines = this.font.split(Component.literal(text), wrapWidth);
+         int lineCount = lines.size();
          int textY = this.listY() + (this.listRows() * 18 - lineCount * 10) / 2;
          int widest = 0;
-         for (FormattedCharSequence line : this.font.split(Component.literal(text), wrapWidth)) {
+         for (FormattedCharSequence line : lines) {
             widest = Math.max(widest, this.font.width(line));
          }
          int centerX = this.leftPos + 8 + this.cols() * 18 / 2;
@@ -1809,7 +1882,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
                textY + lineCount * 10 + 2, SccGui.PLATE_BG);
          SccGui.outline(graphics, centerX - widest / 2 - 4, textY - 4, widest + 8,
                lineCount * 10 + 6, SccGui.BORDER);
-         for (FormattedCharSequence line : this.font.split(Component.literal(text), wrapWidth)) {
+         for (FormattedCharSequence line : lines) {
             graphics.drawString(this.font, line,
                   this.leftPos + 8 + (this.cols() * 18 - this.font.width(line)) / 2, textY,
                   SccGui.MUTED, false);
@@ -2629,13 +2702,15 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       this.filterButton.label = Component.translatable("scc.gui.terminal.filter.title").getString();
       boolean active = TerminalFilters.any();
       this.filterButton.selected = active;
-      List<Component> description = TerminalFilters.describe();
-      MutableComponent summary = active ? Component.literal(TerminalFilters.summary())
-            : Component.translatable("scc.gui.terminal.filter.none");
-      this.filterButton.describe(Component.translatable("scc.gui.terminal.filter.title"), summary,
-            Component.translatable("scc.gui.terminal.filter.tip"));
-      if (description.size() > 1) {
-         this.filterButton.tipLines.set(1, summary.copy().withStyle(ChatFormatting.GOLD));
+      if (this.filterButton.isOver(mouseX, mouseY)) {
+         List<Component> description = TerminalFilters.describe();
+         MutableComponent summary = active ? Component.literal(TerminalFilters.summary())
+               : Component.translatable("scc.gui.terminal.filter.none");
+         this.filterButton.describe(Component.translatable("scc.gui.terminal.filter.title"), summary,
+               Component.translatable("scc.gui.terminal.filter.tip"));
+         if (description.size() > 1) {
+            this.filterButton.tipLines.set(1, summary.copy().withStyle(ChatFormatting.GOLD));
+         }
       }
       this.filterButton.render(graphics, this.font, mouseX, mouseY);
    }
@@ -2687,11 +2762,13 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          }
       }
       this.worldSearch.active = active;
-      this.worldSearch.describe(
-            Component.translatable("scc.gui.terminal.world"),
-            queryText.isEmpty() ? Component.translatable("scc.gui.terminal.world.empty")
-                  : Component.literal("\"" + queryText + "\""),
-            Component.translatable("scc.gui.terminal.world.tip"));
+      if (this.worldSearch.isOver(mouseX, mouseY)) {
+         this.worldSearch.describe(
+               Component.translatable("scc.gui.terminal.world"),
+               queryText.isEmpty() ? Component.translatable("scc.gui.terminal.world.empty")
+                     : Component.literal("\"" + queryText + "\""),
+               Component.translatable("scc.gui.terminal.world.tip"));
+      }
       this.worldSearch.render(graphics, this.font, mouseX, mouseY);
    }
 
@@ -3052,12 +3129,28 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
 
    /** Routes a bounded snapshot to whichever terminal screen is currently open. */
    public static void accept(TerminalSnapshotPayload payload) {
+      // Deltas are resolved by PlatformNetworkClient; only complete payloads
+      // may reach the cache and the screen.
+      if (payload.baseRevision() > 0) return;
       ClientTerminalCache.accept(payload);
       if (Minecraft.getInstance().screen instanceof SccNetworkTerminalScreen<?> screen
             && screen.menu.pos().equals(payload.pos())) {
          screen.snapshot = payload;
          screen.lastSignature = Long.MIN_VALUE;
       }
+   }
+
+   /**
+    * Complete snapshot the client currently holds for the position, used to
+    * resolve an incoming delta: the open terminal screen first, then the
+    * per-position cache (original {@code ClientTerminalCache} fallback).
+    */
+   public static TerminalSnapshotPayload baseSnapshot(BlockPos pos) {
+      if (Minecraft.getInstance().screen instanceof SccNetworkTerminalScreen<?> screen
+            && screen.menu.pos().equals(pos) && screen.snapshot != null) {
+         return screen.snapshot;
+      }
+      return ClientTerminalCache.get(pos);
    }
 
    /** Routes a bounded action result to the open terminal and shows it in the header. */
@@ -3068,8 +3161,28 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
                ? "screen.scc.terminal." : "screen.scc.network.deposit.";
          screen.showNotice(Component.translatable(prefix + payload.status(), payload.amount()));
          if ("extracted".equals(payload.status())) {
-            PlatformNetworkClient.requestTerminalSnapshot(payload.pos());
+            PlatformNetworkClient.requestTerminalSnapshot(payload.pos(), screen.baseRevision());
          }
+      }
+   }
+
+   /**
+    * Routes the bounded craft-job summary to the open terminal. The last payload
+    * is kept so a rebuilt screen shows it until the next sync arrives.
+    */
+   public static void acceptCraftJobs(CraftJobSyncPayload payload) {
+      lastCraftJobSync = payload;
+      if (Minecraft.getInstance().screen instanceof SccNetworkTerminalScreen<?> screen
+            && screen.menu.pos().equals(payload.pos())) {
+         screen.craftJobSync = payload;
+      }
+   }
+
+   /** Clears the synced craft-job state on disconnect. */
+   public static void resetCraftJobs() {
+      lastCraftJobSync = null;
+      if (Minecraft.getInstance().screen instanceof SccNetworkTerminalScreen<?> screen) {
+         screen.craftJobSync = null;
       }
    }
 

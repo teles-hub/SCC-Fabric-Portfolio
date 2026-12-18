@@ -18,7 +18,10 @@ import org.jetbrains.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -69,6 +72,12 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
 
     @Nullable public UUID owner() { return owner; }
     public boolean quiet() { return quiet; }
+
+    /** Original {@code RequesterBlockEntity.network}. */
+    @Nullable
+    public SccNetworkView network() {
+        return level == null ? null : SccNetworkCache.view(level, worldPosition);
+    }
 
     public void setOwner(@Nullable UUID value) {
         owner = value;
@@ -189,8 +198,14 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
         long now = level.getGameTime();
         boolean changed = false;
 
+        Set<StackKey> wanted = new LinkedHashSet<>();
         for (Row row : rows) {
-            long stock = stockOf(view, row);
+            if (row.item != null && !row.fluid) wanted.add(row.item);
+        }
+        Map<StackKey, Long> counts = view.countAll(wanted);
+
+        for (Row row : rows) {
+            long stock = stockOf(view, row, counts);
             if (stock != row.have) {
                 row.have = stock;
                 changed = true;
@@ -386,6 +401,14 @@ public final class SccRequesterBlockEntity extends SccNetworkBlockEntity {
     private static long stockOf(SccNetworkView view, Row row) {
         if (row.item == null || view == null) return 0L;
         return row.fluid ? bucketsInTanks(view, row) : SccNetwork.count(view, row.item);
+    }
+
+    /** Same rule as {@link #stockOf(SccNetworkView, Row)}, reusing the pass counts. */
+    private static long stockOf(SccNetworkView view, Row row, Map<StackKey, Long> counts) {
+        if (row.item == null || view == null) return 0L;
+        if (row.fluid) return bucketsInTanks(view, row);
+        Long counted = counts.get(row.item);
+        return counted != null ? counted : SccNetwork.count(view, row.item);
     }
 
     private static long bucketsInTanks(SccNetworkView view, Row row) {

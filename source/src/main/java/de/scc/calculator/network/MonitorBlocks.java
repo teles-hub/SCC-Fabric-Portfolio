@@ -6,6 +6,8 @@ import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -18,8 +20,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
@@ -99,35 +101,46 @@ public final class MonitorBlocks {
     }
 
     public static VoxelShape shape(BlockState state) {
-        return BODY[state.getValue(BlockStateProperties.FACING).get3DDataValue()];
+        return SccCableLinks.shape(
+                BODY[state.getValue(BlockStateProperties.FACING).get3DDataValue()], state);
+    }
+
+    /** Registers the panel, cable-arm and water properties shared by every monitor. */
+    public static void addProperties(StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(BlockStateProperties.FACING, BlockStateProperties.WATERLOGGED);
+        SccPanelProps.add(builder, true);
+        SccCableLinks.addProperties(builder);
+    }
+
+    public static BlockState defaults(BlockState state) {
+        return SccPanelProps.defaults(SccCableLinks.withDefaults(state
+                .setValue(BlockStateProperties.FACING, Direction.NORTH)
+                .setValue(BlockStateProperties.WATERLOGGED, false)));
     }
 
     @Nullable
     public static BlockState place(Block block, BlockPlaceContext context) {
         Direction facing = context.getClickedFace();
         BlockPos pos = context.getClickedPos();
-        Level level = context.getLevel();
-        BlockPos supportPos = pos.relative(facing.getOpposite());
-        BlockState support = level.getBlockState(supportPos);
-        FluidState fluid = level.getFluidState(pos);
-        return block.defaultBlockState()
+        BlockState state = block.defaultBlockState()
                 .setValue(BlockStateProperties.FACING, facing)
-                .setValue(SccPanelProps.NECK, support.getBlock() instanceof SccCableBlock)
-                .setValue(BlockStateProperties.WATERLOGGED, fluid.getType() == Fluids.WATER);
+                .setValue(BlockStateProperties.WATERLOGGED,
+                        context.getLevel().getFluidState(pos).getType() == Fluids.WATER);
+        return SccCableLinks.withLinks(state, context.getLevel(), pos, facing);
     }
 
     public static BlockState update(BlockState state, Direction direction, BlockState neighborState,
-                                    LevelAccessor level, BlockPos pos) {
+                                    LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (state.getValue(BlockStateProperties.WATERLOGGED)) {
             level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
-        if (direction == state.getValue(BlockStateProperties.FACING).getOpposite()) {
-            boolean neck = neighborState.getBlock() instanceof SccCableBlock;
-            if (state.getValue(SccPanelProps.NECK) != neck) {
-                state = state.setValue(SccPanelProps.NECK, neck);
-            }
-        }
-        return state;
+        return SccCableLinks.update(state, direction, level, neighborPos,
+                state.getValue(BlockStateProperties.FACING));
+    }
+
+    /** Original monitor tick: re-derive the cable arms after placement or chunk load. */
+    public static void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        SccCableLinks.refresh(state, level, pos, state.getValue(BlockStateProperties.FACING));
     }
 
     /** Resolves the monitor (or any hosted network part) at a position and clicked face. */

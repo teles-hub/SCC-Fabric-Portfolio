@@ -7,8 +7,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -39,9 +41,12 @@ public final class SccBig {
     static final int MAX_PARTS = 128;
     private static final long TTL = 60000L;
     private static final int MAX_OPEN = 8;
+    /** Bound for the bytes held by unfinished transfers; the oldest are evicted first. */
+    private static final long MAX_OPEN_BYTES = 64L * 1024 * 1024;
     private static final Map<ResourceLocation, Known> KNOWN = new ConcurrentHashMap<>();
     private static final Map<Key, Open> OPEN = new ConcurrentHashMap<>();
     private static final AtomicInteger NEXT = new AtomicInteger();
+    private static final AtomicLong OPEN_BYTES = new AtomicLong();
 
     private SccBig() {
     }
@@ -145,7 +150,9 @@ public final class SccBig {
 
         String from = flow == PacketFlow.SERVERBOUND && player != null ? player.getStringUUID() : "server";
         long now = System.currentTimeMillis();
-        OPEN.entrySet().removeIf(entry -> now - entry.getValue().started > TTL);
+        for (Map.Entry<Key, Open> entry : OPEN.entrySet()) {
+            if (now - entry.getValue().started > TTL) drop(entry.getKey(), entry.getValue());
+        }
         Key key = new Key(from, part.transfer());
         Open open = OPEN.get(key);
         if (open == null) {
@@ -159,7 +166,7 @@ public final class SccBig {
         }
 
         if (!open.type.equals(part.payload()) || open.parts.length != part.total()) {
-            OPEN.remove(key);
+            drop(key, open);
             SccLog.warn("wire", "parts of transfer " + part.transfer() + " do not match, dropped");
             return;
         }
@@ -167,12 +174,16 @@ public final class SccBig {
         if (open.parts[part.index()] == null) {
             open.parts[part.index()] = part.data();
             open.received++;
+            open.bytes += part.data().length;
+            OPEN_BYTES.addAndGet(part.data().length);
+            evictToCap();
+            if (OPEN.get(key) != open) return; // the cap evicted this transfer
         }
         if (open.received < open.parts.length) {
             return;
         }
 
-        OPEN.remove(key);
+        drop(key, open);
         int size = 0;
         for (byte[] data : open.parts) {
             size += data.length;
@@ -206,6 +217,48 @@ public final class SccBig {
         receive(part, PacketFlow.SERVERBOUND, player, player.registryAccess(), handle);
     }
 
+    /** Removes one transfer exactly once and returns its bytes to the budget. */
+    private static void drop(Key key, Open open) {
+        if (OPEN.remove(key, open)) {
+            OPEN_BYTES.addAndGet(-open.bytes);
+        }
+    }
+
+    /** Evicts the oldest transfers while the open part bytes exceed the cap. */
+    private static void evictToCap() {
+        while (OPEN_BYTES.get() > MAX_OPEN_BYTES) {
+            Key oldestKey = null;
+            Open oldest = null;
+            for (Map.Entry<Key, Open> entry : OPEN.entrySet()) {
+                if (oldest == null || entry.getValue().started < oldest.started) {
+                    oldestKey = entry.getKey();
+                    oldest = entry.getValue();
+                }
+            }
+            if (oldest == null || !OPEN.remove(oldestKey, oldest)) return;
+            OPEN_BYTES.addAndGet(-oldest.bytes);
+        }
+    }
+
+    /** Drops the unfinished transfers of one player, e.g. on logout. */
+    public static void clearPlayer(UUID playerId) {
+        if (playerId == null) return;
+        String from = playerId.toString();
+        for (Map.Entry<Key, Open> entry : OPEN.entrySet()) {
+            if (entry.getKey().from().equals(from)) drop(entry.getKey(), entry.getValue());
+        }
+    }
+
+    /**
+     * Drops every unfinished transfer. KNOWN is deliberately kept: payload
+     * registration is one-shot, so clearing it would silently break split
+     * sends for the rest of the JVM.
+     */
+    public static void clearAll() {
+        OPEN.clear();
+        OPEN_BYTES.set(0L);
+    }
+
     private record Key(String from, int transfer) {
     }
 
@@ -218,6 +271,7 @@ public final class SccBig {
         final byte[][] parts;
         final long started = System.currentTimeMillis();
         int received;
+        long bytes;
 
         Open(ResourceLocation type, int total) {
             this.type = type;

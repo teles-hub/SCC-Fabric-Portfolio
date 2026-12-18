@@ -18,6 +18,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
+
+import java.util.List;
 
 /**
  * Server-authoritative menu for wired, cable-bus hosted and wireless SCC terminals.
@@ -159,6 +162,9 @@ public final class SccTerminalMenu extends AbstractContainerMenu implements SccT
         return false;
     }
 
+    /** Original terminal stop action (tab and jobs panel): cancel the owner's craft jobs. */
+    public static final int ACTION_STOP_CRAFT = 2_000_008;
+
     /** Original {@code TerminalMenu.drainAction}: drain carried fluid into the network. */
     public static final int ACTION_DRAIN_CARRIED = 2_000_009;
     public static final int ACTION_DRAIN_CARRIED_ONE = 2_000_015;
@@ -170,6 +176,14 @@ public final class SccTerminalMenu extends AbstractContainerMenu implements SccT
 
     @Override
     public boolean clickMenuButton(Player player, int id) {
+        if (id == ACTION_STOP_CRAFT) {
+            if (!(player instanceof ServerPlayer serverPlayer) || !stillValid(player)) return false;
+            ServerLevel level = WirelessAccess.networkLevel(serverPlayer, pos);
+            if (level == null || !level.hasChunkAt(pos)) return false;
+            int stopped = stopOwnCraftJobs(level, SccNetworkCache.view(level, pos), serverPlayer, pos);
+            SccNotices.say(player, Component.translatable("scc.msg.craft.stopped", stopped));
+            return true;
+        }
         if (id != ACTION_DRAIN_CARRIED && id != ACTION_DRAIN_CARRIED_ONE && id != ACTION_DRAIN_CARRIED_STORE) {
             return false;
         }
@@ -198,5 +212,29 @@ public final class SccTerminalMenu extends AbstractContainerMenu implements SccT
         }
         broadcastChanges();
         return true;
+    }
+
+    /**
+     * Cancels the player's queued plans on every terminal reachable through the
+     * network; shared by the stop button of both terminal menus.
+     */
+    static int stopOwnCraftJobs(Level level, SccNetworkView view, Player player, BlockPos pos) {
+        long gameTime = level.getGameTime();
+        int stopped = 0;
+        List<BlockPos> terminals = view.terminals();
+        if (terminals.isEmpty()) terminals = List.of(pos);
+        for (BlockPos terminalPos : terminals) {
+            // Hosted terminals share the bus position, so resolve through findAt().
+            SccTerminalBlockEntity terminal = SccTerminalBlockEntity.findAt(level, terminalPos);
+            if (terminal == null) continue;
+            for (SccCraftJobQueue.Job job : terminal.craftJobs().jobs()) {
+                if (job.terminal() || !player.getUUID().toString().equals(job.owner())) continue;
+                if (terminal.craftJobs().cancel(job.id(), player.getUUID(), gameTime)) {
+                    terminal.setChanged();
+                    stopped++;
+                }
+            }
+        }
+        return stopped;
     }
 }

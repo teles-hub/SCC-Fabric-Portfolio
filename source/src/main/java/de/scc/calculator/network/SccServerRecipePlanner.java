@@ -30,8 +30,45 @@ public final class SccServerRecipePlanner {
     public static final int MAX_ORDER_LIST_TARGETS = 16;
     private static final int SCAN_CHUNK = 256;
     private static final int MAX_SCAN_CHUNKS = MAX_RECIPES_PER_REQUEST / SCAN_CHUNK;
+    private static final long RESERVE_NANOS = 250_000_000L;
+    private static final long MAX_COOLDOWN_NANOS = 1_000_000_000L;
+
+    /**
+     * Server-thread gate for synchronous planning: one plan at a time, and the
+     * next one only starts after a cooldown proportional to the last run, so
+     * planning stays at or below ~50% of the server thread. Nested work (one
+     * batch line inside a plan) shares the outer reservation and stops once it
+     * is spent. Moving the planning off the server thread entirely is deferred.
+     */
+    private static long nextAllowedNanos;
+    private static long planningDeadlineNanos;
+    private static int planningDepth;
 
     private SccServerRecipePlanner() { }
+
+    /** Claims one planning slot; false means the previous plan is still cooling down. */
+    private static boolean claimBudget() {
+        long now = System.nanoTime();
+        if (planningDepth > 0) {
+            if (now >= planningDeadlineNanos) return false;
+            planningDepth++;
+            return true;
+        }
+        if (now < nextAllowedNanos) return false;
+        planningDepth = 1;
+        planningDeadlineNanos = now + RESERVE_NANOS;
+        nextAllowedNanos = planningDeadlineNanos;
+        return true;
+    }
+
+    /** Ends one claim; the outermost one sets the cooldown from the elapsed time. */
+    private static void releaseBudget(long startedNanos) {
+        if (planningDepth == 0 || --planningDepth > 0) return;
+        long now = System.nanoTime();
+        long elapsed = now - startedNanos;
+        planningDeadlineNanos = 0L;
+        nextAllowedNanos = now + Math.min(MAX_COOLDOWN_NANOS, Math.max(RESERVE_NANOS, elapsed));
+    }
 
     public static Outcome plan(ServerLevel level, BlockPos terminalPos, String encodedTarget,
                                long amount, UUID owner) {
@@ -41,9 +78,15 @@ public final class SccServerRecipePlanner {
         }
         StackKey target = StackKey.decode(encodedTarget);
         if (target == null) return Outcome.failure("job_invalid");
-        Prepared prepared = prepare(level, terminalPos);
-        if (prepared.failure() != null) return Outcome.failure(prepared.failure());
-        return planPrepared(prepared, target, amount, owner);
+        long started = System.nanoTime();
+        if (!claimBudget()) return Outcome.failure("job_providers_busy");
+        try {
+            Prepared prepared = prepare(level, terminalPos);
+            if (prepared.failure() != null) return Outcome.failure(prepared.failure());
+            return planPrepared(prepared, target, amount, owner);
+        } finally {
+            releaseBudget(started);
+        }
     }
 
     /**
@@ -66,9 +109,15 @@ public final class SccServerRecipePlanner {
             return BatchOutcome.failure("order_plan_limit");
         }
 
-        Prepared prepared = prepare(level, terminalPos);
-        if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
-        return planLinesPrepared(prepared, order.lines(), owner);
+        long started = System.nanoTime();
+        if (!claimBudget()) return BatchOutcome.failure("job_providers_busy");
+        try {
+            Prepared prepared = prepare(level, terminalPos);
+            if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
+            return planLinesPrepared(prepared, order.lines(), owner);
+        } finally {
+            releaseBudget(started);
+        }
     }
 
     /**
@@ -88,9 +137,15 @@ public final class SccServerRecipePlanner {
         if (lines.size() > OrderBook.MAX_BATCH) {
             return BatchOutcome.failure("order_plan_limit");
         }
-        Prepared prepared = prepare(level, terminalPos);
-        if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
-        return planLinesPrepared(prepared, lines, owner);
+        long started = System.nanoTime();
+        if (!claimBudget()) return BatchOutcome.failure("job_providers_busy");
+        try {
+            Prepared prepared = prepare(level, terminalPos);
+            if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
+            return planLinesPrepared(prepared, lines, owner);
+        } finally {
+            releaseBudget(started);
+        }
     }
 
     /** Shared bounded loop: one recipe-book snapshot, one job per validated target. */
@@ -111,7 +166,11 @@ public final class SccServerRecipePlanner {
             }
             Outcome outcome = planPrepared(prepared, target, line.amount(), owner);
             if (outcome.successful()) created++;
-            else failed++;
+            else {
+                failed++;
+                // Budget spent: stop here instead of failing every remaining line.
+                if ("job_providers_busy".equals(outcome.status())) break;
+            }
         }
         if (created > 0) terminal.setChanged();
         String status = created > 0 && failed == 0 ? "order_plan_created"
@@ -139,33 +198,39 @@ public final class SccServerRecipePlanner {
         if (order.lines().size() > MAX_ORDER_LIST_TARGETS) {
             return BatchOutcome.failure("reserve_limit");
         }
-        Prepared prepared = prepare(level, terminalPos);
-        if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
+        long started = System.nanoTime();
+        if (!claimBudget()) return BatchOutcome.failure("job_providers_busy");
+        try {
+            Prepared prepared = prepare(level, terminalPos);
+            if (prepared.failure() != null) return BatchOutcome.failure(prepared.failure());
 
-        int created = 0;
-        int skipped = 0;
-        int failed = 0;
-        for (OrderBook.Line line : order.lines()) {
-            StackKey target = StackKey.decode(line.key());
-            if (target == null) {
-                failed++;
-                continue;
+            int created = 0;
+            int skipped = 0;
+            int failed = 0;
+            for (OrderBook.Line line : order.lines()) {
+                StackKey target = StackKey.decode(line.key());
+                if (target == null) {
+                    failed++;
+                    continue;
+                }
+                if (SccNetwork.count(prepared.view(), target) >= line.amount()
+                        || terminal.craftJobs().hasActiveTarget(line.key())) {
+                    skipped++;
+                    continue;
+                }
+                Outcome outcome = planPrepared(prepared, target, line.amount(), owner);
+                if (outcome.successful()) created++;
+                else if ("job_already_active".equals(outcome.status())) skipped++;
+                else failed++;
             }
-            if (SccNetwork.count(prepared.view(), target) >= line.amount()
-                    || terminal.craftJobs().hasActiveTarget(line.key())) {
-                skipped++;
-                continue;
-            }
-            Outcome outcome = planPrepared(prepared, target, line.amount(), owner);
-            if (outcome.successful()) created++;
-            else if ("job_already_active".equals(outcome.status())) skipped++;
-            else failed++;
+            if (created > 0) terminal.setChanged();
+            String status = created > 0 && failed == 0 ? "reserve_created"
+                    : created > 0 ? "reserve_partial"
+                    : skipped > 0 && failed == 0 ? "reserve_already_stock" : "reserve_failed";
+            return new BatchOutcome(status, created, skipped, failed);
+        } finally {
+            releaseBudget(started);
         }
-        if (created > 0) terminal.setChanged();
-        String status = created > 0 && failed == 0 ? "reserve_created"
-                : created > 0 ? "reserve_partial"
-                : skipped > 0 && failed == 0 ? "reserve_already_stock" : "reserve_failed";
-        return new BatchOutcome(status, created, skipped, failed);
     }
 
     /**
@@ -353,13 +418,17 @@ public final class SccServerRecipePlanner {
 
     /** Shared calculation/enqueue path for the synchronous and the bounded reserve passes. */
     private static Outcome planTarget(PlanContext context, StackKey target, long amount, UUID owner) {
-        CalculationEngine engine = SccNetwork.calculationEngine(context.view(), context.book(),
-                context.graph(), context.selected(), CalcSettings.get());
+        long started = System.nanoTime();
+        if (!claimBudget()) return Outcome.failure("job_providers_busy");
         CalcResult result;
         try {
+            CalculationEngine engine = SccNetwork.calculationEngine(context.view(), context.book(),
+                    context.graph(), context.selected(), CalcSettings.get());
             result = engine.calculate(target, amount);
         } catch (RuntimeException calculationFailure) {
             return Outcome.failure("job_calculation_failed");
+        } finally {
+            releaseBudget(started);
         }
         if (result == null || result.truncated()) return Outcome.failure("job_calculation_limited");
         if (!result.isPossible()) return Outcome.failure("job_no_plan");

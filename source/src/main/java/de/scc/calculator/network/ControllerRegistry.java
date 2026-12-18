@@ -40,17 +40,12 @@ import java.util.Set;
 public final class ControllerRegistry {
     // ---------------------------------------------------------------------
     // Configuration (originals: SccServerConfig.power/controllerCapacity/
-    // controllerTransfer/security). SccConfig currently only keeps
-    // powerFactor, so these values keep the SCC 1.7.1 defaults and can be
-    // replaced by config-backed suppliers without touching the controller.
+    // controllerTransfer/security). SccServerConfig is the single source of
+    // truth, matching SCC 1.7.1; the accessors stay for existing call sites.
     // ---------------------------------------------------------------------
     public static final int ORIGINAL_CONTROLLER_CAPACITY = 4_000_000;
     public static final int ORIGINAL_CONTROLLER_TRANSFER = 100_000;
 
-    private static volatile int controllerCapacity = ORIGINAL_CONTROLLER_CAPACITY;
-    private static volatile int controllerTransfer = ORIGINAL_CONTROLLER_TRANSFER;
-    private static volatile boolean powerEnabled = true;
-    private static volatile boolean securityEnabled = false;
     private static final ControllerHooks DEFAULT_HOOKS = new DefaultHooks();
     private static volatile ControllerHooks hooks = DEFAULT_HOOKS;
     /** Source of unloaded-area spots; SccNetworkView has no asleep data yet. */
@@ -112,35 +107,35 @@ public final class ControllerRegistry {
     }
 
     public static int controllerCapacity() {
-        return controllerCapacity;
+        return de.scc.calculator.SccServerConfig.get().controllerCapacity;
     }
 
     public static void setControllerCapacity(int value) {
-        controllerCapacity = Math.max(0, value);
+        de.scc.calculator.SccServerConfig.get().controllerCapacity = Math.max(0, value);
     }
 
     public static int controllerTransfer() {
-        return controllerTransfer;
+        return de.scc.calculator.SccServerConfig.get().controllerTransfer;
     }
 
     public static void setControllerTransfer(int value) {
-        controllerTransfer = Math.max(0, value);
+        de.scc.calculator.SccServerConfig.get().controllerTransfer = Math.max(0, value);
     }
 
     public static boolean powerEnabled() {
-        return powerEnabled;
+        return de.scc.calculator.SccServerConfig.get().power;
     }
 
     public static void setPowerEnabled(boolean value) {
-        powerEnabled = value;
+        de.scc.calculator.SccServerConfig.get().power = value;
     }
 
     public static boolean securityEnabled() {
-        return securityEnabled;
+        return de.scc.calculator.SccServerConfig.get().security;
     }
 
     public static void setSecurityEnabled(boolean value) {
-        securityEnabled = value;
+        de.scc.calculator.SccServerConfig.get().security = value;
     }
 
     public static ControllerHooks hooks() {

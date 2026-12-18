@@ -2,8 +2,6 @@ package de.scc.calculator.client.screen;
 
 import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.client.PinStore;
-import de.scc.calculator.network.SccCraftJobQueue;
-import de.scc.calculator.network.SccTerminalBlockEntity;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,10 +19,9 @@ import org.jetbrains.annotations.Nullable;
  * Faithful port of the original {@code PinRow}.
  *
  * <p>Fabric adaptation: the original read {@code TerminalBlockEntity.jobReport()};
- * this port derives the same report lines from {@link SccTerminalBlockEntity#craftJobs()}.
- * The {@code step} line carries the queue's per-step crafts/done counters
- * ({@link SccCraftJobQueue.Job#doneAt(int)}, {@link SccCraftJobQueue.Job#perRun(int)}),
- * so the progress bar keeps the original within-step fraction.</p>
+ * this port feeds the same report grammar from
+ * {@link SccNetworkTerminalScreen}'s bounded craft-job summary. The summary has
+ * no per-step counters, so the progress bar stops at step granularity.</p>
  */
 public final class PinRow {
    public static final int COLS = 9;
@@ -37,6 +34,7 @@ public final class PinRow {
    private final Set<StackKey> announced = new LinkedHashSet<>();
    private final Set<StackKey> dismissed = new LinkedHashSet<>();
    private String lastReport = " ";
+   private long reportAt;
    @Nullable
    private List<String> manualSource;
    private int manualHash = -1;
@@ -59,18 +57,24 @@ public final class PinRow {
       return this.view.size();
    }
 
-   public void update(@Nullable SccTerminalBlockEntity var1) {
+   public void update(@Nullable String var1) {
       long var2 = Util.getMillis();
       boolean var4 = this.expire(var2);
-      String var5 = var1 == null ? "" : report(var1);
-      if (var5 == null) {
-         var5 = "";
-      }
-
-      if (!var5.equals(this.lastReport)) {
-         this.lastReport = var5;
-         this.readReport(var5, var2);
-         var4 = true;
+      // The report only feeds the pin list; parsing it every frame while
+      // rendering is pure allocation. 100 ms still tracks server updates.
+      if (var1 == null) {
+         if (!this.lastReport.isEmpty()) {
+            this.lastReport = "";
+            this.readReport("", var2);
+            var4 = true;
+         }
+      } else if (var2 - this.reportAt >= 100L) {
+         this.reportAt = var2;
+         if (!var1.equals(this.lastReport)) {
+            this.lastReport = var1;
+            this.readReport(var1, var2);
+            var4 = true;
+         }
       }
 
       List<String> var6 = PinStore.get().pinned;
@@ -107,94 +111,6 @@ public final class PinRow {
       }
 
       return var3;
-   }
-
-   /**
-    * Rebuilds the original {@code jobReport()} grammar from the port's craft queue:
-    * active jobs, queued jobs and finished jobs.
-    */
-   private static String report(SccTerminalBlockEntity var0) {
-      SccCraftJobQueue var1 = var0.craftJobs();
-      if (var1 == null) {
-         return "";
-      }
-
-      List<SccCraftJobQueue.Job> var2 = var1.jobs();
-      StringBuilder var3 = new StringBuilder(256);
-
-      for (SccCraftJobQueue.Job var5 : var2) {
-         SccCraftJobQueue.Status var6 = status(var5);
-         if ((var6 == SccCraftJobQueue.Status.COMPLETED
-               || var6 == SccCraftJobQueue.Status.CANCELLED
-               || var6 == SccCraftJobQueue.Status.FAILED)
-               && StackKey.decode(var5.targetKey()) != null) {
-            var3.append("end|")
-               .append(var5.targetKey())
-               .append('|')
-               .append(var5.amount())
-               .append('|')
-               .append(var6 == SccCraftJobQueue.Status.COMPLETED ? 1 : 0)
-               .append('\n');
-         }
-      }
-
-      for (SccCraftJobQueue.Job var8 : var2) {
-         SccCraftJobQueue.Status var9 = status(var8);
-         if ((var9 == SccCraftJobQueue.Status.WAITING_FOR_MATERIALS
-               || var9 == SccCraftJobQueue.Status.WAITING_FOR_MACHINE
-               || var9 == SccCraftJobQueue.Status.RUNNING)
-               && StackKey.decode(var8.targetKey()) != null) {
-            var3.append("job|")
-               .append(var8.targetKey())
-               .append('|')
-               .append(var8.amount())
-               .append('|')
-               .append(Math.min(var8.completedSteps() + 1, var8.stepCount()))
-               .append('|')
-               .append(var8.stepCount())
-               .append('|')
-               .append(reason(var9))
-               .append('\n');
-            int var12 = var8.completedSteps();
-            if (var12 >= 0 && var12 < var8.plannedSteps().size()) {
-               SccCraftJobQueue.PlannedStep var13 = var8.plannedSteps().get(var12);
-               var3.append("step|")
-                  .append(var13.outputKey())
-                  .append('|')
-                  .append(var8.perRun(var12))
-                  .append('|')
-                  .append(var13.crafts())
-                  .append('|')
-                  .append(var8.doneAt(var12))
-                  .append('|')
-                  .append(var13.recipeType())
-                  .append('\n');
-            }
-         }
-      }
-
-      for (SccCraftJobQueue.Job var10 : var2) {
-         SccCraftJobQueue.Status var11 = status(var10);
-         if ((var11 == SccCraftJobQueue.Status.PLANNED || var11 == SccCraftJobQueue.Status.READY)
-               && StackKey.decode(var10.targetKey()) != null) {
-            var3.append("q|").append(var10.targetKey()).append('|').append(var10.amount()).append('\n');
-         }
-      }
-
-      return var3.toString();
-   }
-
-   private static SccCraftJobQueue.Status status(SccCraftJobQueue.Job var0) {
-      SccCraftJobQueue.Status var1 = SccCraftJobQueue.Status.from(var0.status());
-      return var1 == null ? SccCraftJobQueue.Status.FAILED : var1;
-   }
-
-   private static String reason(SccCraftJobQueue.Status var0) {
-      return switch (var0) {
-         case WAITING_FOR_MATERIALS -> "missing";
-         case WAITING_FOR_MACHINE -> "locked";
-         default -> "processing";
-      };
    }
 
    private void readReport(String var1, long var2) {
@@ -394,6 +310,8 @@ public final class PinRow {
          return 0.0F;
       }
 
+      // shortcut: the synced summary has no per-step done/crafts, so the bar
+      // stops at step granularity; upgrade when Summary carries those counters.
       float var1 = Math.max(0, var0.step - 1);
       float var2 = var0.crafts > 0L ? Math.min(1.0F, (float)var0.done / (float)var0.crafts) : 0.0F;
       return Math.max(0.0F, Math.min(1.0F, (var1 + var2) / var0.steps));

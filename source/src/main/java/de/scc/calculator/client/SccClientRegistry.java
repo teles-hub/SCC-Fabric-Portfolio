@@ -110,6 +110,9 @@ public final class SccClientRegistry {
         // job/order action result in their header; StorageOverviewScreen keeps
         // its own copy while it is the open screen.
         PlatformNetworkClient.registerSecondaryScreenReceivers(SccNetworkTerminalScreen::acceptActionResult);
+        // The job strip, active job line, stop tab and pin row read the bounded
+        // craft-job summary instead of the client block entity's (empty) queue.
+        PlatformNetworkClient.registerSecondaryCraftJobReceiver(SccNetworkTerminalScreen::acceptCraftJobs);
         registerScreen(SccMenus.RESTOCK.get(), RestockScreen::new);
         registerScreen(SccMenus.CRAFTING_TERMINAL.get(), SccCraftingTerminalScreen::new);
         registerScreen(SccMenus.STORAGE_CONNECTOR.get(), SccStorageConnectorScreen::new);

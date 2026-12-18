@@ -74,7 +74,10 @@ public record LogicEditPayload(BlockPos pos, int mode, String text) implements C
         } else if (withinTerminalRange(player, pos)) {
             if (player.level().getBlockEntity(pos) instanceof LogicCalculatorBlockEntity calculator) {
                 if (payload.mode() == PING) {
-                    calculator.watch(player);
+                    // Original LogicEditPayload PING: watching the editor requires BUILD.
+                    if (SccSecurity.may(player, calculator.network(), SccSecurity.Right.BUILD)) {
+                        calculator.watch(player);
+                    }
                 } else if (payload.mode() == SAVE) {
                     String text = payload.text();
                     if (text.length() <= LogicPlan.MAX_TEXT) {

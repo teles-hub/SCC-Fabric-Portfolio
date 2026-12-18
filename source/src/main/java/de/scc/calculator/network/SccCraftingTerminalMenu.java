@@ -272,6 +272,28 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
         return terminal == null ? 0L : terminal.gridVersion();
     }
 
+    /**
+     * Re-derives the result when another player changed the shared grid since
+     * this menu last saw it. The result is cached per menu but the grid is not:
+     * {@code ResultSlot.onTake} consumes from whatever is in the grid at take
+     * time, so acting on a stale result would deliver a phantom craft and
+     * consume ingredients that belong to someone else's.
+     */
+    private void syncResult() {
+        if (!sharedGrid || player.level().isClientSide) return;
+        SccCraftingTerminalBlockEntity terminal = crafting();
+        if (terminal == null) {
+            // Unloaded or removed terminal: the grid this menu holds can be an
+            // orphan, so drop the cached result instead of letting it be taken.
+            result.setItem(0, ItemStack.EMPTY);
+            lastMatches = List.of();
+            seenGridVersion = Long.MIN_VALUE;
+            return;
+        }
+        if (terminal.gridVersion() == seenGridVersion) return;
+        updateResult();
+    }
+
     private void syncPatternSlot(int slot) {
         if (slot < 0 || slot >= 9) return;
         patternSync.setItem(slot, pattern[slot].isEmpty()
@@ -313,7 +335,6 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
             }
             SccCraftingTerminalBlockEntity terminal = crafting();
             if (terminal != null && terminal.gridVersion() != seenGridVersion) {
-                seenGridVersion = terminal.gridVersion();
                 updateResult();
             }
             if (!refilling && --refillCooldown <= 0) {
@@ -378,6 +399,10 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
 
     private void updateResult() {
         if (!(player instanceof ServerPlayer serverPlayer) || player.level().isClientSide) return;
+        // Capture the version now but only commit it after the result is set:
+        // if recipe matching throws, the cached result must stay marked stale.
+        SccCraftingTerminalBlockEntity terminal = sharedGrid ? crafting() : null;
+        long version = terminal == null ? Long.MIN_VALUE : terminal.gridVersion();
         CraftingInput craftingInput = input();
         Optional<RecipeHolder<CraftingRecipe>> vanillaMatch = dataLevel().getRecipeManager()
                 .getRecipeFor(RecipeType.CRAFTING, craftingInput, dataLevel());
@@ -386,23 +411,21 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
         if (lastMatches.isEmpty()) {
             result.setItem(0, ItemStack.EMPTY);
             sendChoices(serverPlayer, List.of(), -1);
-            return;
-        }
-        if (lastMatches.size() < 2) {
+        } else if (lastMatches.size() < 2) {
             result.setItem(0, lastMatches.getFirst().value()
                     .assemble(craftingInput, dataLevel().registryAccess()));
             sendChoices(serverPlayer, List.of(), -1);
-            return;
+        } else {
+            int selected = indexOf(picked());
+            if (selected < 0 && vanillaMatch.isPresent()) {
+                selected = indexOf(vanillaMatch.get().id().toString());
+            }
+            if (selected < 0) selected = 0;
+            result.setItem(0, lastMatches.get(selected).value()
+                    .assemble(craftingInput, dataLevel().registryAccess()));
+            sendChoices(serverPlayer, matches.outputs(), selected);
         }
-
-        int selected = indexOf(picked());
-        if (selected < 0 && vanillaMatch.isPresent()) {
-            selected = indexOf(vanillaMatch.get().id().toString());
-        }
-        if (selected < 0) selected = 0;
-        result.setItem(0, lastMatches.get(selected).value()
-                .assemble(craftingInput, dataLevel().registryAccess()));
-        sendChoices(serverPlayer, matches.outputs(), selected);
+        if (terminal != null) seenGridVersion = version;
     }
 
     private int indexOf(String recipeId) {
@@ -504,10 +527,7 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
             refilling = false;
         }
         SccCraftingTerminalBlockEntity terminal = crafting();
-        if (terminal != null) {
-            terminal.setChanged();
-            seenGridVersion = terminal.gridVersion();
-        }
+        if (terminal != null) terminal.setChanged();
         updateResult();
         return missing;
     }
@@ -728,6 +748,10 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
             stopCrafting();
             return true;
         }
+        if (id == SccTerminalMenu.ACTION_STOP_CRAFT) {
+            stopCrafting();
+            return true;
+        }
         return false;
     }
 
@@ -775,22 +799,7 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
         SccTerminalBlockEntity own = crafting();
         if (own == null) return;
         Level level = dataLevel();
-        long gameTime = level.getGameTime();
-        int stopped = 0;
-        List<BlockPos> terminals = view.terminals();
-        if (terminals.isEmpty()) terminals = List.of(pos);
-        for (BlockPos terminalPos : terminals) {
-            // Hosted terminals share the bus position, so resolve through findAt().
-            SccTerminalBlockEntity terminal = SccTerminalBlockEntity.findAt(level, terminalPos);
-            if (terminal == null) continue;
-            for (SccCraftJobQueue.Job job : terminal.craftJobs().jobs()) {
-                if (job.terminal() || !player.getUUID().toString().equals(job.owner())) continue;
-                if (terminal.craftJobs().cancel(job.id(), player.getUUID(), gameTime)) {
-                    terminal.setChanged();
-                    stopped++;
-                }
-            }
-        }
+        int stopped = SccTerminalMenu.stopOwnCraftJobs(level, view, player, pos);
         tell("scc.msg.craft.stopped", stopped);
     }
 
@@ -814,6 +823,9 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
     @Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         if (slotId >= 46 && slotId < 55) return;
+        // Every click type (pickup, swap, throw, pick-all) can take the result,
+        // so refresh it before vanilla or the storage delivery reads it.
+        if (slotId == 0) syncResult();
         // Every way of taking the result goes straight to the connected storage:
         // the crafted item must never need a free player-inventory slot.
         if (slotId == 0 && slots.get(0).hasItem()
@@ -830,7 +842,6 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
         boolean took = tookResult;
         tookResult = false;
         if (!took && sharedGrid && !player.level().isClientSide && !refilling) {
-            seenGridVersion = gridVersion();
             rememberPattern();
             updateResult();
         }
@@ -842,8 +853,8 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
      * <p>Each iteration is one craft. The result is only taken out of its slot
      * after a simulated insert proved that the whole stack fits, so a full
      * destination leaves ingredients and result untouched. A real insert that
-     * still fails keeps the remaining stack in the grid or result slot: nothing
-     * is ever duplicated or deleted.</p>
+     * still fails keeps the remaining stack in the grid or hands it to the
+     * player: nothing is ever duplicated or deleted.</p>
      *
      * @return number of crafts delivered to storage
      */
@@ -854,6 +865,10 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
             tell("screen.scc.terminal.job_network_unavailable");
             return 0;
         }
+        // The grid is shared: another player may have consumed or changed it
+        // since this menu's result was computed. Never deliver or take a
+        // stale result.
+        syncResult();
         int delivered = 0;
         boolean full = false;
         while (delivered < maxCrafts) {
@@ -884,15 +899,17 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
         }
         if (delivered > 0) SccAdvancements.itemStored(player);
         if (full) tell("screen.scc.network.deposit.full");
-        // A single take refills the grid like the vanilla result slot does; a
-        // shift batch keeps the original behaviour and refills on the next tick.
+        // One take per click: shiftCrafting suppresses the result refill and the
+        // shared grid's setChanged() does not notify menus, so the result slot is
+        // empty on the loop's second iteration. A single take refills like
+        // vanilla; a shift take refills on the next tick.
         if (maxCrafts == 1) refillFromNetwork();
         updateResult();
         broadcastChanges();
         return delivered;
     }
 
-    /** Keeps a crafted stack that storage could not take in the persistent grid. */
+    /** Keeps a crafted stack that storage could not take in the persistent grid or the player. */
     private void returnToGrid(ItemStack stack) {
         for (int slot = 0; slot < 9 && !stack.isEmpty(); slot++) {
             ItemStack existing = grid.getItem(slot);
@@ -908,7 +925,11 @@ public final class SccCraftingTerminalMenu extends AbstractContainerMenu impleme
                 }
             }
         }
-        if (!stack.isEmpty()) result.setItem(0, stack.copy());
+        // Never park the remainder in the result slot: updateResult() would
+        // overwrite it. The player inventory is the last non-lossy destination.
+        if (!stack.isEmpty() && !player.getInventory().add(stack)) {
+            player.drop(stack, false);
+        }
     }
 
     @Override

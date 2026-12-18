@@ -156,8 +156,18 @@ public final class StarQuarryBlockEntity extends BlockEntity implements MenuProv
 
     @Nullable public UUID owner() { return owner; }
 
+    /**
+     * Original {@code StarQuarryBlockEntity.mayEdit}: the network ACL decides
+     * first, then the security switch and the admin bypass, then - only without
+     * a controller - the owner. The port keeps the quarry's own owner field.
+     */
     public boolean mayEdit(Player player) {
-        return player != null && (owner == null || owner.equals(player.getUUID()));
+        if (player == null) return false;
+        SccNetworkView view = network();
+        if (!SccSecurity.may(player, view, SccSecurity.Right.BUILD)) return false;
+        if (!de.scc.calculator.SccServerConfig.get().security || player.hasPermissions(2)) return true;
+        if (view != null && !ControllerRegistry.controllers(view).isEmpty()) return true;
+        return owner == null || owner.equals(player.getUUID());
     }
 
     public void setTier(SccTier value) {

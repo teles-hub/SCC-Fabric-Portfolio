@@ -29,7 +29,7 @@ public final class QuarryRuntime {
     }
 
     private static long drawEnergy(SccNetworkView network, String group, long amount, boolean simulate) {
-        if (network == null || amount <= 0L || network.energyStored() < amount) return 0L;
+        if (network == null || amount <= 0L) return 0L;
         try (Transaction transaction = SccTransactions.open()) {
             long drawn = network.energyTransferStorage().extract(amount, transaction);
             if (drawn < amount) return 0L;

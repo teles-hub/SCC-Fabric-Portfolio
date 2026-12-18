@@ -7,6 +7,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import de.scc.calculator.platform.SccMachineAdapters;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.List;
+
 /** Minecraft world adapter for the bounded, dimension-local SCC topology scan. */
 public final class SccNetworkScanner {
     public static final int MAX_NODES = SccNetworkTopology.DEFAULT_MAX_NODES;
@@ -14,12 +16,30 @@ public final class SccNetworkScanner {
 
     public static SccNetworkView scan(Level level, BlockPos origin) {
         if (level == null || origin == null || !level.hasChunkAt(origin)) return SccNetworkView.empty(level, origin);
+        return SccNetworkView.from(level, origin, topology(level, origin));
+    }
+
+    /**
+     * Bounded graph walk only. The result is origin-independent and can be
+     * shared between every node of the same component. A walk that reaches an
+     * unloaded chunk is reported as truncated (fail-closed): the component may
+     * continue there, so consumers must not trust the view as complete.
+     */
+    public static SccNetworkTopology.Result topology(Level level, BlockPos origin) {
+        if (level == null || origin == null || !level.hasChunkAt(origin)) {
+            return new SccNetworkTopology.Result(List.of(), false);
+        }
         SccNetworkTopology.Cell start = cell(origin);
-        SccNetworkTopology.Result topology = SccNetworkTopology.scan(start, cell -> {
+        boolean[] cutByUnloaded = { false };
+        SccNetworkTopology.Result result = SccNetworkTopology.scan(start, cell -> {
             BlockPos pos = new BlockPos(cell.x(), cell.y(), cell.z());
             // Unloaded chunks are simply outside this snapshot, like the original
-            // asleep sites: they never force a load and never truncate the view.
-            if (!level.hasChunkAt(pos)) return null;
+            // asleep sites: they never force a load. Remember the cut so the
+            // result is flagged truncated instead of silently partial.
+            if (!level.hasChunkAt(pos)) {
+                cutByUnloaded[0] = true;
+                return null;
+            }
             BlockEntity blockEntity = level.getBlockEntity(pos);
             if (blockEntity instanceof SccCableBusBlockEntity bus) {
                 // A bus without a cable (or gated by a hosted toggle bus) still
@@ -78,7 +98,7 @@ public final class SccNetworkScanner {
             }
             return null;
         }, MAX_NODES, (from, to) -> subnetEdge(level, from, to));
-        return SccNetworkView.from(level, origin, topology);
+        return cutByUnloaded[0] ? new SccNetworkTopology.Result(result.nodes(), true) : result;
     }
 
     private static SccNetworkTopology.Node node(SccNetworkTopology.Cell cell,

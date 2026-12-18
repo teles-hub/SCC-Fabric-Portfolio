@@ -3,6 +3,7 @@ package de.scc.calculator.network;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -18,28 +19,25 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Shared six-direction, waterloggable wall-panel geometry for SCC terminals. */
-public abstract class SccWallPanelBlock extends Block implements EntityBlock, SimpleWaterloggedBlock {
-    public static final BooleanProperty NECK = BooleanProperty.create("neck");
-    private static final VoxelShape[] SHAPES = {
-            Block.box(2, 2, 0, 14, 14, 2),   // north
-            Block.box(2, 2, 14, 14, 14, 16), // south
-            Block.box(0, 2, 2, 2, 14, 14),   // west
-            Block.box(14, 2, 2, 16, 14, 14), // east
-            Block.box(2, 14, 2, 14, 16, 14), // up
-            Block.box(2, 0, 2, 14, 2, 14)   // down
-    };
+public abstract class SccWallPanelBlock extends Block
+        implements EntityBlock, SimpleWaterloggedBlock, SccFacadeFaces {
+    /** Share the family property instance so hosted-state updates reach every panel. */
+    public static final BooleanProperty NECK = SccPanelProps.NECK;
 
     protected SccWallPanelBlock(BlockBehaviour.Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any()
+        registerDefaultState(SccPanelProps.defaults(SccCableLinks.withDefaults(stateDefinition.any()
                 .setValue(BlockStateProperties.FACING, Direction.NORTH)
-                .setValue(NECK, false)
-                .setValue(BlockStateProperties.WATERLOGGED, false));
+                .setValue(BlockStateProperties.WATERLOGGED, false))));
     }
 
     @Override
@@ -47,20 +45,15 @@ public abstract class SccWallPanelBlock extends Block implements EntityBlock, Si
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(BlockStateProperties.FACING, NECK, BlockStateProperties.WATERLOGGED);
+        builder.add(BlockStateProperties.FACING, BlockStateProperties.WATERLOGGED);
+        SccPanelProps.add(builder, true);
+        SccCableLinks.addProperties(builder);
     }
 
     @Nullable
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
-        Direction facing = context.getClickedFace();
-        BlockPos supportPos = context.getClickedPos().relative(facing.getOpposite());
-        BlockState support = context.getLevel().getBlockState(supportPos);
-        FluidState fluid = context.getLevel().getFluidState(context.getClickedPos());
-        return defaultBlockState()
-                .setValue(BlockStateProperties.FACING, facing)
-                .setValue(NECK, support.getBlock() instanceof SccCableBlock)
-                .setValue(BlockStateProperties.WATERLOGGED, fluid.getType() == Fluids.WATER);
+        return SccWallPanel.place(defaultBlockState(), context);
     }
 
     @Override
@@ -69,11 +62,8 @@ public abstract class SccWallPanelBlock extends Block implements EntityBlock, Si
         if (state.getValue(BlockStateProperties.WATERLOGGED)) {
             level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
-        if (direction == state.getValue(BlockStateProperties.FACING).getOpposite()) {
-            boolean neck = neighborState.getBlock() instanceof SccCableBlock;
-            if (state.getValue(NECK) != neck) state = state.setValue(NECK, neck);
-        }
-        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
+        BlockState updated = SccCableLinks.update(state, direction, level, neighborPos);
+        return super.updateShape(updated, direction, neighborState, level, pos, neighborPos);
     }
 
     @Override
@@ -85,14 +75,36 @@ public abstract class SccWallPanelBlock extends Block implements EntityBlock, Si
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                   CollisionContext context) {
-        return switch (state.getValue(BlockStateProperties.FACING)) {
-            case NORTH -> SHAPES[0];
-            case SOUTH -> SHAPES[1];
-            case WEST -> SHAPES[2];
-            case EAST -> SHAPES[3];
-            case UP -> SHAPES[4];
-            case DOWN -> SHAPES[5];
-        };
+        return SccWallPanel.shape(state);
+    }
+
+    @Override
+    protected int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
+        return SccWallPanel.lightBlock(state, super.getLightBlock(state, level, pos));
+    }
+
+    @Override
+    protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+        return SccFacadeShell.skylight(state, super.propagatesSkylightDown(state, level, pos));
+    }
+
+    @Override
+    protected VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
+        return SccWallPanel.occlusion(state);
+    }
+
+    @Override
+    public BlockState getAppearance(BlockState state, net.minecraft.world.level.BlockAndTintGetter world,
+                                    BlockPos pos, Direction side, @Nullable BlockState sourceState,
+                                    @Nullable BlockPos sourcePos) {
+        return facadeAppearance(state, world, pos);
+    }
+
+    @Override
+    protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        List<ItemStack> drops = new ArrayList<>(super.getDrops(state, params));
+        SccWallPanel.addDrops(drops, params);
+        return drops;
     }
 
     @Override

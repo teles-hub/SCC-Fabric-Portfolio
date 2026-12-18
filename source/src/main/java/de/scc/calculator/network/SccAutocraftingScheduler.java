@@ -37,17 +37,28 @@ public final class SccAutocraftingScheduler {
         }
         if (level.getGameTime() % TICK_INTERVAL != 0L || !level.hasChunkAt(terminalPos)) return;
 
+        List<SccCraftJobQueue.Job> jobs = terminal.craftJobs().jobs();
+        SccOperationJournal worldJournal = null;
+        // Nothing queued and no journal entries: the view fetch, store list and
+        // journal reconciliation below would all be discarded work.
+        if (jobs.isEmpty() && terminal.operationJournal().isEmpty()) {
+            worldJournal = SccWorldOperationData.get(level.getServer()).journal();
+            if (worldJournal.isEmpty()) {
+                SccAutocraftingPlanner.clear(terminal);
+                return;
+            }
+        }
+
         SccNetworkView network = SccNetworkCache.view(level, terminalPos);
         if (network == null || network.truncated() || !network.online()
                 || !network.terminals().contains(terminalPos)) return;
         List<SccItemStore> stores = network.itemStores();
         if (stores.isEmpty()) return;
 
-        SccOperationJournal worldJournal = SccWorldOperationData.get(level.getServer()).journal();
+        if (worldJournal == null) worldJournal = SccWorldOperationData.get(level.getServer()).journal();
         reconcileWorldJournal(terminal, worldJournal);
         if (recoverUndispatchedIntents(level, terminalPos, terminal, stores, worldJournal)) return;
 
-        List<SccCraftJobQueue.Job> jobs = terminal.craftJobs().jobs();
         if (jobs.isEmpty()) {
             SccAutocraftingPlanner.clear(terminal);
             return;

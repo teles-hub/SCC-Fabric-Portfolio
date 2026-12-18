@@ -172,6 +172,14 @@ public final class SccCobblemonCampfirePotProcessor implements SccMachineProcess
         if (!container.getItem(RESULT_SLOT).isEmpty() && current.phase() == SccCobblemonPotLedger.Phase.PREPARING) {
             return fail(ledger, operationId, "pot_result_slot_occupied");
         }
+        // Validate the recipe and the consume API before touching the pot or the
+        // escrow: escrow consumption is terminal, so a late failure would lose items.
+        Recipe<?> recipe = resolveRecipe(level, operation.recipeId());
+        if (recipe == null || !isCookingPotRecipe(recipe.getClass())) {
+            return fail(ledger, operationId, "pot_recipe_unavailable");
+        }
+        Method consume = findMethod(entity.getClass(), CONSUME_METHOD, 5);
+        if (consume == null) return fail(ledger, operationId, "pot_consume_api_missing");
         Set<StackKey> available = new HashSet<>(ingredientKeys.values());
         SccItemHandler handler = CobblemonPot.items(level, position, () -> operation.recipeId(),
                 () -> available, () -> outputKey);
@@ -211,6 +219,9 @@ public final class SccCobblemonCampfirePotProcessor implements SccMachineProcess
 
         current = ledger.byOperationId(operationId);
         if (!current.escrowConsumed()) {
+            // shortcut: escrow consumption is terminal (no refund path); failures after
+            // this point (consume invoke, result checks) stay unrecoverable until the
+            // escrow gains a refund. The recipe and consume API are validated above.
             SccNetworkView network = SccNetworkCache.view(level, position);
             List<SccItemStore> stores = network == null ? List.of() : network.itemStores();
             if (!SccDurableMaterialEscrow.consume(operationId, stores)) {
@@ -219,12 +230,6 @@ public final class SccCobblemonCampfirePotProcessor implements SccMachineProcess
             ledger.markEscrowConsumed(operationId);
         }
 
-        Recipe<?> recipe = resolveRecipe(level, operation.recipeId());
-        if (recipe == null || !isCookingPotRecipe(recipe.getClass())) {
-            return fail(ledger, operationId, "pot_recipe_unavailable");
-        }
-        Method consume = findMethod(entity.getClass(), CONSUME_METHOD, 5);
-        if (consume == null) return fail(ledger, operationId, "pot_consume_api_missing");
         try {
             consume.setAccessible(true);
             Object blockState = entity.getBlockState();

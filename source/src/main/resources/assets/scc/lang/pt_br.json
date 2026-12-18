@@ -6568,6 +6568,7 @@
   "screen.scc.network.deposit.partial": "Inseridos parcialmente: %s itens.",
   "screen.scc.network.deposit.empty_hand": "Segure um item para inserir na rede.",
   "screen.scc.network.deposit.full": "A rede não tem espaço para esse item.",
+  "screen.scc.network.deposit.denied": "Sem permissão para esta ação.",
   "screen.scc.network.deposit.unavailable": "Rede ou terminal indisponível.",
   "screen.scc.network.deposit.truncated": "Rede excede o limite de varredura; inserção bloqueada.",
   "screen.scc.network.deposit.too_far": "Aproxime-se do terminal.",

@@ -32,7 +32,31 @@ public final class EmiIntegration {
     private EmiIntegration() {
     }
 
+    /**
+     * EMI is an optional dependency: probe its classes once instead of letting
+     * every {@link #isReady()} call throw {@code NoClassDefFoundError}.
+     */
+    private static final class Presence {
+        private static final boolean EMI = probe();
+
+        private static boolean probe() {
+            try {
+                Class.forName("dev.emi.emi.api.EmiApi");
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+    }
+
+    public static boolean isPresent() {
+        return Presence.EMI;
+    }
+
     public static boolean isReady() {
+        if (!isPresent()) {
+            return false;
+        }
         try {
             Class<?> reloadManager = Class.forName("dev.emi.emi.runtime.EmiReloadManager");
             if (reloadManager.getMethod("isLoaded").invoke(null) instanceof Boolean loaded) {

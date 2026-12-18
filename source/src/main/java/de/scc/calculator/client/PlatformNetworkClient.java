@@ -46,6 +46,7 @@ import de.scc.calculator.client.guide.GuideOpener;
 import de.scc.calculator.client.screen.NetCheckScreen;
 import de.scc.calculator.client.screen.NetworkToolScreen;
 import de.scc.calculator.network.SccBig;
+import de.scc.calculator.network.TerminalSnapshotDeltas;
 import de.scc.calculator.network.WirelessAccess;
 import de.scc.calculator.network.payload.LogicPayload;
 import de.scc.calculator.network.payload.MachineStatusPayload;
@@ -113,7 +114,16 @@ public final class PlatformNetworkClient {
             StorageOverviewScreen.accept(payload);
         });
         handleS2C(TerminalSnapshotPayload.TYPE, (payload, context) -> {
-            SccNetworkTerminalScreen.accept(payload);
+            TerminalSnapshotPayload complete = payload;
+            if (payload.baseRevision() > 0) {
+                // Original TerminalDeltaPayload: only a delta with the exact
+                // base the client holds can be merged; otherwise drop it and
+                // let the next request ask for the real base (full answer).
+                TerminalSnapshotPayload base = SccNetworkTerminalScreen.baseSnapshot(payload.pos());
+                complete = TerminalSnapshotDeltas.apply(base, payload);
+                if (complete == null) return;
+            }
+            SccNetworkTerminalScreen.accept(complete);
         });
         handleS2C(ScannerViewPayload.TYPE, (payload, context) -> {
             ScannerScreen.receive(payload);
@@ -251,7 +261,12 @@ public final class PlatformNetworkClient {
     }
 
     public static void requestTerminalSnapshot(BlockPos pos) {
-        sendToServer(new TerminalSnapshotRequestPayload(pos));
+        requestTerminalSnapshot(pos, 0);
+    }
+
+    /** Requests a delta against {@code baseRevision}; the server answers full when it lost that base. */
+    public static void requestTerminalSnapshot(BlockPos pos, int baseRevision) {
+        sendToServer(new TerminalSnapshotRequestPayload(pos, baseRevision));
     }
 
     public static void sendConnectorFilter(BlockPos pos, int slot, String value) {

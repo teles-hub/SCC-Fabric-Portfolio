@@ -69,13 +69,23 @@ public final class PlatformEvents {
                     world, hit.getBlockPos(), player, player.getItemInHand(hand), hit)) {
                 return InteractionResult.sidedSuccess(world.isClientSide);
             }
-            // Original SccEvents RightClickBlock: a network block needs BUILD rights.
-            if (!world.isClientSide
-                    && world.getBlockEntity(hit.getBlockPos()) instanceof de.scc.calculator.network.SccNetworkBlockEntity) {
-                var view = de.scc.calculator.network.SccNetworkCache.view(world, hit.getBlockPos());
-                if (!de.scc.calculator.network.SccSecurity.check(
-                        player, view, de.scc.calculator.network.SccSecurity.Right.BUILD)) {
-                    return InteractionResult.FAIL;
+            // Original SccEvents RightClickBlock: terminals and monitors need
+            // TAKE rights, every other network block needs BUILD.
+            if (!world.isClientSide) {
+                net.minecraft.world.level.block.entity.BlockEntity entity =
+                        de.scc.calculator.network.SccParts.at(world, hit.getBlockPos(), hit);
+                if (entity == null) entity = world.getBlockEntity(hit.getBlockPos());
+                if (entity instanceof de.scc.calculator.network.SccNetworkBlockEntity network) {
+                    var right = !(network instanceof de.scc.calculator.network.SccTerminalBlockEntity)
+                            && !(network instanceof de.scc.calculator.network.CalculatorMonitorBlockEntity)
+                            && !(network instanceof de.scc.calculator.network.StorageMonitorBlockEntity)
+                            && !(network instanceof de.scc.calculator.network.CraftingMonitorBlockEntity)
+                            ? de.scc.calculator.network.SccSecurity.Right.BUILD
+                            : de.scc.calculator.network.SccSecurity.Right.TAKE;
+                    var view = de.scc.calculator.network.SccNetworkCache.view(world, hit.getBlockPos());
+                    if (!de.scc.calculator.network.SccSecurity.check(player, view, right)) {
+                        return InteractionResult.FAIL;
+                    }
                 }
             }
             // The original does not convert a network part into a Cable Bus

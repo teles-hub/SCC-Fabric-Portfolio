@@ -58,6 +58,10 @@ public final class SccFacadeRenderer<T extends SccNetworkBlockEntity> implements
         renderSolid(renderer, facade, pos, level, poseStack, buffers, packedLight, packedOverlay);
     }
 
+    /** One random source for the render thread: renderBatched only uses it for quad jitter. */
+    private static final net.minecraft.util.RandomSource RANDOM =
+            net.minecraft.util.RandomSource.create();
+
     /** Draws a full-block facade, culling faces its neighbours already hide. */
     static void renderSolid(BlockRenderDispatcher renderer, Block facade, BlockPos pos, Level level,
                             PoseStack poseStack, MultiBufferSource buffers,
@@ -70,7 +74,7 @@ public final class SccFacadeRenderer<T extends SccNetworkBlockEntity> implements
         }
         renderer.renderBatched(appearance, pos, level, poseStack,
                 buffers.getBuffer(ItemBlockRenderTypes.getRenderType(appearance, false)),
-                true, RandomSource.create());
+                true, RANDOM);
     }
 
     /** Original {@code CableFacadeRenderer.outline}: the facade seen through the wrench. */

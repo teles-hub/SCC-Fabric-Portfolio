@@ -1,6 +1,8 @@
 .gradle/
 build/
 run/
+config/
+logs/
 __pycache__/
 *.py[cod]
 .idea/

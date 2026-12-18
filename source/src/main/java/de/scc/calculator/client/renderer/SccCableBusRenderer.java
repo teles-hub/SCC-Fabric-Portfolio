@@ -7,7 +7,6 @@ import de.scc.calculator.network.SccCableBusBlockEntity;
 import de.scc.calculator.network.SccPanelProps;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
@@ -40,11 +39,29 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
     private static final float FACADE_SHRINK = 0.009375F;
     private static final float CORNER_STEP = 0.003125F;
     private static final int VIEW_DISTANCE = 128;
+    /** Direction.values() clones the enum array; cache the six facings. */
+    private static final Direction[] SIDES = Direction.values();
+    /** Per facing, the bit mask of the four perpendicular sides. */
+    private static final int[] PERPENDICULAR = new int[6];
+    /** Per facing+thickness, the cached flipped-panel offset. */
+    private static final Vector3f[] OFFSETS = new Vector3f[6 * 2];
+
+    static {
+        for (Direction facing : SIDES) {
+            int mask = 0;
+            for (Direction direction : SIDES) {
+                if (direction.getAxis() != facing.getAxis()) mask |= 1 << direction.ordinal();
+            }
+            PERPENDICULAR[facing.ordinal()] = mask;
+        }
+    }
 
     private final BlockRenderDispatcher blockRenderer;
+    private final BlockEntityRenderDispatcher dispatcher;
 
     public SccCableBusRenderer(BlockEntityRendererProvider.Context context) {
         this.blockRenderer = context.getBlockRenderDispatcher();
+        this.dispatcher = context.getBlockEntityRenderDispatcher();
     }
 
     @Override
@@ -68,9 +85,8 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
         }
 
         int sides = panelSides(bus);
-        BlockEntityRenderDispatcher dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
 
-        for (Direction side : Direction.values()) {
+        for (Direction side : SIDES) {
             BlockState state = bus.partState(side);
             if (state == null) continue;
             boolean flipped = SccPanelProps.flipped(state);
@@ -81,24 +97,31 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
             Direction facing = state.getValue(facingOf(state));
             // FacadeBakedModel.panelsOnFacade draws the raw state on a covered
             // face; CableBusModel.neckUnderArm only applies to the open model.
-            BlockState drawn = flipped ? mirrored(state)
+            BlockState drawn = flipped ? mirrored(state, facing)
                     : hidden ? state : neckUnderArm(state, bus, facing);
             float inset = cornerInset(facing, sides) + (hidden ? FACADE_SHRINK : 0.0F);
-            Vector3f offset = flipped ? offset(state) : new Vector3f(
-                    facing.getStepX() * (hidden ? FACADE_LIFT : 0.0F),
-                    facing.getStepY() * (hidden ? FACADE_LIFT : 0.0F),
-                    facing.getStepZ() * (hidden ? FACADE_LIFT : 0.0F));
 
             pose.pushPose();
             try {
-                pose.translate(offset.x(), offset.y(), offset.z());
+                if (flipped) {
+                    Vector3f offset = offset(state);
+                    pose.translate(offset.x(), offset.y(), offset.z());
+                } else {
+                    float lift = hidden ? FACADE_LIFT : 0.0F;
+                    pose.translate(facing.getStepX() * lift, facing.getStepY() * lift,
+                            facing.getStepZ() * lift);
+                }
                 if (drawn.getRenderShape() == RenderShape.MODEL) {
                     // Original CableBusModel insets only the baked panel quads;
                     // the block entity overlay stays at the un-inset pose.
-                    pose.pushPose();
-                    inset(pose, facing, inset);
-                    blockRenderer.renderSingleBlock(drawn, pose, buffers, packedLight, packedOverlay);
-                    pose.popPose();
+                    if (inset > 0.0F) {
+                        pose.pushPose();
+                        inset(pose, facing, inset);
+                        blockRenderer.renderSingleBlock(drawn, pose, buffers, packedLight, packedOverlay);
+                        pose.popPose();
+                    } else {
+                        blockRenderer.renderSingleBlock(drawn, pose, buffers, packedLight, packedOverlay);
+                    }
                 }
                 BlockEntity part = bus.part(side);
                 if (part != null) {
@@ -133,7 +156,9 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
 
     @Override
     public boolean shouldRender(SccCableBusBlockEntity bus, Vec3 camera) {
-        return Vec3.atCenterOf(bus.getBlockPos()).closerThan(camera, VIEW_DISTANCE);
+        var pos = bus.getBlockPos();
+        return camera.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)
+                < (double) VIEW_DISTANCE * VIEW_DISTANCE;
     }
 
     @Override
@@ -149,7 +174,7 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
     /** CableBusModel.panelSides: bit per occupied facing. */
     private static int panelSides(SccCableBusBlockEntity bus) {
         int sides = 0;
-        for (Direction direction : Direction.values()) {
+        for (Direction direction : SIDES) {
             BlockState state = bus.partState(direction);
             if (state != null) sides |= 1 << state.getValue(facingOf(state)).ordinal();
         }
@@ -158,10 +183,7 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
 
     /** CableBusModel.cornerInset: parts on perpendicular faces shrink the front. */
     private static float cornerInset(Direction facing, int sides) {
-        int perpendicular = 0;
-        for (Direction direction : Direction.values()) {
-            if (direction.getAxis() != facing.getAxis()) perpendicular |= 1 << direction.ordinal();
-        }
+        int perpendicular = PERPENDICULAR[facing.ordinal()];
         return (sides & perpendicular) == 0 ? 0.0F : (facing.ordinal() + 1) * CORNER_STEP;
     }
 
@@ -174,9 +196,8 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
     }
 
     /** CableBusModel.mirrored: draw a flipped panel from the opposite face. */
-    private static BlockState mirrored(BlockState state) {
+    private static BlockState mirrored(BlockState state, Direction facing) {
         DirectionProperty facingProperty = facingOf(state);
-        Direction facing = state.getValue(facingProperty);
         BlockState result = state.hasProperty(SccPanelProps.FLIPPED)
                 ? state.setValue(SccPanelProps.FLIPPED, false) : state;
         if (result.hasProperty(SccPanelProps.NECK)) result = result.setValue(SccPanelProps.NECK, false);
@@ -189,8 +210,17 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
     /** CableBusModel.offset: flipped panels move back by their own thickness. */
     private static Vector3f offset(BlockState state) {
         Direction facing = state.getValue(facingOf(state));
-        float depth = 1.0F - SccPanelProps.thickness(state) / 16.0F;
-        return new Vector3f(facing.getStepX() * depth, facing.getStepY() * depth, facing.getStepZ() * depth);
+        int thickness = SccPanelProps.thickness(state);
+        // 6 facings x 2: thickness is always 2 or 3 (SccPanelProps.thickness).
+        int index = facing.get3DDataValue() * 2 + (thickness == 3 ? 1 : 0);
+        Vector3f offset = OFFSETS[index];
+        if (offset == null) {
+            float depth = 1.0F - thickness / 16.0F;
+            offset = new Vector3f(facing.getStepX() * depth, facing.getStepY() * depth,
+                    facing.getStepZ() * depth);
+            OFFSETS[index] = offset;
+        }
+        return offset;
     }
 
     /** CableBusModel.inset: scales around the block center on the two side axes. */

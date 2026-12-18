@@ -31,15 +31,19 @@ import java.util.List;
  * their registered BlockEntityType and saved BlockState; no NeoForge capability
  * or model API is used.
  */
-public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
+public final class SccCableBusBlockEntity extends SccNetworkBlockEntity implements MonitorWalls.WallLinked {
     /** Full part payload written to disk (and read back on load). */
     private static final String SAVED_PARTS = "Parts";
     /** Minimal part payload sent to clients: side + BlockState only. */
     private static final String CLIENT_PARTS = "ClientParts";
 
+    private boolean clientDirty;
     private final BlockEntity[] parts = new BlockEntity[6];
     private final BlockState[] partStates = new BlockState[6];
-    private Direction lastMenuSide = Direction.NORTH;
+    private BlockState shapeState;
+    private BlockState[] shapeParts = new BlockState[6];
+    private net.minecraft.world.phys.shapes.VoxelShape cachedShape;
+    private volatile Direction lastMenuSide = Direction.NORTH;
     /** Last tag actually pushed to clients, used to coalesce redundant updates. */
     private CompoundTag sentClientTag = emptyClientTag();
     @SuppressWarnings("unchecked")
@@ -59,6 +63,29 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         return side == null ? null : partStates[side.get3DDataValue()];
     }
 
+    /**
+     * Collision/selection shape for this bus. The block state and the six part
+     * states fully determine it, so the cache is validated by comparing them
+     * instead of relying on explicit invalidation.
+     */
+    public net.minecraft.world.phys.shapes.VoxelShape cachedShape(BlockState state) {
+        if (this.cachedShape != null && this.shapeState == state && this.sameShapeParts()) {
+            return this.cachedShape;
+        }
+        net.minecraft.world.phys.shapes.VoxelShape shape = SccCableBusBlock.shapeOf(state, this);
+        this.shapeState = state;
+        this.shapeParts = this.partStates.clone();
+        this.cachedShape = shape;
+        return shape;
+    }
+
+    private boolean sameShapeParts() {
+        for (int i = 0; i < 6; i++) {
+            if (this.shapeParts[i] != this.partStates[i]) return false;
+        }
+        return true;
+    }
+
     public List<BlockEntity> parts() {
         List<BlockEntity> result = new ArrayList<>(6);
         for (BlockEntity part : parts) if (part != null) result.add(part);
@@ -76,9 +103,12 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
                 && getBlockState().getValue(SccCableBusBlock.CABLE);
     }
 
-    public Direction lastMenuSide() { return lastMenuSide; }
+    public synchronized Direction lastMenuSide() {
+        // The remembered side is only a hint: never resolve a removed part.
+        return lastMenuSide != null && parts[lastMenuSide.get3DDataValue()] != null ? lastMenuSide : null;
+    }
 
-    public void setLastMenuSide(Direction side) {
+    public synchronized void setLastMenuSide(Direction side) {
         if (side == null || lastMenuSide == side) return;
         // Menu side is session-only server state: it is not persisted and it has
         // never been part of the client update tag, so it must not dirty the
@@ -96,8 +126,12 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
 
     public boolean conducts() {
         // Original CableBusBlockEntity.conducts(): hasCable() && super.conducts().
-        // Hosted parts do not gate the host; their own conducts() stays theirs.
-        return hasCable();
+        if (!hasCable()) return false;
+        // One graph node per bus position, so a hosted gate cuts all six faces.
+        for (BlockEntity part : parts) {
+            if (part instanceof SccCableBusParts.ConductivePart conductive && !conductive.conducts()) return false;
+        }
+        return true;
     }
 
     public synchronized boolean addPart(Direction side, BlockState state, BlockEntity part) {
@@ -109,7 +143,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         // otherwise one mutable part could be ticked and serialized twice.
         if (parts[slot] != null || hosted.sccHost() != null
                 || !part.getBlockPos().equals(worldPosition)) return false;
-        BlockState mounted = SccPanelProps.inHost(state, hasCable());
+        BlockState mounted = SccPanelProps.hosted(state, hasCable());
         part.setBlockState(mounted);
         parts[slot] = part;
         partStates[slot] = mounted;
@@ -123,6 +157,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         part.clearRemoved();
         if (carried != null && facade() == null) setFacade(carried);
         refreshPort(side);
+        topologyChanged();
         changedParts();
         return true;
     }
@@ -135,6 +170,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         parts[slot] = null;
         partStates[slot] = null;
         tickers[slot] = null;
+        if (lastMenuSide == side) lastMenuSide = null;
         // Do not drop the crafting grid here: the dropped part item carries the
         // full BlockEntity payload (loot copy_components), and callers such as
         // TierUpgrades restore it into a replacement part. Dropping it too
@@ -142,6 +178,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         if (part instanceof SccHostedNetworkPart hosted) hosted.sccAttachTo(null, null);
         part.setRemoved();
         refreshPort(side);
+        topologyChanged();
         changedParts();
         return part;
     }
@@ -156,7 +193,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             if (part != null && partStates[i] != null) {
                 // The neck is part of the part model and follows the central
                 // cable: it must disappear when the cable is removed.
-                BlockState updated = SccPanelProps.inHost(partStates[i], cable);
+                BlockState updated = SccPanelProps.hosted(partStates[i], cable);
                 if (updated != partStates[i]) {
                     partStates[i] = updated;
                     part.setBlockState(updated);
@@ -165,6 +202,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             tickers[i] = null;
             refreshPort(Direction.from3DDataValue(i));
         }
+        topologyChanged();
         changedParts();
     }
 
@@ -185,7 +223,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
         int slot = side.get3DDataValue();
         BlockEntity part = parts[slot];
         if (part == null || state.getBlock() != partStates[slot].getBlock()) return;
-        state = SccPanelProps.inHost(state, hasCable());
+        state = SccPanelProps.hosted(state, hasCable());
         if (partStates[slot] == state) return;
         partStates[slot] = state;
         part.setBlockState(state);
@@ -199,16 +237,38 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
      * changes still dirty the chunk (their data is saved through the host) but
      * no longer re-send the part payload on every machine tick.
      */
+    /**
+     * Marks the bus dirty. The client payload is built once per tick (see
+     * {@link #flushClient()}): hosted machines call this many times per tick,
+     * and serializing all six parts for every call was pure overhead.
+     */
     private void changedParts() {
         setChanged();
         if (level == null || level.isClientSide) return;
-        SccNetworkCache.invalidate(level);
+        clientDirty = true;
+    }
+
+    /** Sends at most one client update per tick, and only when the payload changed. */
+    private void flushClient() {
+        if (!clientDirty || level == null || level.isClientSide) return;
+        clientDirty = false;
         CompoundTag tag = getUpdateTag(level.registryAccess());
         if (tag.equals(sentClientTag)) return;
         sentClientTag = tag;
         BlockState state = getBlockState();
         level.sendBlockUpdated(worldPosition, state, state, 3);
         level.updateNeighbourForOutputSignal(worldPosition, state.getBlock());
+    }
+
+    /**
+     * A hosted part was added/removed or the central cable changed: cached
+     * network views for the dimension are no longer valid. Content changes
+     * (items, energy, progress, filters) keep the topology and must not clear
+     * the cache.
+     */
+    private void topologyChanged() {
+        if (level != null && !level.isClientSide) SccNetworkCache.invalidate(level);
+        MonitorWalls.changed();
     }
 
     @Override protected void sync() {
@@ -240,6 +300,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             }
             ticker.tick(level, pos, partState, part);
         }
+        bus.flushClient();
     }
 
     @Override public void setRemoved() {
@@ -268,6 +329,13 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             part.clearRemoved();
         }
     }
+
+    /**
+     * Original bus kept a cached link mask for its model data. This port's
+     * renderers resolve the wall mask on demand through {@link MonitorWalls#of},
+     * so there is nothing to cache.
+     */
+    @Override public void refreshWallLinks() { }
 
     @Override public void setLevel(Level level) {
         super.setLevel(level);
@@ -372,7 +440,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             if (old instanceof SccHostedNetworkPart oldHosted) oldHosted.sccAttachTo(null, null);
             old.setRemoved();
         }
-        state = SccPanelProps.inHost(state, hasCable());
+        state = SccPanelProps.hosted(state, hasCable());
         parts[side] = part;
         partStates[side] = state;
         tickers[side] = null;
@@ -410,6 +478,7 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
     }
 
     private void clearUnloadedParts(boolean[] loaded) {
+        boolean dropped = false;
         for (int i = 0; i < 6; i++) {
             if (loaded[i] || parts[i] == null) continue;
             if (parts[i] instanceof SccHostedNetworkPart hosted) hosted.sccAttachTo(null, null);
@@ -417,7 +486,9 @@ public final class SccCableBusBlockEntity extends SccNetworkBlockEntity {
             parts[i] = null;
             partStates[i] = null;
             tickers[i] = null;
+            dropped = true;
         }
+        if (dropped) topologyChanged();
     }
 
     /**

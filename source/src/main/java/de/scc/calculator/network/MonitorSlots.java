@@ -72,7 +72,14 @@ public final class MonitorSlots {
                 }
             }
         }
-        result.sort(Comparator.comparingLong(MonitorSlots::order));
+        // order() is a synchronized identity lookup: resolve it once per job
+        // instead of once per sort comparison.
+        record Ordered(long order, SccCraftJobQueue.Job job) { }
+        List<Ordered> ordered = new ArrayList<>(result.size());
+        for (SccCraftJobQueue.Job job : result) ordered.add(new Ordered(order(job), job));
+        ordered.sort(Comparator.comparingLong(Ordered::order));
+        result.clear();
+        for (Ordered entry : ordered) result.add(entry.job());
         return result;
     }
 

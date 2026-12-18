@@ -49,6 +49,7 @@ public final class StorageMonitorRenderer implements BlockEntityRenderer<Storage
     private static final long SHEEN = 2300L;
     static final float FLAT_Z = 0.001F;
     static final float ITEM_LIFT = 0.002F;
+    private static final String PAD = " ".repeat(12);
 
     private final Font font;
     private final ItemRenderer items;
@@ -80,8 +81,7 @@ public final class StorageMonitorRenderer implements BlockEntityRenderer<Storage
         Direction facing = CalculatorMonitorRenderer.facing(entity.getBlockState());
         if (facing == null) return;
 
-        StackKey key = StackKey.decode(entity.watched());
-        ItemStack icon = key == null ? ItemStack.EMPTY : key.display();
+        ItemStack icon = MonitorIcons.of(entity.watched());
 
         pose.pushPose();
         try {
@@ -97,7 +97,7 @@ public final class StorageMonitorRenderer implements BlockEntityRenderer<Storage
                 pose.translate(-0.5F, 0.5F, -0.001F);
                 pose.scale(UNIT, -UNIT, UNIT);
                 var matrix = pose.last().pose();
-                String spaces = " ".repeat(12);
+                String spaces = PAD;
                 for (int y = 8; y < 56; y += 8) {
                     font.drawInBatch(spaces, 8.0F, y, 0, false, matrix, buffers,
                             Font.DisplayMode.NORMAL, SccGui.SCREEN_BG, 15728880);
@@ -171,7 +171,7 @@ public final class StorageMonitorRenderer implements BlockEntityRenderer<Storage
                 pose.pushPose();
                 pose.translate(0.0F, 0.09375F, 0.002F);
                 pose.scale(0.28F, 0.28F, 0.28F);
-                items.renderStatic(new ItemStack(bucket), ItemDisplayContext.GUI, 15728880,
+                items.renderStatic(MonitorIcons.of(bucket), ItemDisplayContext.GUI, 15728880,
                         OverlayTexture.NO_OVERLAY, pose, buffers, entity.getLevel(), 0);
                 pose.popPose();
             }

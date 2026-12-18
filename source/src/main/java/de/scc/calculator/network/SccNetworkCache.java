@@ -19,6 +19,8 @@ public final class SccNetworkCache {
      */
     private static final int MAX_ENTRIES_PER_LEVEL = 4096;
     private static final Map<Level, Map<BlockPos, Entry>> CACHE = new WeakHashMap<>();
+    private static final Map<Level, Topologies> TOPOLOGIES = new WeakHashMap<>();
+    private static final int MAX_TOPOLOGY_NODES = 16384;
     private static long hits;
     private static long misses;
 
@@ -48,7 +50,8 @@ public final class SccNetworkCache {
         if (cached != null) return cached;
         misses++;
         long profile = de.scc.calculator.SccProfiler.begin();
-        SccNetworkView scanned = SccNetworkScanner.scan(level, pos);
+        SccNetworkTopology.Result topology = sharedTopology(level, pos);
+        SccNetworkView scanned = SccNetworkView.from(level, pos, topology);
         de.scc.calculator.SccProfiler.end("* network scan", profile);
         Map<BlockPos, Entry> byOrigin = CACHE.computeIfAbsent(level, ignored -> new HashMap<>());
         purge(level, byOrigin);
@@ -79,8 +82,43 @@ public final class SccNetworkCache {
         for (BlockPos pos : oldest) byOrigin.remove(pos);
     }
 
+    /**
+     * One bounded graph walk per component: every node of the result maps to
+     * the same topology, so a second origin only rebuilds its view (origin,
+     * storage objects) without re-walking the graph.
+     */
+    private static SccNetworkTopology.Result sharedTopology(Level level, BlockPos pos) {
+        long now = level.getGameTime();
+        Topologies topologies = TOPOLOGIES.get(level);
+        if (topologies != null && now - topologies.createdAt > CACHE_TICKS) topologies = null;
+        if (topologies != null) {
+            SccNetworkTopology.Result shared = topologies.index.get(pos);
+            // A node whose chunk unloaded must not silently disappear from the
+            // rebuilt view: fall back to a fresh walk instead.
+            if (shared != null && loaded(level, shared)) return shared;
+        }
+        SccNetworkTopology.Result scanned = SccNetworkScanner.topology(level, pos);
+        if (topologies == null) topologies = new Topologies(now);
+        if (topologies.index.size() > MAX_TOPOLOGY_NODES) topologies.index.clear();
+        topologies.index.put(scanned);
+        TOPOLOGIES.put(level, topologies);
+        return scanned;
+    }
+
+    private static boolean loaded(Level level, SccNetworkTopology.Result topology) {
+        for (SccNetworkTopology.Node node : topology.nodes()) {
+            if (!level.hasChunkAt(new BlockPos(node.position().x(), node.position().y(), node.position().z()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static synchronized void invalidate(Level level) {
-        if (level != null) CACHE.remove(level);
+        if (level != null) {
+            CACHE.remove(level);
+            TOPOLOGIES.remove(level);
+        }
     }
 
     public static synchronized void invalidate(Level level, BlockPos pos) {
@@ -91,6 +129,7 @@ public final class SccNetworkCache {
 
     public static synchronized void clear() {
         CACHE.clear();
+        TOPOLOGIES.clear();
         hits = 0L;
         misses = 0L;
     }
@@ -102,6 +141,16 @@ public final class SccNetworkCache {
         private final long createdAt;
         private Entry(long createdAt, SccNetworkView view) {
             super(view);
+            this.createdAt = createdAt;
+        }
+    }
+
+    /** Shared topology index for one dimension, valid for the cache TTL. */
+    private static final class Topologies {
+        private final long createdAt;
+        private final SccTopologyIndex index = new SccTopologyIndex();
+
+        private Topologies(long createdAt) {
             this.createdAt = createdAt;
         }
     }
