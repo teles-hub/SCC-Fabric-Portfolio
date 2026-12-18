@@ -4,7 +4,7 @@
 
 > Versão em inglês: [README.md](README.md).
 
-O resumo do port não oficial do mod *SCC – Super Cool Calculator* (criado por XxRonaldxX, licença MIT) para Minecraft 1.21.1/Fabric, escrito em Java 21. Inclui redes de cabos, armazenamento, terminais, análise de receitas e autocrafting. O build limpo foi executado com sucesso. A versão atual (`1.7.1-fabric+cv1.8.0`) ainda não possui release publicada no GitHub; o JAR remapeado está disponível na raiz do repositório, e a release pública mais recente é a `v1.6.5-fabric-cv1.8.0`.
+O resumo do port não oficial do mod *SCC – Super Cool Calculator* (criado por XxRonaldxX, licença MIT) para Minecraft 1.21.1/Fabric, escrito em Java 21. Inclui redes de cabos, armazenamento, terminais, análise de receitas e autocrafting. O build limpo foi executado com sucesso. A versão `1.7.1-fabric+cv1.8.0` está disponível nas [GitHub Releases](https://github.com/teles-hub/SCC-Fabric-Portfolio/releases/tag/v1.7.1-fabric-cv1.8.0); o JAR remapeado também está disponível na raiz do repositório.
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-green)](https://www.minecraft.net/)
 [![Fabric](https://img.shields.io/badge/Mod%20Loader-Fabric-blue)](https://fabricmc.net/)
@@ -18,7 +18,7 @@ O SCC Fabric adapta os sistemas não-combativos do **SCC – Super Cool Calculat
 
 Este repositório contém a publicação do código-fonte dessa adaptação: análise de receitas, logística e redes de cabos, blocos de armazenamento, terminais, infraestrutura de autocrafting e um processador opcional para o Campfire Pot do Cobblemon.
 
-Este é um **port independente e não oficial**. Não é uma release oficial nem uma continuação autorizada pelo autor original.
+Este é um **port independente e não oficial**. O autor original, XxRonaldxX, autorizou expressamente a continuidade deste port, mas este projeto não é uma release oficial e não é endossado ou suportado oficialmente por ele.
 
 ## 2. Projeto original e créditos
 
@@ -36,7 +36,7 @@ Links confirmados do trabalho original:
 - Página no CurseForge indicada pelo projeto original: https://www.curseforge.com/minecraft/mc-mods/scc-super-cool-calculator
 - Issue tracker do port: https://github.com/teles-hub/SCC-Fabric-Portfolio/issues
 
-Toda a autoria original permanece com XxRonaldxX. Não há parceria, autorização pessoal ou suporte oficial alegados.
+Toda a autoria original permanece com XxRonaldxX. A autorização para continuar o port não implica parceria, endosso oficial ou suporte oficial.
 
 ## 3. Objetivo e escopo
 
@@ -178,4 +178,10 @@ Port e adaptação: **Cauê Teles**.
 
 ## 16. Aviso
 
-O SCC Fabric é uma adaptação não oficial e mantida de forma independente. Não é afiliado, endossado ou suportado oficialmente por XxRonaldxX. Todos os conceitos originais e a propriedade intelectual aplicável permanecem creditados aos seus respectivos criadores.
+O SCC Fabric é uma adaptação não oficial e mantida de forma independente, expressamente autorizada por XxRonaldxX a continuar o port. Não é afiliado, endossado ou suportado oficialmente por ele. Todos os conceitos originais e a propriedade intelectual aplicável permanecem creditados aos seus respectivos criadores.
+
+## 17. Distribuição e reporte de bugs
+
+Este port é distribuído apenas pelo GitHub: o repositório de código-fonte e as GitHub Releases. Não há planos de publicá-lo no CurseForge ou no Modrinth.
+
+Reporte bugs específicos do Fabric e problemas do port no [issue tracker do port](https://github.com/teles-hub/SCC-Fabric-Portfolio/issues), não no issue tracker do projeto original.

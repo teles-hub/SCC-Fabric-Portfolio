@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a bug in the SCC Fabric port.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This tracker is for the **unofficial Fabric port**. Do not report Fabric-specific issues in the original SCC repository.
+
+        Before reporting, confirm the bug is reproducible without unrelated mods and attach the full log or crash report.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Fill in all versions.
+      value: |
+        - SCC Fabric version:
+        - Minecraft:
+        - Fabric Loader:
+        - Fabric API:
+        - Cobbleverse/Cobblemon version:
+        - Other mods:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or crash report
+      description: Paste the relevant log/crash report or link to a gist.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Confirmation
+      options:
+        - label: I am reporting a Fabric port issue, not an issue with the original NeoForge mod.
+          required: true
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
