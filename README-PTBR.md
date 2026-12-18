@@ -105,7 +105,7 @@ O desenvolvimento usou worktrees isolados, harnesses estáticos automatizados e 
 - Startup headless do Fabric chegando a `Done`, sem tags SCC quebradas ou referências de cabo inválidas.
 - Startup headless parcial com mods, usando um conjunto reduzido; as mensagens restantes foram atribuídas aos data fixers do Cobblemon upstream.
 
-Essas checagens foram feitas no workspace privado de desenvolvimento. Os scripts de harness e as ferramentas de auditoria não estão incluídos nesta árvore pública, então visitantes não conseguem reproduzi-los a partir deste checkout. O workflow do GitHub Actions está versionado em `.github/workflows/build.yml` na raiz do repositório e está ativo; execuções recentes na `main` concluíram com sucesso.
+Essas checagens foram feitas no workspace privado de desenvolvimento. Os scripts de harness e as ferramentas de auditoria não estão incluídos nesta árvore pública, então visitantes não conseguem reproduzi-los a partir deste checkout. O workflow do GitHub Actions está versionado em `.github/workflows/build.yml` na raiz do repositório e está ativo; execuções recentes na `main` concluíram com sucesso e enviam o JAR remapeado como artifact de build (`upload-artifact@v4`).
 
 O build público foi executado com JDK 27 disponível na máquina de build, enquanto a configuração do Gradle manteve o alvo de bytecode Java 21; um toolchain JDK 21 não estava instalado localmente.
 
@@ -129,7 +129,7 @@ Clone o repositório e rode o Gradle Wrapper:
 ./gradlew build
 ```
 
-O script de build mira bytecode Java 21 e, no `check`, resolve o artefato da API do Cobblemon do Modrinth para verificar a compatibilidade binária da API. Nenhum JAR de terceiros ou dump de bytecode é commitado neste repositório.
+O script de build mira bytecode Java 21 e, no `check`, resolve o artefato da API do Cobblemon do Modrinth para verificar a compatibilidade binária da API. Nenhum JAR de terceiros é commitado: o repositório mantém quatro arquivos `.class` dos helpers independentes (`AnalysisJob`, `Consumption`, `ItemGraph`, `StackKey`) em `source/src/main/resources` e o JAR remapeado do próprio mod na raiz.
 
 ### Layout do código
 

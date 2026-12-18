@@ -10,7 +10,7 @@ An unofficial, independent Fabric port of *SCC – Super Cool Calculator* (creat
 [![Fabric](https://img.shields.io/badge/Mod%20Loader-Fabric-blue)](https://fabricmc.net/)
 [![Java](https://img.shields.io/badge/Java-21-orange)](https://www.oracle.com/java/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/Status-In%20development-yellow)](#current-limitations)
+[![Status](https://img.shields.io/badge/Status-In%20development-yellow)](#14-current-limitations)
 
 ## 1. About the Project
 
@@ -105,7 +105,7 @@ Development used isolated worktrees, automated static harnesses and headless ser
 - Headless Fabric startup reaching `Done`, with no broken SCC tags or invalid cable references.
 - Partial modded headless startup with a reduced mod set; the remaining messages were attributed to upstream Cobblemon data fixers.
 
-These checks were performed in the private development workspace. The harness scripts and audit tooling are not included in this public source tree, so visitors cannot reproduce them from this checkout. The GitHub Actions workflow is versioned at `.github/workflows/build.yml` in the repository root and is active; recent runs on `main` completed successfully.
+These checks were performed in the private development workspace. The harness scripts and audit tooling are not included in this public source tree, so visitors cannot reproduce them from this checkout. The GitHub Actions workflow is versioned at `.github/workflows/build.yml` in the repository root and is active; recent runs on `main` completed successfully and upload the remapped JAR as a build artifact (`upload-artifact@v4`).
 
 The public build was executed with JDK 27 available on the build machine while the Gradle configuration retained Java 21 bytecode targeting; a JDK 21 toolchain was not installed locally.
 
@@ -129,7 +129,7 @@ Clone the repository and run the Gradle wrapper:
 ./gradlew build
 ```
 
-The build script targets Java 21 bytecode and, on `check`, resolves the Cobblemon API artifact from Modrinth to verify binary API compatibility. No third-party JARs or bytecode dumps are committed to this repository.
+The build script targets Java 21 bytecode and, on `check`, resolves the Cobblemon API artifact from Modrinth to verify binary API compatibility. No third-party JARs are committed: the repository keeps four `.class` files of the independent helpers (`AnalysisJob`, `Consumption`, `ItemGraph`, `StackKey`) under `source/src/main/resources` and the mod's own remapped JAR at the root.
 
 ### Source layout
 
