@@ -60,7 +60,7 @@ Runtime item, fluid and energy storage transactions have not been exercised in a
 
 The port includes cable blocks, a cable bus, connectors, network blocks and wireless endpoints. The published data uses the registered `scc:network_cable` identifier, and static audits reported no broken SCC cable references.
 
-Live network traversal, transfer behavior and power distribution are not gameplay-validated.
+Live network traversal, transfer behavior and power distribution are part of the ongoing in-game testing scope.
 
 ## 6. Recipe System
 
@@ -105,11 +105,11 @@ Development used isolated worktrees, automated static harnesses and headless ser
 - Headless Fabric startup reaching `Done`, with no broken SCC tags or invalid cable references.
 - Partial modded headless startup with a reduced mod set; the remaining messages were attributed to upstream Cobblemon data fixers.
 
-These checks were performed in the private development workspace. The harness scripts and audit tooling are not included in this public source tree, so visitors cannot reproduce them from this checkout. The workflow file is versioned at `source/.github/workflows/build.yml`, but GitHub Actions does not execute workflows from that path, so the public build is currently verified locally rather than by CI.
+These checks were performed in the private development workspace. The harness scripts and audit tooling are not included in this public source tree, so visitors cannot reproduce them from this checkout. The GitHub Actions workflow is versioned at `.github/workflows/build.yml` in the repository root and is active; recent runs on `main` completed successfully.
 
 The public build was executed with JDK 27 available on the build machine while the Gradle configuration retained Java 21 bytecode targeting; a JDK 21 toolchain was not installed locally.
 
-These are build-time and headless checks only. They do **not** constitute gameplay validation.
+These are build-time and headless checks. In-game validation is partial: the mod compiles, launches and works in Minecraft 1.21.1 (Fabric), but not all features have been tested yet.
 
 ## 12. Tool-Assisted Development
 
@@ -157,11 +157,11 @@ The commands below were executed from a fresh clone of the public repository. `b
 ./gradlew build --console=plain --no-daemon
 ```
 
-Observed result in this checkout: `BUILD SUCCESSFUL`, including `compileJava`, `jar`, `remapJar`, `check` and the 14 Cobblemon binary API assertions. The build machine had JDK 27 installed; Gradle still compiled with `options.release = 21`. The GitHub Actions workflow is not active at its current path; game-world validation is still absent.
+Observed result in this checkout: `BUILD SUCCESSFUL`, including `compileJava`, `jar`, `remapJar`, `check` and the 14 Cobblemon binary API assertions. The build machine had JDK 27 installed; Gradle still compiled with `options.release = 21`. The GitHub Actions workflow is active at `.github/workflows/build.yml` (repository root); in-game validation is partial (the mod compiles, launches and works, but not all features have been tested yet).
 
 ## 14. Current Limitations
 
-- No real client, player-connected world or GUI session was used for validation.
+- In-game validation is partial: the mod compiles, launches and works in Minecraft 1.21.1 (Fabric), but not all features have been tested yet.
 - Crafting, storage transactions, cable networking, wireless behavior and Cobblemon cooking remain untested in gameplay.
 - The optional JEI, EMI, Jade and Accessories integrations, and the full Cobbleverse modpack profile, were not runtime-verified.
 - The upstream Cobblemon data-fixer messages observed in a partial modded startup are external to SCC.
