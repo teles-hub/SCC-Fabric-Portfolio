@@ -2,9 +2,9 @@
 
 **An unofficial, independent Fabric port of SCC – Super Cool Calculator for Minecraft 1.21.1.**
 
-> Versão em inglês: [README-PTBR.md](README-PTBR.md).
+> Versão em português: [README-PTBR.md](README-PTBR.md).
 
-O resumo do port não oficial do mod *SCC – Super Cool Calculator* (criado por XxRonaldxX, licença MIT) para Minecraft 1.21.1/Fabric, escrito em Java 21. Inclui redes de cabos, armazenamento, terminais, análise de receitas e autocrafting. O build limpo foi executado com sucesso e a release `v1.7.1-fabric-cv1.8.0` contém o JAR remapeado e o JAR de fontes.
+An unofficial, independent Fabric port of *SCC – Super Cool Calculator* (created by XxRonaldxX, MIT license) for Minecraft 1.21.1, written in Java 21. It includes cable networks, storage, terminals, recipe analysis and autocrafting. The clean build succeeded. The current version (`1.7.1-fabric+cv1.8.0`) does not have a published GitHub release yet; the remapped JAR is available at the repository root, and the latest public release is `v1.6.5-fabric-cv1.8.0`.
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-green)](https://www.minecraft.net/)
 [![Fabric](https://img.shields.io/badge/Mod%20Loader-Fabric-blue)](https://fabricmc.net/)
@@ -32,8 +32,9 @@ This is an **independent, unofficial port**. It is neither an official release n
 
 Confirmed links for the original work:
 
-- Source and issue tracker: https://github.com/xXxRonaldxXx/SuperCoolCalculator
+- Source and issue tracker (original): https://github.com/xXxRonaldxXx/SuperCoolCalculator
 - CurseForge page listed by the original project: https://www.curseforge.com/minecraft/mc-mods/scc-super-cool-calculator
+- Port issue tracker: https://github.com/teles-hub/SCC-Fabric-Portfolio/issues
 
 All original authorship remains with XxRonaldxX. No partnership, personal authorization or official support is claimed.
 
@@ -104,7 +105,7 @@ Development used isolated worktrees, automated static harnesses and headless ser
 - Headless Fabric startup reaching `Done`, with no broken SCC tags or invalid cable references.
 - Partial modded headless startup with a reduced mod set; the remaining messages were attributed to upstream Cobblemon data fixers.
 
-These checks were performed in the private development workspace. The harness scripts and audit tooling are not included in this public source tree, so visitors cannot reproduce them from this checkout. A GitHub Actions workflow at `source/.github/workflows/build.yml` now runs the public `build` on pushes and pull requests to `main` and uploads the remapped JAR as an artifact; the private harnesses are still not reproduced there.
+These checks were performed in the private development workspace. The harness scripts and audit tooling are not included in this public source tree, so visitors cannot reproduce them from this checkout. The workflow file is versioned at `source/.github/workflows/build.yml`, but GitHub Actions does not execute workflows from that path, so the public build is currently verified locally rather than by CI.
 
 The public build was executed with JDK 27 available on the build machine while the Gradle configuration retained Java 21 bytecode targeting; a JDK 21 toolchain was not installed locally.
 
@@ -146,7 +147,7 @@ Resources under `source/src/main/resources` contain mod metadata, registrations,
 
 ### Reproducible verification
 
-The commands below were executed from a fresh clone of the public repository. `build` compiles all sources and runs `check`; `check` depends on `verifyCobblemonBinaryApi`, which downloads the Cobblemon 1.8.4 JAR from Modrinth into the Gradle cache and uses the local `javap` binary to assert 13 method/field signatures. The downloaded JAR is an inspection-only dependency and is never packaged into the mod JAR.
+The commands below were executed from a fresh clone of the public repository. `build` compiles all sources and runs `check`; `check` depends on `verifyCobblemonBinaryApi`, which downloads the Cobblemon 1.8.4 JAR from Modrinth into the Gradle cache and uses the local `javap` binary to assert 14 method/field signatures. The downloaded JAR is an inspection-only dependency and is never packaged into the mod JAR.
 
 ```powershell
 .\gradlew.bat build --console=plain --no-daemon
@@ -156,7 +157,7 @@ The commands below were executed from a fresh clone of the public repository. `b
 ./gradlew build --console=plain --no-daemon
 ```
 
-Observed result in this checkout: `BUILD SUCCESSFUL in 1m 57s`, 8 actionable tasks executed, including `compileJava`, `jar`, `remapJar`, `check` and the 13 Cobblemon binary API assertions. The build machine had JDK 27 installed; Gradle still compiled with `options.release = 21`. A GitHub Actions workflow now performs the same build on `main` with JDK 27 (required by the Gradle toolchain resolution); game-world validation is still absent.
+Observed result in this checkout: `BUILD SUCCESSFUL`, including `compileJava`, `jar`, `remapJar`, `check` and the 14 Cobblemon binary API assertions. The build machine had JDK 27 installed; Gradle still compiled with `options.release = 21`. The GitHub Actions workflow is not active at its current path; game-world validation is still absent.
 
 ## 14. Current Limitations
 

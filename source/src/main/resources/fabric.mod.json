@@ -2,11 +2,16 @@
   "schemaVersion": 1,
   "id": "scc",
   "version": "${version}",
-  "name": "SCC - Super Cool Calculator",
-  "description": "Recipe analysis, logistics network, item/fluid/energy storage, and autocrafting.",
-  "authors": ["XxRonaldxX"],
+  "name": "SCC - Super Cool Calculator (Unofficial Fabric Port)",
+  "description": "Unofficial community Fabric port of SCC - Super Cool Calculator for Minecraft 1.21.1. Original mod by XxRonaldxX; Fabric port maintained by Cauê Teles.",
+  "authors": [
+    "XxRonaldxX (original author)",
+    "Cauê Teles (Fabric port maintainer)"
+  ],
   "contact": {
-    "issues": "https://github.com/xXxRonaldxXx/SuperCoolCalculator/issues"
+    "issues": "https://github.com/teles-hub/SCC-Fabric-Portfolio/issues",
+    "sources": "https://github.com/teles-hub/SCC-Fabric-Portfolio",
+    "homepage": "https://github.com/teles-hub/SCC-Fabric-Portfolio"
   },
   "license": "MIT",
   "icon": "logo.png",
