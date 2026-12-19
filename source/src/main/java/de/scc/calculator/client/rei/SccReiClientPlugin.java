@@ -7,6 +7,7 @@ import de.scc.calculator.network.payload.TerminalSnapshotPayload;
 import dev.architectury.event.CompoundEventResult;
 import me.shedaniel.rei.api.client.plugins.REIClientPlugin;
 import me.shedaniel.rei.api.client.registry.display.DisplayRegistry;
+import me.shedaniel.rei.api.client.registry.entry.CollapsibleEntryRegistry;
 import me.shedaniel.rei.api.client.registry.screen.ScreenRegistry;
 import me.shedaniel.rei.api.client.registry.transfer.TransferHandlerRegistry;
 import me.shedaniel.rei.api.common.entry.EntryStack;
@@ -75,6 +76,11 @@ public final class SccReiClientPlugin implements REIClientPlugin {
     @Override
     public void registerTransferHandlers(TransferHandlerRegistry registry) {
         registry.register(new SccReiTransferHandler());
+    }
+
+    @Override
+    public void registerCollapsibleEntries(CollapsibleEntryRegistry registry) {
+        ReiIntegration.registerCollapsibleEntries(registry);
     }
 
     @Override
