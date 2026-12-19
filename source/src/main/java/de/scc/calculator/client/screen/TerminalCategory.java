@@ -4,10 +4,12 @@ import de.scc.calculator.calc.StackKey;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.Predicate;
+import net.fabricmc.fabric.api.tag.convention.v2.ConventionalItemTags;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
@@ -22,7 +24,20 @@ import org.jetbrains.annotations.Nullable;
  */
 public enum TerminalCategory {
     ALL("all", Items.CHEST, stack -> true),
-    ORES("ores", Items.IRON_ORE, stack -> tag(stack, "c", "ores") || tag(stack, "c", "raw_materials")),
+    ORES(
+            "ores",
+            Items.IRON_ORE,
+            stack -> tag(stack, "c", "ores")
+                    || tag(stack, "c", "raw_materials")
+                    || stack.is(ItemTags.COAL_ORES)
+                    || stack.is(ItemTags.COPPER_ORES)
+                    || stack.is(ItemTags.DIAMOND_ORES)
+                    || stack.is(ItemTags.EMERALD_ORES)
+                    || stack.is(ItemTags.GOLD_ORES)
+                    || stack.is(ItemTags.IRON_ORES)
+                    || stack.is(ItemTags.LAPIS_ORES)
+                    || stack.is(ItemTags.REDSTONE_ORES)
+    ),
     MATERIALS(
             "materials",
             Items.IRON_INGOT,
@@ -33,10 +48,26 @@ public enum TerminalCategory {
                     || tag(stack, "c", "plates")
                     || tag(stack, "c", "gears")
                     || tag(stack, "c", "rods")
+                    || stack.is(ConventionalItemTags.RAW_MATERIALS)
     ),
     BLOCKS("blocks", Items.STONE_BRICKS, stack -> stack.getItem() instanceof BlockItem),
-    GEAR("gear", Items.IRON_PICKAXE,
-            stack -> stack.isDamageableItem() || tag(stack, "c", "tools") || tag(stack, "c", "armors")),
+    GEAR(
+            "gear",
+            Items.IRON_PICKAXE,
+            stack -> stack.isDamageableItem()
+                    || stack.has(DataComponents.TOOL)
+                    || tag(stack, "c", "tools")
+                    || tag(stack, "c", "armors")
+                    || stack.is(ItemTags.SWORDS)
+                    || stack.is(ItemTags.PICKAXES)
+                    || stack.is(ItemTags.AXES)
+                    || stack.is(ItemTags.SHOVELS)
+                    || stack.is(ItemTags.HOES)
+                    || stack.is(ItemTags.HEAD_ARMOR)
+                    || stack.is(ItemTags.CHEST_ARMOR)
+                    || stack.is(ItemTags.LEG_ARMOR)
+                    || stack.is(ItemTags.FOOT_ARMOR)
+    ),
     FOOD("food", Items.BREAD, stack -> stack.has(DataComponents.FOOD)),
     PLANTS(
             "plants",

@@ -5,6 +5,8 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -13,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
@@ -427,6 +430,51 @@ public final class StarFx {
             graphics.renderItem(stack, 0, 0);
             graphics.pose().popPose();
             flat(graphics);
+        }
+    }
+
+    public static void emptyState(GuiGraphics graphics, Font font, int x, int y, int width, int height,
+                                  String text, int color) {
+        float time = time();
+        List<FormattedCharSequence> lines = font.split(Component.literal(text), Math.max(40, width - 16));
+        int textHeight = lines.size() * 10;
+        int radius = Math.max(10, Math.min(22, (height - textHeight - 14) / 2));
+        int centerX = x + width / 2;
+        int centerY = y + Math.max(radius + 4, (height - textHeight - 8) / 2);
+        glow(graphics, centerX, centerY, radius + 6, color, 0.35F);
+        int points = 6;
+        int[] xs = new int[points];
+        int[] ys = new int[points];
+
+        for (int index = 0; index < points; index++) {
+            double angle = time * 0.01 + index * Math.PI * 2.0 / points + index % 2 * 0.35;
+            double distance = radius * (index % 2 == 0 ? 1.0 : 0.62);
+            xs[index] = centerX + (int) Math.round(Math.cos(angle) * distance);
+            ys[index] = centerY + (int) Math.round(Math.sin(angle) * distance * 0.72);
+        }
+
+        for (int index = 0; index < points; index++) {
+            int next = (index + 1) % points;
+            int span = Math.max(Math.abs(xs[next] - xs[index]), Math.abs(ys[next] - ys[index]));
+            for (int step = 1; step < span; step += 2) {
+                px(graphics,
+                        xs[index] + (xs[next] - xs[index]) * step / span,
+                        ys[index] + (ys[next] - ys[index]) * step / span,
+                        argb(color, 0.28F));
+            }
+        }
+
+        for (int index = 0; index < points; index++) {
+            float twinkle = 0.55F + 0.45F * (float) Math.sin(time * 0.09F + index * 1.7F);
+            star(graphics, xs[index], ys[index], index % 2 == 0 ? 2 : 1,
+                    argb(16777215, 0.5F + 0.5F * twinkle));
+        }
+
+        star(graphics, centerX, centerY, 3, argb(color, 0.85F));
+        int lineY = centerY + (int) Math.round(radius * 0.72) + 10;
+        for (FormattedCharSequence line : lines) {
+            graphics.drawString(font, line, centerX - font.width(line) / 2, lineY, SccGui.MUTED, false);
+            lineY += 10;
         }
     }
 }

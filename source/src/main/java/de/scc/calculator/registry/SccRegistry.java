@@ -25,6 +25,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +60,7 @@ public final class SccRegistry {
             (parameters, output) -> {
                 // Read the live vanilla registry instead of a mutable deferred list: the
                 // creative output may be built before our local list is fully populated.
+                List<Item> items = new ArrayList<>();
                 for (Item item : BuiltInRegistries.ITEM) {
                     ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
                     if (!id.getNamespace().equals(SuperCoolCalculator.MOD_ID)) continue;
@@ -65,9 +68,73 @@ public final class SccRegistry {
                     if (id.getPath().equals("substance")) continue;
                     // The Energizing Socket is only a Powah bridge; Powah is not part of Cobbleverse.
                     if (id.getPath().equals("energizing_socket")) continue;
-                    output.accept(item);
+                    items.add(item);
                 }
+                // Display order only: registry ids and names are untouched.
+                items.sort(Comparator
+                        .comparingLong((Item item) -> displayKey(BuiltInRegistries.ITEM.getKey(item).getPath()))
+                        .thenComparing(item -> BuiltInRegistries.ITEM.getKey(item).getPath()));
+                for (Item item : items) output.accept(item);
             });
+
+    /**
+     * Creative-tab grouping, one list per section: machines, storage, network,
+     * panels/terminals, tools, cards/upgrades, then everything else. Within a
+     * family the tier suffix decides the order (Basic first, Singularity last).
+     */
+    private static final List<List<String>> DISPLAY_ORDER = List.of(
+            // 1. Core machines: controller, calculators, processors, crafters, quarry, utilities.
+            List.of("calculator_controller", "logic_calculator", "chisel_calculator", "breaking_calculator",
+                    "processing_calculator", "advanced_processing_calculator", "custom_processing_calculator",
+                    "transfer_calculator", "calculation_crafter", "big_calculation_crafter",
+                    "huge_calculation_crafter", "crafter_lattice", "crafter_spire", "star_quarry",
+                    "quarry_marker", "stellar_distributor", "constructor", "destructor", "item_collector",
+                    "gravity_lift", "job_accelerator", "focus_pylon", "confinement_coil", "harvester_mast"),
+            // 2. Storage: one family at a time, every tier from Basic to Singularity.
+            List.of("item_storage", "fluid_storage", "energy_storage", "chemical_storage",
+                    "source_storage", "soul_storage", "creative_storage"),
+            // 3. Network conduits and endpoints: cable first, then buses and devices.
+            List.of("network_cable", "cable_bus", "toggle_bus", "storage_connector", "interface",
+                    "matter_link", "requester", "wireless_transmitter", "wireless_receiver",
+                    "network_antenna"),
+            // 4. Panels and terminals: wired, wall, wireless, monitors, emitters, wall calculators.
+            List.of("terminal", "crafting_terminal", "wall_terminal", "wall_crafting_terminal",
+                    "wireless_terminal", "wireless_crafting_terminal",
+                    "calculator_monitor", "storage_monitor", "crafting_monitor",
+                    "redstone_emitter", "wall_redstone_emitter", "security_terminal",
+                    "wall_processing_calculator", "wall_advanced_processing_calculator",
+                    "wall_custom_processing_calculator", "wall_transfer_calculator"),
+            // 5. Tools and portable devices.
+            List.of("wrench", "network_tool", "portable_scanner", "quarry_survey_tool", "design_brush", "guide"),
+            // 6. Cards, upgrades and modules.
+            List.of("quarry_card_", "settings_card", "range_upgrade", "infinite_range_upgrade",
+                    "dimensional_upgrade", "upgrade_", "routing_module", "supply_module",
+                    "pattern_module", "fe_module", "source_module", "charging_module"),
+            // 7. Misc: facades and progression materials.
+            List.of("facade", "star_shard", "red_dwarf_ember"));
+
+    private static final String[] TIER_SUFFIXES =
+            {"", "_red_dwarf", "_yellow_star", "_blue_giant", "_neutron_star", "_singularity"};
+
+    /** Sort key: section, then family, then tier. Unlisted ids go to the last section. */
+    private static long displayKey(String path) {
+        for (int section = 0; section < DISPLAY_ORDER.size(); section++) {
+            List<String> families = DISPLAY_ORDER.get(section);
+            for (int family = 0; family < families.size(); family++) {
+                if (path.startsWith(families.get(family))) {
+                    return ((long) section << 32) | ((long) family << 8) | tierOf(path);
+                }
+            }
+        }
+        return ((long) DISPLAY_ORDER.size() << 32) | tierOf(path);
+    }
+
+    private static int tierOf(String path) {
+        for (int tier = TIER_SUFFIXES.length - 1; tier > 0; tier--) {
+            if (path.endsWith(TIER_SUFFIXES[tier])) return tier;
+        }
+        return 0;
+    }
 
     private static volatile boolean registered;
 

@@ -894,7 +894,7 @@ public final class SccGui {
             } else {
                plusBadge(graphics, cellX, cellY);
                StackKey key = itemKey(entry);
-               if (isFamilyRow(key)) {
+               if (TerminalList.isFamilyRow(key)) {
                   int[] tints = new int[]{-2076086, -11446, -10835713, -1644801, -5219073};
                   graphics.fill(cellX + 1, cellY + 14, cellX + 2 + tints.length * 2, cellY + 17, -1073741824);
 
@@ -1235,14 +1235,6 @@ public final class SccGui {
       }
 
       return counts;
-   }
-
-   /**
-    * The original {@code TerminalList} collapsed tier families and marked the surviving rows.
-    * That list model is not part of the Fabric port, so no row is a family representative.
-    */
-   private static boolean isFamilyRow(@Nullable StackKey key) {
-      return false;
    }
 
    /** AE2/RS crafting-book integration is intentionally not loaded in the Fabric port. */

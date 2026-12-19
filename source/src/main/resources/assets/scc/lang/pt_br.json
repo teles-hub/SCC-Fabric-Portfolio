@@ -4504,7 +4504,7 @@
   "scc.jei.stock.missing": "Não está na rede SCC:",
   "scc.jei.wormhole": "Portal de Buraco de Minhoca: clique direito para uma lista de todos os portais da mesma rede, com dimensão, distância e preço. Clique num e você chega em pé em cima dele. Um salto custa 1.000 FE mais 10 FE por bloco, 50.000 FE para outra dimensão - pagos da rede acima da reserva do controlador. Portais em outras dimensões entram por uma ponte sem fio com uma Melhoria Dimensional. Dê nome a um portal na janela dele ou numa bigorna.",
   "scc.jei.wormhole_remote": "Controle de Buraco de Minhoca: vincule a uma Antena de Rede ou a um Portal de Buraco de Minhoca (botão direito) e clique no ar para ver a lista de portais dessa rede. Escolha um e uma fenda se abre à sua frente por 10 segundos - entre e você chega em cima daquele portal; outros podem segui-lo. Custa o preço do portal mais 50% da rede. Alcance como o Terminal Sem Fio: outras dimensões só com uma Melhoria Dimensional na antena.",
-  "scc.jeisync.tip": "Enviar o texto de busca ao JEI / EMI",
+  "scc.jeisync.tip": "Enviar o texto de busca ao JEI / EMI / REI",
   "scc.lasso.no.big": "Grande demais para uma Bolha Estelar",
   "scc.lasso.no.boss": "Chefes não podem ser capturados",
   "scc.lasso.no.bubble": "Você precisa de uma Bolha Estelar vazia",

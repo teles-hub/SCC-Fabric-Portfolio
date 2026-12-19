@@ -141,7 +141,7 @@ public final class TerminalFilters {
     static String namespaceOf(TerminalSnapshotPayload.Entry entry) {
         try {
             if (entry.kind() == TerminalSnapshotPayload.KIND_CHEMICAL) {
-                return ns(TerminalList.chemicalId(entry));
+                return chemicalNs(TerminalList.chemicalId(entry));
             }
 
             if (entry.kind() == TerminalSnapshotPayload.KIND_SOUL) {
@@ -165,7 +165,7 @@ public final class TerminalFilters {
             if (SubstanceItem.is(key)) {
                 String chemical = SubstanceItem.chemicalOf(key);
                 if (chemical != null) {
-                    return ns(chemical);
+                    return chemicalNs(chemical);
                 }
 
                 Fluid fluid = SubstanceItem.fluidOf(key);
@@ -178,6 +178,18 @@ public final class TerminalFilters {
         } catch (Throwable ignored) {
             return "";
         }
+    }
+
+    /**
+     * Namespace of a chemical id. A bare id still belongs to the chemical mod
+     * (Mekanism is the only provider the port knows), never to minecraft.
+     */
+    private static String chemicalNs(@Nullable String id) {
+        if (id == null || id.isEmpty()) {
+            return "";
+        }
+
+        return id.indexOf(58) > 0 ? ns(id) : "mekanism";
     }
 
     private static String ns(@Nullable String id) {

@@ -166,6 +166,14 @@ public final class EmiIntegration {
         }
     }
 
+    public static String searchText() {
+        try {
+            return EmiApi.getSearchText();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     /**
      * EMI-typed helpers. Kept in a nested class so no method descriptor of
      * {@link EmiIntegration} mentions an EMI type: this class is only loaded

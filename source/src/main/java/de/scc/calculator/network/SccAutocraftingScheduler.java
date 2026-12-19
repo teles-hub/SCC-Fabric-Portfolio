@@ -160,9 +160,10 @@ public final class SccAutocraftingScheduler {
             return;
         }
 
-        // The intent becomes durable state from here on. Never resume this
-        // session afterwards: a retry needs a fresh operation ID, not a journal
-        // entry that recovery may have aborted in the meantime.
+        // The intent is journaled from here on; the single dispatch barrier
+        // below makes it durable before any external machine call. Never resume
+        // this session afterwards: a retry needs a fresh operation ID, not a
+        // journal entry that recovery may have aborted in the meantime.
         SccAutocraftingPlanner.clear(terminal);
         SccOperationJournal localJournal = terminal.operationJournal();
         if (!localJournal.begin(intent)) return;
@@ -171,7 +172,15 @@ public final class SccAutocraftingScheduler {
             terminal.setChanged();
             return;
         }
-        if (!SccWorldSaveBarrier.saveAllNow(level.getServer())) return;
+        // Write-ahead: the PREPARING intent must be durable before materials
+        // are reserved, so a crash cannot leave an active escrow with no
+        // journal entry able to release it.
+        if (!SccWorldSaveBarrier.saveAllNow(level.getServer())) {
+            localJournal.markRecoveryRequired(operationId);
+            worldJournal.markRecoveryRequired(operationId);
+            terminal.setChanged();
+            return;
+        }
 
         List<SccDurableMaterialEscrow.Input> demand = job.plannedSteps().get(stepIndex).inputs().stream()
                 .map(input -> new SccDurableMaterialEscrow.Input(
@@ -231,7 +240,6 @@ public final class SccAutocraftingScheduler {
             return;
         }
         terminal.setChanged();
-        if (!SccWorldSaveBarrier.saveAllNow(level.getServer())) return;
 
         if (!queue.markDispatching(job.id(), stepIndex, choice.endpoint().alias().toString(),
                 operationId, level.getGameTime())
@@ -246,6 +254,8 @@ public final class SccAutocraftingScheduler {
             return;
         }
         terminal.setChanged();
+        // The one custody barrier on the dispatch path: journal, queue and
+        // escrow records are on disk before the external machine may act.
         if (!SccWorldSaveBarrier.saveAllNow(level.getServer())) {
             queue.markRecoveryRequired(job.id(), level.getGameTime(),
                     "Save barrier failed before machine dispatch");
@@ -425,22 +435,37 @@ public final class SccAutocraftingScheduler {
             if (!SccDurableMaterialEscrow.consume(operationId, stores)) return;
             if (!SccWorldSaveBarrier.saveAllNow(level.getServer())) return;
 
+            boolean advanced = false;
             if (phase != SccOperationJournal.Phase.ACKNOWLEDGED) {
                 boolean acknowledged;
                 try { acknowledged = processor.acknowledgeOutputs(level, machinePosition(entry), operationId); }
                 catch (Throwable failure) { acknowledged = false; }
                 if (!acknowledged) return;
                 if (!local.markAcknowledged(operationId) || !worldJournal.markAcknowledged(operationId)) return;
+                advanced = true;
             }
             SccCraftJobQueue.Job current = terminal.craftJobs().byId(job.id());
             if (current == null) return;
             SccCraftJobQueue.Escrow currentEscrow = current.escrow();
             if (currentEscrow != null
                     && SccCraftJobQueue.EscrowPhase.OUTPUT_CONFIRMED.key().equals(currentEscrow.phase())) {
-                terminal.craftJobs().completeStepWithEscrow(job.id(), entry.stepIndex(),
+                advanced |= terminal.craftJobs().completeStepWithEscrow(job.id(), entry.stepIndex(),
                         operationId, level.getGameTime());
             }
             terminal.setChanged();
+            // The two barriers below only persist new terminal state: one before
+            // the per-store markers are dropped, one after. When this pass
+            // changed nothing and no marker is left they would just repeat an
+            // identical full world save every five ticks while a finalize retries.
+            boolean markersPending = false;
+            for (SccItemStore store : stores) {
+                if (store.reservationOperation(operationId) != null
+                        || store.outputOperation(operationId) != null) {
+                    markersPending = true;
+                    break;
+                }
+            }
+            if (!advanced && !markersPending) return;
             if (!SccWorldSaveBarrier.saveAllNow(level.getServer())) return;
             SccDurableMaterialEscrow.acknowledgeOutputs(operationId, stores);
             SccDurableMaterialEscrow.acknowledge(operationId, stores);

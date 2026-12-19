@@ -89,6 +89,16 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
         for (Direction side : SIDES) {
             BlockState state = bus.partState(side);
             if (state == null) continue;
+            // Parts without a facing property (e.g. the Toggle Bus) have no
+            // panel geometry: draw only their own overlay at the bus pose.
+            if (!hasFacing(state)) {
+                BlockEntity part = bus.part(side);
+                if (part != null) {
+                    renderOverlay(dispatcher, part, state, false, partialTick, pose, buffers,
+                            packedLight, packedOverlay);
+                }
+                continue;
+            }
             boolean flipped = SccPanelProps.flipped(state);
             // CableBusModel: with a solid facade only the panels pushed onto its
             // surface survive; a flipped panel sits inside the facade.
@@ -166,6 +176,11 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
         return VIEW_DISTANCE;
     }
 
+    private static boolean hasFacing(BlockState state) {
+        return state.hasProperty(BlockStateProperties.FACING)
+                || state.hasProperty(BlockStateProperties.HORIZONTAL_FACING);
+    }
+
     private static DirectionProperty facingOf(BlockState state) {
         return state.hasProperty(BlockStateProperties.FACING)
                 ? BlockStateProperties.FACING : BlockStateProperties.HORIZONTAL_FACING;
@@ -176,7 +191,9 @@ public final class SccCableBusRenderer implements BlockEntityRenderer<SccCableBu
         int sides = 0;
         for (Direction direction : SIDES) {
             BlockState state = bus.partState(direction);
-            if (state != null) sides |= 1 << state.getValue(facingOf(state)).ordinal();
+            if (state != null && hasFacing(state)) {
+                sides |= 1 << state.getValue(facingOf(state)).ordinal();
+            }
         }
         return sides;
     }

@@ -47,12 +47,14 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
     public static final MapCodec<SccCableBusBlock> CODEC = simpleCodec(SccCableBusBlock::new);
     public static final BooleanProperty CABLE = BooleanProperty.create("cable");
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
-    public static final BooleanProperty NORTH = BooleanProperty.create("north");
-    public static final BooleanProperty EAST = BooleanProperty.create("east");
-    public static final BooleanProperty SOUTH = BooleanProperty.create("south");
-    public static final BooleanProperty WEST = BooleanProperty.create("west");
-    public static final BooleanProperty UP = BooleanProperty.create("up");
-    public static final BooleanProperty DOWN = BooleanProperty.create("down");
+    // Same instances as the cable: BlockState values are keyed by property
+    // reference, and PanelPlacement sets cable properties on bus states.
+    public static final BooleanProperty NORTH = SccCableBlock.NORTH;
+    public static final BooleanProperty EAST = SccCableBlock.EAST;
+    public static final BooleanProperty SOUTH = SccCableBlock.SOUTH;
+    public static final BooleanProperty WEST = SccCableBlock.WEST;
+    public static final BooleanProperty UP = SccCableBlock.UP;
+    public static final BooleanProperty DOWN = SccCableBlock.DOWN;
     public static final BooleanProperty COVERED = SccFacadeShell.COVERED;
     private static final ThreadLocal<Boolean> MOVING = ThreadLocal.withInitial(() -> false);
 
@@ -495,10 +497,7 @@ public final class SccCableBusBlock extends Block implements EntityBlock, Simple
     }
 
     public static BooleanProperty propertyFor(Direction direction) {
-        return switch (direction) {
-            case NORTH -> NORTH; case EAST -> EAST; case SOUTH -> SOUTH;
-            case WEST -> WEST; case UP -> UP; case DOWN -> DOWN;
-        };
+        return SccCableBlock.propertyFor(direction);
     }
 
     /**

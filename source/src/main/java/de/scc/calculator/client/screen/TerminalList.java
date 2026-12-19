@@ -190,8 +190,31 @@ public final class TerminalList {
                     query.matchesResource(entry.label(), chemicalId(entry));
             case TerminalSnapshotPayload.KIND_SOURCE -> query.matchesSource(entry.label());
             case TerminalSnapshotPayload.KIND_SOUL -> query.matchesSoul(entry.label());
-            default -> matches(keyOf(entry), query);
+            default -> matches(matchKeyOf(entry), query);
         };
+    }
+
+    /**
+     * Matching source of a row: the grid renders {@link TerminalSnapshotPayload.Entry#display()},
+     * so when the variant key alone cannot rebuild the stack ({@link StackKey#needsShown()}),
+     * match on the shown stack instead of the lossy prototype. Identity (stock, reservations)
+     * keeps using {@link #keyOf(TerminalSnapshotPayload.Entry)}.
+     */
+    @Nullable
+    private static StackKey matchKeyOf(TerminalSnapshotPayload.Entry entry) {
+        StackKey key = keyOf(entry);
+        if ((key == null || key.needsShown()) && !entry.display().isEmpty()) {
+            try {
+                StackKey shown = StackKey.of(entry.display());
+                if (shown != null) {
+                    return shown;
+                }
+            } catch (RuntimeException ignored) {
+                // Fall back to the variant-derived key.
+            }
+        }
+
+        return key;
     }
 
     public static boolean isFamilyRow(@Nullable StackKey key) {

@@ -198,6 +198,7 @@ public final class StockHistory extends SavedData {
     }
 
     private static void backfill(Net net, Series series, long count) {
+        series.savedRow = null;
         long window = Math.max(1, SAMPLE_TICKS);
         if (net.fineBucket != Long.MIN_VALUE) {
             for (int index = 0; index < FINE; index++) {
@@ -247,6 +248,7 @@ public final class StockHistory extends SavedData {
                 for (long index = 0L; index < missingCoarse; index++) push(series.coarse, Long.MIN_VALUE);
                 push(series.coarse, count);
             }
+            series.savedRow = null;
         }
         net.fineBucket = fineBucket;
         if (newCoarse) net.coarseBucket = coarseBucket;
@@ -348,14 +350,19 @@ public final class StockHistory extends SavedData {
             encoded.putInt("st", net.sampleTicks);
             ListTag rows = new ListTag();
             for (Map.Entry<StackKey, Series> row : net.series.entrySet()) {
-                String key = row.getKey().encode();
-                if (key == null || key.length() > 1024) continue;
-                CompoundTag encodedRow = new CompoundTag();
-                encodedRow.putString("k", key);
-                encodedRow.put("f", new LongArrayTag(row.getValue().fine.clone()));
-                encodedRow.put("c", new LongArrayTag(row.getValue().coarse.clone()));
-                encodedRow.putLong("sa", row.getValue().startAt);
-                encodedRow.putLong("sc", row.getValue().startCount);
+                Series series = row.getValue();
+                CompoundTag encodedRow = series.savedRow;
+                if (encodedRow == null) {
+                    String key = row.getKey().encode();
+                    if (key == null || key.length() > 1024) continue;
+                    encodedRow = new CompoundTag();
+                    encodedRow.putString("k", key);
+                    encodedRow.put("f", new LongArrayTag(series.fine.clone()));
+                    encodedRow.put("c", new LongArrayTag(series.coarse.clone()));
+                    encodedRow.putLong("sa", series.startAt);
+                    encodedRow.putLong("sc", series.startCount);
+                    series.savedRow = encodedRow;
+                }
                 rows.add(encodedRow);
             }
             encoded.put("rows", rows);
@@ -437,5 +444,11 @@ public final class StockHistory extends SavedData {
         final long[] coarse = filled(COARSE);
         long startAt = -1L;
         long startCount;
+        /**
+         * Row encoded by the last save, reused while the series is unchanged so
+         * a full-world save does not re-encode every history row. Any mutation
+         * must null it; the next save then re-encodes.
+         */
+        @Nullable CompoundTag savedRow;
     }
 }

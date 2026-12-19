@@ -3,7 +3,9 @@ package de.scc.calculator.client;
 import de.scc.calculator.SccConfig;
 import de.scc.calculator.client.emi.EmiIntegration;
 import de.scc.calculator.client.jei.JeiIntegration;
+import de.scc.calculator.client.rei.ReiIntegration;
 import java.util.Set;
+import java.util.function.Consumer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -16,12 +18,14 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>JEI and EMI are wired; each viewer call stays guarded by try/catch, so a
  * broken or absent viewer degrades to the other one exactly like the original.
- * REI indexes recipes through its own provider but is not used for interactive
- * lookups here (the original only bridged JEI and EMI).</p>
+ * REI indexes recipes through its own provider and, since REI 16 exposes its
+ * search field, also participates in the search sync.</p>
  */
 public final class RecipeViewers {
     private static final Set<String> RECIPE_KEYS = Set.of("key.jei.showRecipe", "key.jei.showRecipe2", "key.emi.view_recipes");
     private static final Set<String> USES_KEYS = Set.of("key.jei.showUses", "key.jei.showUses2", "key.emi.view_uses");
+    /** Re-entrancy guard: a push must never be mirrored back in the same pass. */
+    private static boolean syncing;
 
     private RecipeViewers() {
     }
@@ -34,12 +38,27 @@ public final class RecipeViewers {
         return FabricLoader.getInstance().isModLoaded("emi");
     }
 
+    public static boolean rei() {
+        return FabricLoader.getInstance().isModLoaded("roughlyenoughitems");
+    }
+
     public static boolean any() {
         return jei() || emi();
     }
 
+    /** Whether a loaded viewer exposes a search field the terminal can sync with. */
+    public static boolean searchSync() {
+        return jei() || emi() || rei();
+    }
+
     public static String name() {
-        return !jei() && emi() ? "EMI" : "JEI";
+        if (jei()) {
+            return "JEI";
+        }
+        if (emi()) {
+            return "EMI";
+        }
+        return rei() ? "REI" : "JEI";
     }
 
     public static boolean useJeiSource() {
@@ -178,18 +197,94 @@ public final class RecipeViewers {
     }
 
     public static void setFilterText(String text) {
+        if (syncing) {
+            return;
+        }
+
+        syncing = true;
+        try {
+            if (jei()) {
+                try {
+                    JeiIntegration.setFilterText(text);
+                } catch (Throwable ignored) {
+                }
+            }
+
+            if (emi()) {
+                try {
+                    EmiIntegration.setFilterText(text);
+                } catch (Throwable ignored) {
+                }
+            }
+
+            if (rei()) {
+                try {
+                    ReiIntegration.setFilterText(text);
+                } catch (Throwable ignored) {
+                }
+            }
+        } finally {
+            syncing = false;
+        }
+    }
+
+    /**
+     * Search text of the viewer field that currently has keyboard focus, or
+     * {@code null} when no viewer search is focused.
+     */
+    @Nullable
+    public static String focusedFilterText() {
         if (jei()) {
             try {
-                JeiIntegration.setFilterText(text);
+                if (JeiIntegration.hasKeyboardFocus()) {
+                    return JeiIntegration.filterText();
+                }
             } catch (Throwable ignored) {
             }
         }
 
         if (emi()) {
             try {
-                EmiIntegration.setFilterText(text);
+                if (EmiIntegration.hasKeyboardFocus()) {
+                    return EmiIntegration.searchText();
+                }
             } catch (Throwable ignored) {
             }
         }
+
+        if (rei()) {
+            try {
+                if (ReiIntegration.isSearchFocused()) {
+                    return ReiIntegration.filterText();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Mirrors the focused viewer search into {@code apply} (the SCC search box)
+     * without letting the resulting push run again. Returns true when a focused
+     * viewer was found.
+     */
+    public static boolean pullFilterText(Consumer<String> apply) {
+        if (syncing) {
+            return false;
+        }
+
+        String text = focusedFilterText();
+        if (text == null) {
+            return false;
+        }
+
+        syncing = true;
+        try {
+            apply.accept(text);
+        } finally {
+            syncing = false;
+        }
+        return true;
     }
 }

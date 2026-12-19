@@ -4504,7 +4504,7 @@
   "scc.jei.stock.missing": "Not in the SCC network:",
   "scc.jei.wormhole": "Wormhole Gate: right-click it for a list of every gate on the same network, with dimension, distance and price. Click one and you arrive standing on top of it. A jump costs 1,000 FE plus 10 FE per block, 50,000 FE into another dimension - paid from the network above the controller's reserve. Gates in other dimensions join through a wireless bridge with a Dimensional Upgrade. Name a gate in its window or in an anvil.",
   "scc.jei.wormhole_remote": "Wormhole Remote: link it to a Network Antenna or Wormhole Gate (right-click), then right-click into the air for the list of gates on that network. Pick one and a rift opens in front of you for 10 seconds - walk in and you arrive on top of that gate, and others may follow. Costs the gate price plus 50% from the network. Range like a Wireless Terminal: other dimensions only with a Dimensional Upgrade in the antenna.",
-  "scc.jeisync.tip": "Send the search text to JEI / EMI",
+  "scc.jeisync.tip": "Send the search text to JEI / EMI / REI",
   "scc.lasso.no.big": "Too big for a Star Bubble",
   "scc.lasso.no.boss": "Bosses can't be caught",
   "scc.lasso.no.bubble": "You need an empty Star Bubble",

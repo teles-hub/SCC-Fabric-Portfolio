@@ -1,6 +1,8 @@
 package de.scc.calculator.client.screen;
 
 import de.scc.calculator.SccConfig;
+import de.scc.calculator.client.RecipeViewers;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -163,8 +165,35 @@ public class SearchBox extends EditBox {
         return Math.max(getCursorPosition(), mark);
     }
 
+    /**
+     * Mirrors the focused recipe-viewer search into this box, respecting the
+     * terminal's sync toggle. Returns true when a focused viewer was found.
+     */
+    public boolean syncViewer() {
+        if (!SccConfig.get().jeiSearchSync) {
+            return false;
+        }
+        return RecipeViewers.pullFilterText(value -> {
+            if (value.equals(getValue())) {
+                return;
+            }
+            // A viewer-driven change is not SCC typing: keep it out of the history.
+            recalling = true;
+            try {
+                setValue(value);
+            } finally {
+                recalling = false;
+            }
+        });
+    }
+
     public void renderInto(GuiGraphics graphics, Font font, int x, int y, int width, int height,
                            String hint) {
+        if (Minecraft.getInstance().screen instanceof SccNetworkTerminalScreen<?>) {
+            // The terminal search field is the only box that mirrors a viewer; the
+            // screen owner does not need to call syncViewer() per frame.
+            syncViewer();
+        }
         settle();
         SccGui.lightInset(graphics, x, y, width, height);
         if (isFocused()) {

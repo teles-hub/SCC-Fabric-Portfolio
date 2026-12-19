@@ -106,6 +106,13 @@ public final class SccStorageConnectorBlock extends Block implements EntityBlock
 
     @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
         Direction facing = context.getClickedFace().getOpposite();
+        // Placed directly against a cable, the storage side would point into
+        // it and canConnect (which excludes the facing side) could never
+        // bridge: flip the connector to face away from the conduit.
+        if (SccCableBlock.isConduit(context.getLevel().getBlockState(
+                context.getClickedPos().relative(context.getClickedFace().getOpposite())))) {
+            facing = context.getClickedFace();
+        }
         BlockState state = defaultBlockState().setValue(FACING, facing).setValue(WATERLOGGED,
                 context.getLevel().getFluidState(context.getClickedPos()).getType() == Fluids.WATER);
         return SccCableLinks.withLinks(state, context.getLevel(), context.getClickedPos(), facing);

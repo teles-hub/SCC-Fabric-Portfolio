@@ -8,6 +8,7 @@ import de.scc.calculator.calc.RecipeBook;
 import de.scc.calculator.calc.RecipeUtil;
 import de.scc.calculator.calc.StackKey;
 import de.scc.calculator.client.AnalysisManager;
+import de.scc.calculator.client.AutocraftNotices;
 import de.scc.calculator.client.ClientBudget;
 import de.scc.calculator.client.ClientTerminalCache;
 import de.scc.calculator.client.JeiTransfer;
@@ -105,9 +106,11 @@ import org.jetbrains.annotations.Nullable;
  *   <li>{@code TerminalItemPayload} modes are mapped onto
  *       {@link PlatformNetworkClient#withdrawItem}/{@link PlatformNetworkClient#depositHeldItem}
  *       and the fluid-container request.</li>
- *   <li>{@code SccConfig} terminal options (show craftable, only available,
- *       viewer search sync, recent row) are read from and written back to the
- *       config instead of living only for the session.</li>
+ *   <li>{@code SccConfig} terminal options (show craftable, viewer search sync,
+ *       recent row) are read from and written back to the config instead of
+ *       living only for the session. Craftable rows are always checked against
+ *       the network stock, so the "only available" button now selects the
+ *       craftable-only mode instead of a second, redundant availability flag.</li>
  *   <li>The original top-level {@code CategoryMenu} is ported nested at the end of this class.</li>
  *   <li>{@code StorageWarnings} reads {@link TerminalSnapshotPayload} occupancy
  *       metrics instead of the terminal block entity's synced fill fields.</li>
@@ -123,12 +126,6 @@ import org.jetbrains.annotations.Nullable;
  *       {@code HoleDialog.java:105-123,201-211}) and the Stellar Cradle server
  *       side are not part of the port: the dialog opens, renders and handles
  *       input, but never leaves the "looking for a black hole" state.</li>
- *   <li>The wireless pick/pick-order/pick-tools radio entries
- *       ({@code :396-429}): {@code SccClientEvents.wirelessPick} and the
- *       {@code SccConfig} fields they toggle are not part of the port. The
- *       restock/magnet/feed/controller entries are restored.</li>
- *   <li>The autocraft-notice entry ({@code :548-557}): {@code AutocraftNotices}
- *       is not part of the port.</li>
  *   <li>{@code AsleepMarker} ({@code :2202-2207,2223-2225,2240-2250}): unloaded-area
  *       markers have no data source in the bounded snapshot. The storage warning
  *       half of the header slot is ported from {@link StorageWarnings}.</li>
@@ -183,7 +180,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    private boolean jeiSync = SccConfig.get().jeiSearchSync;
    private boolean showCraftable;
    private boolean rememberSearch;
-   private boolean onlyAvailable;
+   private long craftStockHash = Long.MIN_VALUE;
    private long lastSignature;
    private long lastBuildMillis;
    private int builtAnswers;
@@ -234,6 +231,10 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    private static long pendingAt;
    private List<StackKey> serverRecent = List.of();
    private int serverRecentRevision = -1;
+   private List<StackKey> recentCache = List.of();
+   @Nullable
+   private List<String> recentSource;
+   private int recentHash = -1;
    private static final Set<String> BAD_STATUS = Set.of("missing", "nomachine", "nocrafter", "notrader", "novillager", "soldout", "traderspent");
    private static final int SOURCE_SWATCH = 10;
    private static final int SOURCE_COLOR = -4158465;
@@ -364,7 +365,6 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       super(menu, inventory, title);
       this.showCraftable = SccConfig.get().showCraftable;
       this.rememberSearch = SccConfig.get().rememberSearch;
-      this.onlyAvailable = SccConfig.get().onlyAvailableCraftable;
       this.lastSignature = Long.MIN_VALUE;
       this.bar = new TerminalBar(this.tabs);
       this.imageWidth = widthOf(9);
@@ -444,14 +444,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
 
    /**
     * Quick actions of the wireless terminal (original {@code addRadioEntries},
-    * {@code NetworkTerminalScreen.java:359-430}).
-    *
-    * <p>The pick/pick-order/pick-tools entries ({@code :396-429}) are omitted:
-    * they toggle {@code SccConfig.wirelessPick}/{@code wirelessPickOrder}/
-    * {@code pickKeepTools}, which the port's {@code SccConfig} does not carry,
-    * and the wireless pick behavior that reads them
-    * ({@code SccClientEvents.wirelessPick}, {@code SccClientEvents.java:354-389})
-    * is not ported either.</p>
+    * {@code NetworkTerminalScreen.java:359-439}).
     */
    private void addRadioEntries(List<TerminalBar.Entry> entries) {
       RestockConfig restock = RestockConfig.of(WirelessClient.heldTerminal());
@@ -486,6 +479,30 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
                   crafting ? WirelessToolPayload.OPEN_CONTROLLER_CRAFTING
                         : WirelessToolPayload.OPEN_CONTROLLER)))
             .help(tr("scc.gui.terminal.controller.tip")).radio());
+      SccConfig config = SccConfig.get();
+      entries.add(TerminalBar.entry("pick", "mouse", tr("scc.gui.terminal.bar.pick"), () -> {
+         SccConfig current = SccConfig.get();
+         current.wirelessPick = !current.wirelessPick;
+         SccConfig.save();
+         this.buildTabs();
+      }).state(TerminalBar.onOff(config.wirelessPick)).selected(config.wirelessPick)
+            .help(tr("scc.gui.terminal.pick.tip")).keepOpen().radio());
+      entries.add(TerminalBar.entry("pickorder", "mouse_plus", tr("scc.gui.terminal.bar.pickorder"), () -> {
+         SccConfig current = SccConfig.get();
+         current.wirelessPickOrder = !current.wirelessPickOrder;
+         SccConfig.save();
+         this.buildTabs();
+      }).state(TerminalBar.onOff(config.wirelessPick && config.wirelessPickOrder))
+            .selected(config.wirelessPick && config.wirelessPickOrder).active(config.wirelessPick)
+            .help(tr("scc.gui.terminal.pickorder.tip")).keepOpen().radio());
+      entries.add(TerminalBar.entry("picktools", "lock", tr("scc.gui.terminal.bar.picktools"), () -> {
+         SccConfig current = SccConfig.get();
+         current.pickKeepTools = !current.pickKeepTools;
+         SccConfig.save();
+         this.buildTabs();
+      }).state(TerminalBar.onOff(config.wirelessPick && config.pickKeepTools))
+            .selected(config.wirelessPick && config.pickKeepTools).active(config.wirelessPick)
+            .help(tr("scc.gui.terminal.picktools.tip")).keepOpen().radio());
    }
 
    protected void buildExtraEntries(List<TerminalBar.Entry> entries) {
@@ -545,13 +562,16 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       }).state(TerminalBar.onOff(this.showCraftable)).selected(this.showCraftable)
             .help(tr("scc.gui.terminal.craftable.tip")).keepOpen());
       entries.add(TerminalBar.entry("available", "check", tr("scc.gui.terminal.bar.available"), () -> {
-         this.onlyAvailable = !this.onlyAvailable;
-         SccConfig.get().onlyAvailableCraftable = this.onlyAvailable;
+         // The third real mode of the terminal: stored + craftable, or only
+         // what the network can build. Every craftable row is already checked
+         // against the stock, so this just flips the availability filter.
+         SccConfig.get().terminalFilterAvail = TerminalFilters.CRAFTABLE.equals(TerminalFilters.avail())
+               ? "" : TerminalFilters.CRAFTABLE;
          SccConfig.save();
-         CraftSim.invalidate();
          this.invalidateList();
          this.buildTabs();
-      }).state(TerminalBar.onOff(this.onlyAvailable)).selected(this.onlyAvailable)
+      }).state(TerminalBar.onOff(TerminalFilters.CRAFTABLE.equals(TerminalFilters.avail())))
+            .selected(TerminalFilters.CRAFTABLE.equals(TerminalFilters.avail()))
             .help(tr("scc.gui.terminal.available.tip")).keepOpen());
       entries.add(TerminalBar.entry("jeisync", "search",
             Component.translatable("scc.gui.terminal.bar.jeisync", RecipeViewers.name()), () -> {
@@ -560,7 +580,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
                SccConfig.save();
                this.syncJei();
                this.buildTabs();
-            }).state(TerminalBar.onOff(this.jeiSync)).selected(this.jeiSync).active(RecipeViewers.any())
+            }).state(TerminalBar.onOff(this.jeiSync)).selected(this.jeiSync).active(RecipeViewers.searchSync())
             .help(tr("scc.jeisync.tip")).keepOpen());
       entries.add(TerminalBar.entry("remember", "pin", tr("scc.gui.terminal.bar.remember"), () -> {
          this.rememberSearch = !this.rememberSearch;
@@ -605,7 +625,16 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
                   .help(tr("scc.gui.blueprint.open.tip")));
       entries.add(TerminalBar.entry("recentlist", "history", tr("scc.gui.recent.title"),
             () -> RecentOrdersScreen.open(this)).help(tr("scc.gui.recent.open.tip")));
-      // The AutocraftNotices entry is not part of the port (original NetworkTerminalScreen.java:548-557).
+      String notices = AutocraftNotices.level();
+      entries.add(TerminalBar.entry("notices", switch (notices) {
+         case "errors" -> "bell_errors";
+         case "off" -> "bell_off";
+         default -> "bell";
+      }, tr("scc.settings.autocraftNotices"), () -> {
+         AutocraftNotices.cycle();
+         this.buildTabs();
+      }).state(AutocraftNotices.label(notices)).selected(!"off".equals(notices))
+            .help(tr("scc.gui.terminal.notices.tip")).keepOpen());
       this.buildExtraEntries(entries);
       entries.add(TerminalBar.entry("recentrow", "history", tr("scc.gui.terminal.bar.recentrow"), () -> {
          config.terminalRecentRow = !config.terminalRecentRow;
@@ -770,10 +799,12 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       long signature = this.signatureOf();
       long now = Util.getMillis();
       boolean shift = hasShiftDown();
+      boolean craftable = TerminalFilters.wantsCraftables(this.showCraftable);
       boolean changed = signature != this.lastSignature || this.frozen && !shift;
-      boolean craftChanged = CraftSim.devOldCatchUp != 0
-            ? onlyAvailable && CraftSim.devOldPending() && now - this.lastBuildMillis >= 250L
-            : onlyAvailable && CraftSim.answerGeneration() != this.builtAnswers && now - this.lastBuildMillis >= 250L;
+      boolean craftChanged = craftable && (CraftSim.devOldCatchUp != 0
+            ? CraftSim.devOldPending()
+            : CraftSim.answerGeneration() != this.builtAnswers)
+            && now - this.lastBuildMillis >= 250L;
       boolean searchChanged = SearchQuery.generation() != this.builtGeneration
             && now - this.lastBuildMillis >= (SearchQuery.pending() ? 200 : 0);
       if (!changed && !craftChanged && !searchChanged) {
@@ -789,15 +820,19 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       this.builtAnswers = CraftSim.answerGeneration();
       CraftSim.devListBuilds++;
       long started = System.nanoTime();
+      if (craftable) {
+         this.beginCraftPass();
+      }
       List<TerminalSnapshotPayload.Entry> rows = TerminalList.build(
-            this.snapshot, this.effectiveQuery(), this.sort,
-            TerminalFilters.wantsCraftables(showCraftable), onlyAvailable);
+            this.snapshot, this.effectiveQuery(), this.sort, craftable, craftable);
       rows = TerminalFilters.apply(rows);
+      if (craftable) {
+         rows = craftableRows(rows);
+      }
       CraftSim.devListNanos += System.nanoTime() - started;
       String view = this.effectiveQuery()
             + "|" + this.sort
             + "|" + showCraftable
-            + "|" + onlyAvailable
             + "|" + TerminalFilters.signature();
       if (shift && view.equals(this.frozenView) && !this.visible.isEmpty()) {
          List<TerminalSnapshotPayload.Entry> kept = keepPositions(this.visible, rows);
@@ -814,6 +849,52 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       this.logList(now);
       int max = Math.max(0, (this.visible.size() + this.cols() - 1) / this.cols() - this.listRows());
       this.scroll = Math.max(0, Math.min(this.scroll, max));
+   }
+
+   /**
+    * Seeds {@link CraftSim} with the stock this list is built from. Its answers
+    * are cached per stock contents and stepped with a time budget in
+    * {@link #containerTick()}, so asking for a row is one map lookup - no
+    * recipe scan on the render thread.
+    */
+   private void beginCraftPass() {
+      CraftSim.focus(this.effectiveQuery());
+      Map<StackKey, Long> stock = this.stock();
+      long hash = stockHash(stock);
+      if (hash != this.craftStockHash) {
+         this.craftStockHash = hash;
+         // A changed stock must not keep cached "craftable" answers for up to
+         // the normal 4 s sweep: emptying the storage has to empty the view.
+         CraftSim.sweepSoon();
+      }
+      CraftSim.beginPass(stock);
+   }
+
+   /**
+    * Craftable rows are recipe outputs, never stock: keep one only when
+    * CraftSim has proven the network can build it from what it stores (the
+    * original "only with ingredients" filter).
+    */
+   private static List<TerminalSnapshotPayload.Entry> craftableRows(List<TerminalSnapshotPayload.Entry> rows) {
+      ArrayList<TerminalSnapshotPayload.Entry> kept = new ArrayList<>(rows.size());
+      for (TerminalSnapshotPayload.Entry entry : rows) {
+         if (entry.kind() == TerminalSnapshotPayload.KIND_ITEM && entry.count() <= 0L
+               && !Boolean.TRUE.equals(CraftSim.ask(TerminalList.keyOf(entry)))) {
+            continue;
+         }
+         kept.add(entry);
+      }
+      return kept;
+   }
+
+   private static long stockHash(Map<StackKey, Long> stock) {
+      // Order-independent: the same contents must not force a sweep just
+      // because the snapshot rebuilt the map.
+      long hash = stock.size();
+      for (Entry<StackKey, Long> entry : stock.entrySet()) {
+         hash += entry.getKey().hashCode() * 31L + entry.getValue();
+      }
+      return hash;
    }
 
    private static List<TerminalSnapshotPayload.Entry> keepPositions(
@@ -883,7 +964,6 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
                   + " craftable candidates, of them " + TerminalList.lastPending
                   + " not yet computed and " + TerminalList.lastRejected
                   + " discarded as not craftable"
-                  + (onlyAvailable ? "" : " (OK filter is off)")
                   + (SearchQuery.pending() ? ", " + SearchQuery.pendingCount() + " tooltip/tag texts still being read" : ""));
       if (!TerminalList.lastRejectedNames.isEmpty()) {
          SccLog.info("list", "  discarded among others: " + String.join(", ", TerminalList.lastRejectedNames) + "   (* = vanilla)");
@@ -934,7 +1014,6 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       hash = hash * 31L + this.query.hashCode();
       hash = hash * 31L + this.sort.ordinal();
       hash = hash * 31L + (showCraftable ? 1 : 2);
-      hash = hash * 31L + (onlyAvailable ? 1 : 2);
       List<String> hidden = SccConfig.get().hiddenCraftables;
       hash = hash * 31L + (hidden == null ? 0 : hidden.hashCode());
       hash = hash * 31L + this.crafterCount();
@@ -1130,7 +1209,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       RecentOrdersClient.wish(key, amount);
       OrderClient.order(this.terminalPos(), key, amount, this.stock(), this.menu.containerId,
             this.orderDialog.confirmedPlan());
-      // SccConfig.noteOrder is not part of the port's config (original NetworkTerminalScreen.java:1014).
+      SccConfig.get().noteOrder(key.encode());
    }
 
    private List<StackKey> recentOrders() {
@@ -1145,8 +1224,24 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          }
          return this.serverRecent;
       }
-      // The SccConfig.recentOrders fallback (:1032-1053) is not carried by the port's config.
-      return List.of();
+      List<String> local = SccConfig.get().recentOrders;
+      if (local == null) {
+         return List.of();
+      }
+      int hash = local.hashCode();
+      if (local != this.recentSource || hash != this.recentHash) {
+         this.recentSource = local;
+         this.recentHash = hash;
+         ArrayList<StackKey> keys = new ArrayList<>(8);
+         for (String encoded : local) {
+            StackKey key = StackKey.decode(encoded);
+            if (key != null) {
+               keys.add(key);
+            }
+         }
+         this.recentCache = List.copyOf(keys);
+      }
+      return this.recentCache;
    }
 
    protected int recentRows() {
@@ -1249,7 +1344,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       }
       StackKey key = this.recentOrders().get(index);
       if (button == 1) {
-         // SccConfig.forgetOrder is not part of the port's config.
+         SccConfig.get().forgetOrder(key.encode());
          RecentOrdersClient.forget(key);
          return true;
       }
@@ -1302,7 +1397,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          RecentOrdersClient.wish(item, count);
          OrderClient.order(this.terminalPos(), item, count, this.stock(), this.menu.containerId,
                new OrderClient.Planned(item, count, steps, List.of()));
-         // SccConfig.noteOrder is not part of the port's config.
+         SccConfig.get().noteOrder(item.encode());
          return true;
       }
       return false;
@@ -1319,7 +1414,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
             RecentOrdersClient.wish(item, count);
             OrderClient.order(this.terminalPos(), item, count, this.stock(), this.menu.containerId,
                   new OrderClient.Planned(item, count, steps, List.of()));
-            // SccConfig.noteOrder is not part of the port's config.
+            SccConfig.get().noteOrder(item.encode());
             return;
          }
       }
@@ -1491,17 +1586,8 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    }
 
    private int jobLineRoom(int reserved) {
-      return Math.max(0, this.imageWidth - 100 - reserved - 17);
-   }
-
-   protected int headerRightWidth() {
-      int width = 17 + this.sourceReserve() + this.headerNoticeWidth();
-      String line = this.jobLine();
-      if (line != null) {
-         int reserve = this.headerNoticeWidth() + this.sourceReserve();
-         width += this.font.width(this.font.plainSubstrByWidth(line, this.jobLineRoom(reserve))) + 6;
-      }
-      return width;
+      int title = this.titleLabelX + this.font.width(this.canonicalTitle()) + 10;
+      return Math.max(0, this.imageWidth - title - reserved - 17);
    }
 
    protected void renderStepBar(GuiGraphics graphics) {
@@ -1744,7 +1830,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    }
 
    private void syncJei() {
-      if (jeiSync && RecipeViewers.any()) {
+      if (jeiSync && RecipeViewers.searchSync()) {
          RecipeViewers.setFilterText(this.query);
       }
    }
@@ -1870,23 +1956,36 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
                                  ? Component.translatable("scc.gui.terminal.empty.search").getString()
                                  : Component.translatable("scc.gui.terminal.empty.storage").getString())));
          int wrapWidth = this.cols() * 18 - 8;
-         List<FormattedCharSequence> lines = this.font.split(Component.literal(text), wrapWidth);
-         int lineCount = lines.size();
-         int textY = this.listY() + (this.listRows() * 18 - lineCount * 10) / 2;
-         int widest = 0;
-         for (FormattedCharSequence line : lines) {
-            widest = Math.max(widest, this.font.width(line));
+         boolean plain = progress == null && !TerminalFilters.any()
+               && category == TerminalCategory.ALL && this.query.isBlank();
+         int gridX = this.leftPos + 8;
+         int gridY = this.listY();
+         int gridW = this.cols() * 18;
+         int gridH = this.listRows() * 18;
+         if (plain && gridH >= 90) {
+            graphics.fill(gridX, gridY, gridX + gridW, gridY + gridH, SccGui.PLATE_BG);
+            SccGui.outline(graphics, gridX, gridY, gridW, gridH, SccGui.BORDER);
+            StarFx.emptyState(graphics, this.font, gridX, gridY, gridW, gridH, text, 6277624);
          }
-         int centerX = this.leftPos + 8 + this.cols() * 18 / 2;
-         graphics.fill(centerX - widest / 2 - 4, textY - 4, centerX + widest / 2 + 4,
-               textY + lineCount * 10 + 2, SccGui.PLATE_BG);
-         SccGui.outline(graphics, centerX - widest / 2 - 4, textY - 4, widest + 8,
-               lineCount * 10 + 6, SccGui.BORDER);
-         for (FormattedCharSequence line : lines) {
-            graphics.drawString(this.font, line,
-                  this.leftPos + 8 + (this.cols() * 18 - this.font.width(line)) / 2, textY,
-                  SccGui.MUTED, false);
-            textY += 10;
+         List<FormattedCharSequence> lines = this.font.split(Component.literal(text), wrapWidth);
+         int lineCount = plain && gridH >= 90 ? -1 : lines.size();
+         if (lineCount >= 0) {
+            int textY = gridY + (gridH - lineCount * 10) / 2;
+            int widest = 0;
+            for (FormattedCharSequence line : lines) {
+               widest = Math.max(widest, this.font.width(line));
+            }
+            int centerX = gridX + gridW / 2;
+            graphics.fill(centerX - widest / 2 - 4, textY - 4, centerX + widest / 2 + 4,
+                  textY + lineCount * 10 + 2, SccGui.PLATE_BG);
+            SccGui.outline(graphics, centerX - widest / 2 - 4, textY - 4, widest + 8,
+                  lineCount * 10 + 6, SccGui.BORDER);
+            for (FormattedCharSequence line : lines) {
+               graphics.drawString(this.font, line,
+                     gridX + (gridW - this.font.width(line)) / 2, textY,
+                     SccGui.MUTED, false);
+               textY += 10;
+            }
          }
       }
 
@@ -1992,7 +2091,8 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       if (entry.kind() == TerminalSnapshotPayload.KIND_SOURCE) {
          ArrayList<Component> lines = new ArrayList<>();
          lines.add(Component.translatable("scc.gui.terminal.source.row").withStyle(ChatFormatting.LIGHT_PURPLE));
-         lines.add(Component.translatable("scc.gui.terminal.source", SccGui.num(entry.count()))
+         // Source capacity is not carried by the snapshot; "?" is the unknown max.
+         lines.add(Component.translatable("scc.gui.terminal.source.tip", SccGui.num(entry.count()), "?")
                .withStyle(ChatFormatting.GRAY));
          // ArsSourceJars hint is not part of the port.
          lines.add(Component.translatable("scc.gui.terminal.source.use").withStyle(ChatFormatting.AQUA));
@@ -2294,9 +2394,15 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
 
    @Override
    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-      SccGui.clipped(graphics, this.font, this.title.getString(), this.titleLabelX, this.titleLabelY,
-            Math.max(20, this.imageWidth - 8 - this.headerRightWidth() - this.titleLabelX), SccGui.ACCENT);
+      // Canonical English interface name: never localized, never job/status text.
+      graphics.drawString(this.font, this.canonicalTitle(), this.titleLabelX, this.titleLabelY,
+            SccGui.ACCENT, false);
       this.renderHeaderNotice(graphics);
+   }
+
+   /** Fixed English name of this interface, independent of the game language. */
+   protected String canonicalTitle() {
+      return this.menu instanceof SccCraftingTerminalMenu ? "Crafting Terminal" : "Terminal";
    }
 
    /** Transient action notice first, then the persistent truncation warning. */
@@ -2315,7 +2421,9 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
    }
 
    private int noticeRoom() {
-      return Math.max(20, this.imageWidth - 25 - this.sourceReserve() - this.titleLabelX - 26);
+      // Reserve the whole title so a job-sync notice can never overwrite it.
+      return Math.max(0, this.imageWidth - 25 - this.sourceReserve() - this.titleLabelX
+            - this.font.width(this.canonicalTitle()) - 10);
    }
 
    private int headerNoticeWidth() {
@@ -2323,8 +2431,8 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       if (text == null) {
          return 0;
       }
-      // The transient notice is clipped; the warning draws at full width like the original.
-      String shown = this.headerNotice == null ? text : this.font.plainSubstrByWidth(text, this.noticeRoom());
+      // Every header text is clipped to the room left of the canonical title.
+      String shown = this.font.plainSubstrByWidth(text, this.noticeRoom());
       return this.font.width(shown) + 6;
    }
 
@@ -2357,17 +2465,18 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
       TerminalSnapshotPayload snapshot = this.snapshot;
       int level = StorageWarnings.level(snapshot);
       int color = level < 2 && (snapshot == null || !(snapshot.storageFill() >= 0.99F)) ? SccGui.WARN : SccGui.BAD;
-      int x = this.imageWidth - 25 - this.sourceReserve() - this.font.width(text);
-      graphics.drawString(this.font, text, x, this.titleLabelY, color, false);
+      String shown = this.font.plainSubstrByWidth(text, this.noticeRoom());
+      int x = this.imageWidth - 25 - this.sourceReserve() - this.font.width(shown);
+      graphics.drawString(this.font, shown, x, this.titleLabelY, color, false);
       if (level > 0) {
          StorageWarnings.drawIcon(graphics, this.font, x, this.titleLabelY - 1, level);
          this.warnTipX = this.leftPos + x;
          this.warnTipY = this.topPos + this.titleLabelY - 1;
-         this.warnTipW = this.font.width(text);
+         this.warnTipW = this.font.width(shown);
       } else if (snapshot != null && snapshot.truncated()) {
          this.warnTipX = this.leftPos + x;
          this.warnTipY = this.topPos + this.titleLabelY - 1;
-         this.warnTipW = this.font.width(text);
+         this.warnTipW = this.font.width(shown);
          this.truncationTip = true;
       }
    }
@@ -2723,6 +2832,7 @@ public abstract class SccNetworkTerminalScreen<T extends AbstractContainerMenu &
          this.filterMenu.open(this.leftPos + 8 + this.searchW(), this.topPos + 16 + 16, this.filterSource(), () -> {
             this.scroll = 0;
             this.invalidateList();
+            this.buildTabs();
          });
       }
    }
