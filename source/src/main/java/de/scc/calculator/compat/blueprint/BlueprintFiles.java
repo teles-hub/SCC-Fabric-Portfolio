@@ -30,6 +30,7 @@ import java.util.Locale;
  */
 public final class BlueprintFiles {
     public static final long MAX_FILE = 67108864L;
+    private static final int MAX_PALETTE_INDEX = 1 << 20;
 
     private BlueprintFiles() {
     }
@@ -180,6 +181,11 @@ public final class BlueprintFiles {
 
         for (String key : palette.getAllKeys()) {
             largest = Math.max(largest, palette.getInt(key));
+        }
+
+        // largest is a file-controlled array index: cap it so a hostile palette cannot force a huge allocation.
+        if (largest >= MAX_PALETTE_INDEX) {
+            throw new IOException("palette index out of range: " + largest);
         }
 
         long[] counts = new long[largest + 1];

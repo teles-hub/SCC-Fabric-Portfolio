@@ -27,13 +27,14 @@ public final class SccAccessoriesCompat {
     public static ItemStack findEquipped(Player player, Predicate<ItemStack> predicate) {
         if (player == null || predicate == null) return ItemStack.EMPTY;
         try {
-            return AccessoriesCapability.getOptionally(player)
-                    .map(capability -> capability.getAllEquipped().stream()
-                            .map(entry -> entry.stack())
-                            .filter(stack -> stack != null && !stack.isEmpty() && predicate.test(stack))
-                            .findFirst()
-                            .orElse(ItemStack.EMPTY))
-                    .orElse(ItemStack.EMPTY);
+            var optional = AccessoriesCapability.getOptionally(player);
+            if (optional.isEmpty()) return ItemStack.EMPTY;
+            var capability = optional.get();
+            for (var entry : capability.getAllEquipped()) {
+                ItemStack stack = entry.stack();
+                if (stack != null && !stack.isEmpty() && predicate.test(stack)) return stack;
+            }
+            return ItemStack.EMPTY;
         } catch (LinkageError unsupported) {
             warnUnsupported(unsupported);
             return ItemStack.EMPTY;
@@ -47,12 +48,13 @@ public final class SccAccessoriesCompat {
     public static void forEachEquipped(Player player, Predicate<ItemStack> action) {
         if (player == null || action == null) return;
         try {
-            AccessoriesCapability.getOptionally(player).ifPresent(capability -> {
-                for (var entry : capability.getAllEquipped()) {
-                    ItemStack stack = entry.stack();
-                    if (stack != null && !stack.isEmpty() && !action.test(stack)) return;
-                }
-            });
+            var optional = AccessoriesCapability.getOptionally(player);
+            if (optional.isEmpty()) return;
+            var capability = optional.get();
+            for (var entry : capability.getAllEquipped()) {
+                ItemStack stack = entry.stack();
+                if (stack != null && !stack.isEmpty() && !action.test(stack)) break;
+            }
         } catch (LinkageError unsupported) {
             warnUnsupported(unsupported);
         }

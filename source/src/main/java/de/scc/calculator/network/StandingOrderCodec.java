@@ -177,7 +177,10 @@ final class StandingOrderCodec {
     }
 
     static String describe(StandingOrders.Rule rule) {
-        String input = rule.input.startsWith("i:") ? rule.input.substring(2) : "#" + rule.input.substring(2);
+        String input = rule.input;
+        if (input.length() >= 2) {
+            input = input.startsWith("i:") ? input.substring(2) : "#" + input.substring(2);
+        }
         return input + " -> " + rule.output
                 + (rule.mode == StandingOrders.MODE_OVERFLOW ? " above " + rule.threshold : " on arrival");
     }

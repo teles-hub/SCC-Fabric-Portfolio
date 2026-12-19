@@ -32,29 +32,8 @@ public final class EmiIntegration {
     private EmiIntegration() {
     }
 
-    /**
-     * EMI is an optional dependency: probe its classes once instead of letting
-     * every {@link #isReady()} call throw {@code NoClassDefFoundError}.
-     */
-    private static final class Presence {
-        private static final boolean EMI = probe();
-
-        private static boolean probe() {
-            try {
-                Class.forName("dev.emi.emi.api.EmiApi");
-                return true;
-            } catch (Throwable ignored) {
-                return false;
-            }
-        }
-    }
-
-    public static boolean isPresent() {
-        return Presence.EMI;
-    }
-
     public static boolean isReady() {
-        if (!isPresent()) {
+        if (!EmiProbe.isPresent()) {
             return false;
         }
         try {
@@ -92,7 +71,7 @@ public final class EmiIntegration {
             }
 
             EmiStackInteraction hovered = EmiApi.getHoveredStack(mouseX, mouseY, false);
-            return hovered != null && !hovered.isEmpty() ? firstItem(hovered.getStack()) : ItemStack.EMPTY;
+            return hovered != null && !hovered.isEmpty() ? Api.firstItem(hovered.getStack()) : ItemStack.EMPTY;
         } catch (Throwable ignored) {
             return ItemStack.EMPTY;
         }
@@ -111,23 +90,6 @@ public final class EmiIntegration {
         }
 
         return false;
-    }
-
-    static ItemStack firstItem(@Nullable EmiIngredient ingredient) {
-        if (ingredient == null) {
-            return ItemStack.EMPTY;
-        }
-
-        for (EmiStack stack : ingredient.getEmiStacks()) {
-            if (stack != null && !stack.isEmpty() && stack.getKey() instanceof Item) {
-                ItemStack item = stack.getItemStack();
-                if (!item.isEmpty()) {
-                    return item;
-                }
-            }
-        }
-
-        return ItemStack.EMPTY;
     }
 
     public static boolean hasKeyboardFocus() {
@@ -167,7 +129,14 @@ public final class EmiIntegration {
 
                 for (EmiRecipeCategory candidate : manager.getCategories()) {
                     for (EmiIngredient workstation : manager.getWorkstations(candidate)) {
-                        if (workstation.getEmiStacks().stream().anyMatch(other -> other.isEqual(emiStack))) {
+                        boolean equal = false;
+                        for (EmiStack other : workstation.getEmiStacks()) {
+                            if (other.isEqual(emiStack)) {
+                                equal = true;
+                                break;
+                            }
+                        }
+                        if (equal) {
                             category = candidate;
                             matches++;
                             break;
@@ -194,6 +163,33 @@ public final class EmiIntegration {
         try {
             EmiApi.setSearchText(text == null ? "" : text);
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * EMI-typed helpers. Kept in a nested class so no method descriptor of
+     * {@link EmiIntegration} mentions an EMI type: this class is only loaded
+     * when a call actually reaches it, i.e. when EMI is present.
+     */
+    static final class Api {
+        private Api() {
+        }
+
+        static ItemStack firstItem(@Nullable EmiIngredient ingredient) {
+            if (ingredient == null) {
+                return ItemStack.EMPTY;
+            }
+
+            for (EmiStack stack : ingredient.getEmiStacks()) {
+                if (stack != null && !stack.isEmpty() && stack.getKey() instanceof Item) {
+                    ItemStack item = stack.getItemStack();
+                    if (!item.isEmpty()) {
+                        return item;
+                    }
+                }
+            }
+
+            return ItemStack.EMPTY;
         }
     }
 }

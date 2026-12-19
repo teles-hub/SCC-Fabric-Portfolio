@@ -205,7 +205,7 @@ public final class SccEmiPlugin implements EmiPlugin {
                 return false;
             }
 
-            ItemStack item = EmiIntegration.firstItem(ingredient);
+            ItemStack item = EmiIntegration.Api.firstItem(ingredient);
             SccFluidStack fluid = item.isEmpty() ? fluidOf(ingredient) : SccFluidStack.EMPTY;
             if (item.isEmpty() && fluid.isEmpty()) {
                 return false;
@@ -237,7 +237,7 @@ public final class SccEmiPlugin implements EmiPlugin {
                            int mouseX, int mouseY, float delta) {
             List<ViewerAreas.GhostSlot> slots = slotsOf(screen);
             if (!slots.isEmpty()) {
-                boolean item = !EmiIntegration.firstItem(dragged).isEmpty();
+                boolean item = !EmiIntegration.Api.firstItem(dragged).isEmpty();
                 boolean fluid = !item && !fluidOf(dragged).isEmpty();
 
                 for (ViewerAreas.GhostSlot slot : slots) {
@@ -360,7 +360,7 @@ public final class SccEmiPlugin implements EmiPlugin {
             List<ItemStack> inputs = new ArrayList<>();
             List<SccFluidStack> fluids = new ArrayList<>();
             for (EmiIngredient ingredient : recipe.getInputs()) {
-                ItemStack item = EmiIntegration.firstItem(ingredient);
+                ItemStack item = EmiIntegration.Api.firstItem(ingredient);
                 if (!item.isEmpty()) {
                     inputs.add(item.copyWithCount(
                             (int) Math.max(1L, Math.min(item.getMaxStackSize(), ingredient.getAmount()))));

@@ -336,15 +336,16 @@ public record RestockConfig(
    public static RestockConfig decode(String var0) {
       if (var0 != null && var0.length() >= 2) {
          String[] var1 = var0.split("\n");
-         boolean var2 = var1[0].charAt(0) == '1';
-         boolean var3 = var1[0].length() > 1 && var1[0].charAt(1) == '1';
-         boolean var4 = var1[0].length() > 2 && var1[0].charAt(2) == '1';
-         boolean var5 = var1[0].length() > 3 && var1[0].charAt(3) == '1';
-         boolean var6 = var1[0].length() > 4 && var1[0].charAt(4) == '1';
-         boolean var7 = var1[0].length() > 5 && var1[0].charAt(5) == '1';
-         boolean var8 = var1[0].length() > 6 && var1[0].charAt(6) == '1';
-         boolean var9 = var1[0].length() > 7 && var1[0].charAt(7) == '1';
-         int var10 = var1[0].length() > 8 ? Math.floorMod(var1[0].charAt(8) - '0', FEED_MODES.length) : 0;
+         String first = var1.length == 0 ? "" : var1[0];
+         boolean var2 = !first.isEmpty() && first.charAt(0) == '1';
+         boolean var3 = first.length() > 1 && first.charAt(1) == '1';
+         boolean var4 = first.length() > 2 && first.charAt(2) == '1';
+         boolean var5 = first.length() > 3 && first.charAt(3) == '1';
+         boolean var6 = first.length() > 4 && first.charAt(4) == '1';
+         boolean var7 = first.length() > 5 && first.charAt(5) == '1';
+         boolean var8 = first.length() > 6 && first.charAt(6) == '1';
+         boolean var9 = first.length() > 7 && first.charAt(7) == '1';
+         int var10 = first.length() > 8 ? Math.floorMod(first.charAt(8) - '0', FEED_MODES.length) : 0;
          ArrayList var11 = new ArrayList(9);
          ArrayList var12 = new ArrayList();
          ArrayList var13 = new ArrayList();

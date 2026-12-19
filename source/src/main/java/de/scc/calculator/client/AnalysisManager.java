@@ -209,7 +209,7 @@ public final class AnalysisManager {
         // 1.7.1: a stored analysis built from Minecraft's own recipes is re-read
         // once EMI becomes ready, so viewer recipes are not silently missed.
         if (!viewerRetried && state == State.READY && book != null && VANILLA_SOURCE.equals(book.source())) {
-            if (!de.scc.calculator.client.emi.EmiIntegration.isPresent()) {
+            if (!de.scc.calculator.client.emi.EmiProbe.isPresent()) {
                 // EMI is not installed: there is nothing to wait for.
                 viewerRetried = true;
             } else {
